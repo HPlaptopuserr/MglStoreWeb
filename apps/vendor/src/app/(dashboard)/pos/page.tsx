@@ -60,6 +60,7 @@ import { MINU_CARD_WAIT_MS, waitForMinuCardPayment, withCardPaymentDeadline } fr
 import { CardPaymentCountdown } from "@mgl/ui";
 import { persistPosCart } from "@/features/pos/hooks/usePosCart";
 import { useDeferredCardCheckouts } from "@/features/pos/hooks/useDeferredCardCheckouts";
+import { deferCurrentCardCheckout } from "@/features/pos/utils/defer-current-card-checkout";
 import { DeferredCardCheckouts } from "@/features/pos/components/DeferredCardCheckouts";
 import { deferCardCheckout, acknowledgeDeferredCardCheckout } from "@/features/pos/api/card-payment-recovery";
 import { detachReviewedQPayCheckout, detachDeferredQPayCheckout, restoreDeferredQPayCheckout, parseQPayCheckoutSnapshot } from "@/features/pos/utils/qpay-checkout-recovery";
@@ -1886,31 +1887,41 @@ export default function PosDemoPage() {
     clientSaleIdRef.current = null;
   };
 
-  useEffect(() => {
-    if (isCardProcessing || deferringCheckoutRef.current || selectedCreditRepayment ||
-        paymentFeedback.CARD?.kind !== "unknown" || getEffectiveCardProvider(registerConfig) !== "MINU_AGENT") return;
+  const deferCurrentMinuCheckout = useEventCallback(async () => {
+    if (deferringCheckoutRef.current || selectedCreditRepayment ||
+        getEffectiveCardProvider(registerConfig) !== "MINU_AGENT") return;
     const entry = paymentEntries.find(item => item.method === "CARD" && item.status === "pending" && item.attemptId);
     const saved = loadQPayCheckoutRecovery(organizationId, registerConfig?.id);
     if (!entry?.attemptId || !saved || !registerConfig || saved.clientSaleId !== clientSaleIdRef.current) return;
+    const attemptId = entry.attemptId;
     deferringCheckoutRef.current = true;
     setDeferringCheckout(true);
     setAutoCheckoutActive(false);
-    void deferCardCheckout(registerConfig.id, entry.attemptId, saved.clientSaleId, JSON.stringify(saved))
-      .then(record => {
-        if (clientSaleIdRef.current !== saved.clientSaleId) return;
-        deferredCards.remember(record);
-        detachDeferredQPayCheckout(organizationId, registerConfig.id, saved.clientSaleId, saved.updatedAt);
-        resetCreditRepaymentMode();
-        dispatch({ type: "clear-cart" });
-        setView("register");
-        setScanStatus("idle");
-        setScanMessage("Өмнөх сагс тусад нь хадгалагдлаа. Хариуг автоматаар шалгана. Дараагийн үйлчлүүлэгчийг бэлэн/QR-аар үйлчилнэ үү.");
-        deferredCards.refresh();
-      }).catch((error: unknown) => {
-        setScanStatus("not-found");
-        setScanMessage(error instanceof Error ? error.message : "Сагсыг хадгалж чадсангүй.");
-      }).finally(() => { deferringCheckoutRef.current = false; setDeferringCheckout(false); });
-  }, [isCardProcessing, paymentFeedback.CARD?.kind, paymentEntries, organizationId, registerConfig, selectedCreditRepayment, dispatch, deferredCards.refresh, deferredCards.remember]);
+    try {
+      await deferCurrentCardCheckout({
+        persist: () => deferCardCheckout(registerConfig.id, attemptId, saved.clientSaleId, JSON.stringify(saved)),
+        isCurrentCheckout: () => clientSaleIdRef.current === saved.clientSaleId,
+        stopBrowserWait: () => { void handleCancelCardPayment(); },
+        detachCheckout: record => {
+          deferredCards.remember(record);
+          detachDeferredQPayCheckout(organizationId, registerConfig.id, saved.clientSaleId, saved.updatedAt);
+          resetCreditRepaymentMode();
+          dispatch({ type: "clear-cart" });
+          setView("register");
+          setScanStatus("idle");
+          setScanMessage("Өмнөх сагс тусад нь хадгалагдлаа. Хариуг автоматаар шалгана. Дараагийн үйлчлүүлэгчийг бэлэн/QR-аар үйлчилнэ үү.");
+          deferredCards.refresh();
+        },
+      });
+    } catch (error: unknown) {
+      setScanStatus("not-found");
+      setScanMessage(error instanceof Error ? error.message : "Сагсыг хадгалж чадсангүй.");
+    } finally { deferringCheckoutRef.current = false; setDeferringCheckout(false); }
+  });
+
+  useEffect(() => {
+    if (!isCardProcessing && paymentFeedback.CARD?.kind === "unknown") void deferCurrentMinuCheckout();
+  }, [isCardProcessing, paymentFeedback.CARD?.kind, paymentEntries, organizationId, registerConfig, selectedCreditRepayment, deferCurrentMinuCheckout]);
 
   const restoreDeferredCard = async (record: DeferredCardCheckout) => {
     if (!registerConfig || state.cart.length || paymentEntries.length || deferringCheckoutRef.current) return;
@@ -4779,6 +4790,17 @@ export default function PosDemoPage() {
           <div className="rounded-3xl border border-blue-300/40 bg-white px-10 py-8 text-center shadow-2xl w-80">
             <Loader2 className="mx-auto h-14 w-14 animate-spin text-blue-500" />
             <p className="mt-4 text-lg font-bold text-slate-900">Картаар төлж байна</p>
+            {getEffectiveCardProvider(registerConfig) === "MINU_AGENT" && !selectedCreditRepayment && cardWaitDeadline !== null && (
+              <div className="mt-4">
+                <button type="button" onClick={() => { void deferCurrentMinuCheckout(); }}
+                  disabled={deferringCheckout || isCancellingCard}
+                  className="w-full rounded-xl bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
+                  {deferringCheckout ? "Сагсыг хадгалж байна…" : "Хүлээлгүй бэлэн/QR-аар үргэлжлүүлэх"}
+                </button>
+                <p role="status" className="mt-2 text-xs leading-5 text-slate-500">Өмнөх сагсыг тусад нь хадгалж, дараагийн захиалга авна. Картын хариуг автоматаар шалгана.</p>
+                {deferringCheckout === false && scanStatus === "not-found" && <p role="alert" className="mt-2 text-xs text-red-600">{scanMessage}</p>}
+              </div>
+            )}
             {cardWaitDeadline !== null && <CardPaymentCountdown key={cardWaitDeadline}
               deadline={cardWaitDeadline} className="mt-4 text-blue-600" />}
             <p role="status" className="mt-1 text-sm text-slate-500">{getEffectiveCardProvider(registerConfig) === "ANDROID_PGW" && pgwCancellationMessage
