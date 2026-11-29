@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { OperationJournal } from "./operation-journal";
+import { createAndroidPgwJournal } from "./android-pgw-journal";
 
 test("concurrent retries and a restarted bridge never send the purchase twice", async () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pgw-journal-"));
@@ -237,3 +238,72 @@ for (const stored of ["cancel", "unknown", "missing", "damaged", "final"] as con
     } finally { fs.rmSync(directory, { recursive: true, force: true }); }
   });
 }
+
+for (const code of ["-21", "-22"]) {
+  test(`heartbeat recovers a durable ${code} cancellation without restarting or charging`, async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pgw-heartbeat-cancel-"));
+    try {
+      const request = { attemptId: "cancelled", amount: 9600, terminalId: "terminal-1" };
+      const fingerprint = JSON.stringify(request);
+      const journal = createAndroidPgwJournal(directory);
+      assert.equal(journal.hasUnresolvedOperation(), false);
+      const parsed = { code: Number(code), desc: "Cancelled", terminal: "70012386", rrn: "" };
+      await journal.execute("charge:cancelled", fingerprint, request.terminalId, async () => ({
+        status: "FAILED", provider: "ANDROID_PGW", code,
+        terminal: parsed.terminal, raw: JSON.stringify(parsed), parsed,
+      }));
+      assert.equal(fs.existsSync(path.join(directory, "terminal.lock")), true);
+      assert.equal(journal.hasUnresolvedOperation(), false);
+      assert.equal(new OperationJournal(directory).lookup("charge:cancelled", fingerprint)?.status, "DECLINED");
+      assert.equal(journal.hasUnresolvedOperation(), false);
+      let purchases = 0;
+      await journal.execute("charge:next", "next", "terminal-1", async () => {
+        purchases += 1;
+        return { status: "APPROVED" };
+      });
+      assert.equal(purchases, 1);
+    } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+  });
+}
+
+test("heartbeat preserves an active or unknown payment and a damaged journal", async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pgw-heartbeat-unknown-"));
+  try {
+    const journal = createAndroidPgwJournal(directory);
+    let release: (() => void) | undefined;
+    const pending = journal.execute("charge:active", "active", "terminal", async () => {
+      await new Promise<void>(resolve => { release = resolve; });
+      return { status: "FAILED" };
+    });
+    assert.equal(journal.hasUnresolvedOperation(), true);
+    release?.(); await pending;
+    assert.equal(journal.hasUnresolvedOperation(), true);
+    const record = fs.readdirSync(directory).find(name => name.endsWith(".json"));
+    assert.ok(record);
+    fs.writeFileSync(path.join(directory, record), "{");
+    assert.equal(journal.hasUnresolvedOperation(), true);
+    assert.equal(fs.readFileSync(path.join(directory, "terminal.lock"), "utf8"), "charge:active");
+  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+});
+
+test("a new customer's purchase recovers the previous cancellation before acquiring the terminal", async () => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pgw-next-customer-"));
+  try {
+    const journal = createAndroidPgwJournal(directory);
+    const request = { attemptId: "old", amount: 9600, terminalId: "terminal-1" };
+    const parsed = { code: -21, desc: "Cancelled", terminal: "70012386", rrn: "" };
+    await journal.execute("charge:old", JSON.stringify(request), request.terminalId, async () => ({
+      status: "FAILED", provider: "ANDROID_PGW", code: "-21",
+      terminal: parsed.terminal, raw: JSON.stringify(parsed), parsed,
+    }));
+    assert.equal(fs.existsSync(path.join(directory, "terminal.lock")), true);
+    let purchases = 0;
+    const result = await journal.execute("charge:new", "new", "terminal-1", async () => {
+      purchases += 1;
+      return { status: "APPROVED" };
+    });
+    assert.equal(result.status, "APPROVED");
+    assert.equal(purchases, 1);
+    assert.equal(journal.lookup("charge:old", JSON.stringify(request))?.status, "DECLINED");
+  } finally { fs.rmSync(directory, { recursive: true, force: true }); }
+});

@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { postJson } from "./bridge-http";
+import { BRIDGE_VERSION } from "./version";
 import {
   markBridgeRevokedIfCurrent,
   type BridgeCredentials,
@@ -22,7 +23,7 @@ export class BridgeHeartbeat {
     private readonly directory: string,
     private readonly credentials: BridgeCredentials,
     private readonly snapshot: () => BridgeHealthSnapshot,
-    private readonly bridgeVersion = "1.0.0",
+    private readonly bridgeVersion = BRIDGE_VERSION,
   ) {
     this.revoked = credentials.revoked === true;
   }

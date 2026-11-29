@@ -60,6 +60,17 @@ export class OperationJournal {
     this.lookup(id, entry.fingerprint);
   }
 
+  /** Heartbeats must reconcile durable final evidence, not echo a stale lock. */
+  hasUnresolvedOperation(): boolean {
+    try {
+      this.recoverStoredOperation();
+    } catch {
+      // Corrupt/missing evidence and disk failures still block financial dispatch.
+      return true;
+    }
+    return fs.existsSync(path.join(this.directory, "terminal.lock"));
+  }
+
   /** The installer can inspect a saved cancellation while the old bridge runs. */
   hasRecoverableStoredCancellation(): boolean {
     const lockfile = path.join(this.directory, "terminal.lock");
@@ -123,6 +134,8 @@ export class OperationJournal {
     terminalId: string,
     operation: () => Promise<ChargeResult>,
   ): Promise<ChargeResult> {
+    // A completed prior cancellation must not block the next customer.
+    this.recoverStoredOperation();
     // Check the disk fingerprint even while an identical operation is in flight.
     const previous = this.lookup(id, fingerprint);
     const active = this.inFlight.get(id);

@@ -2,7 +2,7 @@ name: PAX A35 Windows bridge prerelease
 
 on:
   push:
-    branches: [codex/pax-upgrade-20261124]
+    branches: [codex/bridge-recovery-20261129]
     paths:
       - packages/pos-bridge/**
       - .github/workflows/pos-bridge-windows.yml
@@ -12,15 +12,15 @@ permissions:
   contents: read
 
 concurrency:
-  group: pax-a35-bridge-20261124-upgrade
+  group: pax-a35-bridge-20261129-recovery
   cancel-in-progress: false
 
 env:
-  RELEASE_TAG: pax-a35-bridge-20261124-upgrade
+  RELEASE_TAG: pax-a35-bridge-20261129-recovery
 
 jobs:
   package:
-    if: github.ref == 'refs/heads/codex/pax-upgrade-20261124'
+    if: github.ref == 'refs/heads/codex/bridge-recovery-20261129'
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -236,7 +236,7 @@ jobs:
             C:\tmp\mgl-pos-bridge-release\RELEASE-NOTES.md
 
   publish:
-    if: github.ref == 'refs/heads/codex/pax-upgrade-20261124'
+    if: github.ref == 'refs/heads/codex/bridge-recovery-20261129'
     needs: package
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -266,7 +266,7 @@ jobs:
           gh release create "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
-            --title "PAX A35 bridge installer update 2026-11-24" \
+            --title "PAX A35 bridge installer recovery update 2026-11-29" \
             --notes-file RELEASE-NOTES.md \
             --prerelease \
             mgl-pos-bridge-android-pgw.zip \

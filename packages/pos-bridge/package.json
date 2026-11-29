@@ -1,6 +1,6 @@
 {
   "name": "@mgl/pos-bridge",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Local HTTP bridge between MGL POS cloud and card terminal hardware (USB / LAN)",
   "private": true,
   "main": "dist/index.js",

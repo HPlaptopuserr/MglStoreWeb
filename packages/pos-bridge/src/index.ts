@@ -172,9 +172,13 @@ try {
 }
 let cachedHealth: BridgeHealthSnapshot = { terminalConnected: false, serialPath: null, terminalId: pairedCredentials?.terminalId || null,
   error: "Terminal health has not been checked", hasUnresolvedOperation: false };
-const heartbeat = pairedCredentials ? new BridgeHeartbeat(dataDirectory, pairedCredentials, () => ({ ...cachedHealth,
-  hasUnresolvedOperation: fs.existsSync(path.join(dataDirectory, "terminal.lock")),
-})) : null;
+const heartbeat = pairedCredentials ? new BridgeHeartbeat(dataDirectory, pairedCredentials, () => {
+  const hasUnresolvedOperation = journal.hasUnresolvedOperation();
+  return { ...cachedHealth, hasUnresolvedOperation,
+    error: hasUnresolvedOperation
+      ? cachedHealth.error || "Previous terminal operation requires verification"
+      : cachedHealth.error };
+}) : null;
 const isPairingRevoked = () => heartbeat?.isRevoked() === true;
 const rememberHealth = (health: { ok: boolean; message?: string; serialPath?: string }) => {
   cachedHealth = { ...cachedHealth, terminalConnected: health.ok, serialPath: health.serialPath || cachedHealth.serialPath,
