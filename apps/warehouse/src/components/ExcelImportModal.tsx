@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useRef } from "react";
+import { useEffect, useState, useRef } from "react";
 import NextImage from "next/image";
 import {
   X,
@@ -56,6 +56,14 @@ export function ExcelImportModal({
   const [result, setResult] = useState<ImportResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const importing = useRef(false);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    dialog?.showModal();
+    return () => dialog?.close();
+  }, []);
 
   /* ── Template download ── */
   const downloadTemplate = async () => {
@@ -105,7 +113,8 @@ export function ExcelImportModal({
 
   /* ── Upload & import ── */
   const startImport = async () => {
-    if (!selectedFile) return;
+    if (!selectedFile || importing.current) return;
+    importing.current = true;
     setStep("importing");
     setError(null);
 
@@ -132,6 +141,8 @@ export function ExcelImportModal({
     } catch {
       setError("Сүлжээний алдаа гарлаа");
       setStep("upload");
+    } finally {
+      importing.current = false;
     }
   };
 
@@ -144,8 +155,16 @@ export function ExcelImportModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center p-4 pt-10 bg-black/40 backdrop-blur-sm">
-      <div className="w-full max-w-3xl bg-white rounded-3xl shadow-2xl overflow-hidden animate-in slide-in-from-top-4">
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="excel-import-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        if (!importing.current) onClose();
+      }}
+      className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-3xl overflow-y-auto rounded-3xl border-0 bg-white p-0 text-slate-900 shadow-2xl backdrop:bg-black/40"
+    >
+      <div className="w-full bg-white">
         {/* Header */}
         <div className="flex items-center justify-between px-6 py-5 border-b border-slate-100">
           <div className="flex items-center gap-3">
@@ -153,7 +172,10 @@ export function ExcelImportModal({
               <FileSpreadsheet size={20} className="text-emerald-600" />
             </div>
             <div>
-              <h2 className="text-lg font-black text-slate-900">
+              <h2
+                id="excel-import-title"
+                className="text-lg font-black text-slate-900"
+              >
                 Excel-ээс бараа импорт
               </h2>
               <p className="text-xs font-medium text-slate-400 mt-0.5">
@@ -164,6 +186,9 @@ export function ExcelImportModal({
             </div>
           </div>
           <button
+            type="button"
+            aria-label="Excel импортыг хаах"
+            disabled={step === "importing"}
             onClick={onClose}
             className="w-8 h-8 rounded-xl flex items-center justify-center text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition-colors"
           >
@@ -196,6 +221,11 @@ export function ExcelImportModal({
                   .xlsx татах
                 </button>
               </div>
+
+              <p className="rounded-xl border border-amber-100 bg-amber-50 p-3 text-sm text-amber-800">
+                Ижил SKU-тэй барааны мэдээлэл шинэчлэгдэнэ. Нөөцийн тоо Excel-д
+                оруулсан утгаар солигдоно; хоосон бол 0 болно.
+              </p>
 
               {/* Column info */}
               <div className="rounded-2xl border border-slate-100 overflow-hidden">
@@ -380,7 +410,7 @@ export function ExcelImportModal({
           )}
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }
 

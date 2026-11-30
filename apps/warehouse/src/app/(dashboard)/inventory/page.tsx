@@ -6,11 +6,15 @@ import {
 } from "@/features/inventory/InventoryDetailSections";
 import { InventoryImageModal } from "@/features/inventory/InventoryImageModal";
 import { InventoryCatalogExportButton } from "@/features/inventory/InventoryCatalogExportButton";
+import { ExcelImportModal } from "@/components/ExcelImportModal";
+import { InventoryProductCreateModal } from "@/features/inventory/InventoryProductCreateModal";
 import { InventorySummaryCards } from "@/features/inventory/InventorySummaryCards";
 
 import { useEffect, useState } from "react";
 import {
   Search,
+  Plus,
+  FileSpreadsheet,
   Loader2,
   ChevronLeft,
   ChevronRight,
@@ -68,7 +72,15 @@ const toDateInputValue = (value: string | null) => {
 };
 
 export default function InventoryPage() {
-  const { selectedWarehouseId, selectedWarehouse } = useWarehouseScope();
+  const { selectedWarehouseId, selectedWarehouse, viewerOnly } =
+    useWarehouseScope();
+  const [createWarehouseId, setCreateWarehouseId] = useState<string | null>(
+    null,
+  );
+  const [importWarehouseId, setImportWarehouseId] = useState<string | null>(
+    null,
+  );
+  const [createdMessage, setCreatedMessage] = useState("");
   const [imageItem, setImageItem] = useState<InventoryItem | null>(null);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -450,19 +462,98 @@ export default function InventoryPage() {
             {totalItems} олдлоо
           </span>
         </div>
-        <InventoryExportButton
-          warehouseId={selectedWarehouseId}
-          warehouseName={selectedWarehouse?.name || "Агуулах"}
-          search={debouncedSearch}
-          status={statusFilter}
-          disabled={
-            loading ||
-            fetchError ||
-            totalItems === 0 ||
-            search.trim() !== debouncedSearch
-          }
-        />
+        <div className="flex flex-wrap items-center gap-3">
+          {!viewerOnly && selectedWarehouseId && (
+            <button
+              type="button"
+              onClick={() => {
+                setCreatedMessage("");
+                setImportWarehouseId(selectedWarehouseId);
+              }}
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white shadow-lg shadow-emerald-500/25 transition-colors hover:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2"
+            >
+              <FileSpreadsheet className="h-4 w-4" aria-hidden="true" />
+              Excel импорт
+            </button>
+          )}
+          {!viewerOnly && selectedWarehouseId && (
+            <button
+              type="button"
+              onClick={() => {
+                setCreatedMessage("");
+                setCreateWarehouseId(selectedWarehouseId);
+              }}
+              className="inline-flex h-11 items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 text-sm font-bold text-white shadow-lg shadow-indigo-500/25 transition-colors hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:ring-offset-2"
+            >
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Өөрийн бараа нэмэх
+            </button>
+          )}
+          <InventoryExportButton
+            warehouseId={selectedWarehouseId}
+            warehouseName={selectedWarehouse?.name || "Агуулах"}
+            search={debouncedSearch}
+            status={statusFilter}
+            disabled={
+              loading ||
+              fetchError ||
+              totalItems === 0 ||
+              search.trim() !== debouncedSearch
+            }
+          />
+        </div>
       </div>
+
+      {createdMessage && (
+        <p
+          role="status"
+          className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700"
+        >
+          {createdMessage}
+        </p>
+      )}
+      {createWarehouseId === selectedWarehouseId &&
+        !viewerOnly &&
+        selectedWarehouse && (
+          <InventoryProductCreateModal
+            key={createWarehouseId}
+            warehouseId={selectedWarehouseId}
+            warehouseName={selectedWarehouse.name}
+            organizationName={
+              selectedWarehouse.organizations?.[0]?.name ||
+              selectedWarehouse.name
+            }
+            onClose={() => setCreateWarehouseId(null)}
+            onCreated={() => {
+              setCreateWarehouseId(null);
+              setSearch("");
+              setDebouncedSearch("");
+              setStatusFilter("all");
+              setCurrentPage(1);
+              setRetryCount((current) => current + 1);
+              setCreatedMessage(
+                "Бараа болон анхны үлдэгдэл амжилттай бүртгэгдлээ.",
+              );
+            }}
+          />
+        )}
+
+      {importWarehouseId === selectedWarehouseId &&
+        !viewerOnly &&
+        selectedWarehouseId && (
+          <ExcelImportModal
+            key={importWarehouseId}
+            warehouseId={selectedWarehouseId}
+            onClose={() => setImportWarehouseId(null)}
+            onSuccess={() => {
+              setSearch("");
+              setDebouncedSearch("");
+              setStatusFilter("all");
+              setCurrentPage(1);
+              setRetryCount((current) => current + 1);
+            }}
+          />
+        )}
 
       {/* Vendor-style inventory catalog */}
       {loading ? (
