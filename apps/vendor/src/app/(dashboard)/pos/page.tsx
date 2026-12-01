@@ -167,6 +167,7 @@ import {
   attachEbarimtReceipt,
   sendLocalEbarimtData,
   lookupEbarimtTin,
+  EbarimtTinLookupUnavailableError,
   type AttachEbarimtPayload,
   type EbarimtBuyer,
   type RegisterConfig,
@@ -611,6 +612,7 @@ export default function PosDemoPage() {
   const [ebarimtCompanyRegNo, setEbarimtCompanyRegNo] = useState("");
   const [ebarimtCompanyTin, setEbarimtCompanyTin] = useState("");
   const [ebarimtCompanyLookupLoading, setEbarimtCompanyLookupLoading] = useState(false);
+  const [ebarimtCompanyLookupUnavailable, setEbarimtCompanyLookupUnavailable] = useState(false);
   const [ebarimtBuyerSubmitting, setEbarimtBuyerSubmitting] = useState(false);
   const [ebarimtBuyerError, setEbarimtBuyerError] = useState("");
 
@@ -2326,6 +2328,7 @@ export default function PosDemoPage() {
     setEbarimtCompanyTin("");
     setEbarimtBuyerError("");
     setEbarimtCompanyLookupLoading(false);
+    setEbarimtCompanyLookupUnavailable(false);
     setEbarimtBuyerSubmitting(false);
   };
 
@@ -2335,10 +2338,12 @@ export default function PosDemoPage() {
   const lookupCompanyTinForEbarimt = async () => {
     const regNo = ebarimtCompanyRegNo.replace(/\D/g, "");
     if (!/^\d{7}$/.test(regNo)) {
-      throw new Error("Байгууллагын регистр 7 оронтой байх ёстой");
+      setEbarimtBuyerError("Байгууллагын регистр 7 оронтой байх ёстой");
+      return;
     }
 
     setEbarimtCompanyLookupLoading(true);
+    setEbarimtCompanyLookupUnavailable(false);
     setEbarimtBuyerError("");
     setEbarimtCompanyTin("");
     try {
@@ -2346,6 +2351,9 @@ export default function PosDemoPage() {
       setEbarimtCompanyRegNo(result.regNo);
       setEbarimtCompanyTin(result.tin);
       return result;
+    } catch (error: unknown) {
+      setEbarimtCompanyLookupUnavailable(error instanceof EbarimtTinLookupUnavailableError);
+      setEbarimtBuyerError(error instanceof Error ? error.message : "Байгууллагын мэдээлэл шалгахад алдаа гарлаа");
     } finally {
       setEbarimtCompanyLookupLoading(false);
     }
@@ -4067,7 +4075,7 @@ export default function PosDemoPage() {
       <CashChangeNotice receipt={cashChangeReceipt} onDismiss={() => { setCashChangeReceipt(null); setCustomerDisplaySuccess(null); }} />
       {pendingEbarimtSale && (
         <div className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/55 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-xl overflow-hidden rounded-3xl border border-blue-100 bg-white shadow-2xl">
+          <div className="max-h-full w-full max-w-xl overflow-y-auto rounded-3xl border border-blue-100 bg-white shadow-2xl">
             <div className="flex items-start justify-between gap-4 border-b border-slate-100 px-6 py-5">
               <div>
                 <p className="text-xs font-black uppercase tracking-[0.18em] text-blue-600">eBarimt</p>
@@ -4079,7 +4087,7 @@ export default function PosDemoPage() {
               <button
                 type="button"
                 onClick={skipPendingEbarimtSale}
-                disabled={ebarimtBuyerSubmitting}
+                disabled={ebarimtBuyerSubmitting || ebarimtCompanyLookupLoading}
                 className="rounded-full p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"
                 title="eBarimt алгасах"
               >
@@ -4132,28 +4140,49 @@ export default function PosDemoPage() {
                       onChange={(event) => {
                         setEbarimtCompanyRegNo(event.target.value.replace(/\D/g, "").slice(0, 7));
                         setEbarimtCompanyTin("");
+                        setEbarimtCompanyLookupUnavailable(false);
                         setEbarimtBuyerError("");
                       }}
                       inputMode="numeric"
                       maxLength={7}
+                      disabled={ebarimtCompanyLookupLoading || ebarimtBuyerSubmitting}
                       placeholder="7 оронтой РД"
                       className="h-11 min-w-0 flex-1 rounded-xl border border-emerald-200 bg-white px-3 text-sm font-black tracking-wide text-slate-950 outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-100"
                     />
                     <button
                       type="button"
-                      onClick={() => {
-                        void lookupCompanyTinForEbarimt().catch((error: any) => {
-                          setEbarimtBuyerError(error?.message || "Байгууллагын мэдээлэл шалгахад алдаа гарлаа");
-                        });
-                      }}
-                      disabled={ebarimtCompanyLookupLoading || ebarimtCompanyRegNo.length !== 7}
+                      onClick={() => void lookupCompanyTinForEbarimt()}
+                      disabled={ebarimtCompanyLookupLoading || ebarimtBuyerSubmitting || ebarimtCompanyRegNo.length !== 7}
                       className="inline-flex h-11 items-center gap-2 rounded-xl bg-emerald-600 px-4 text-sm font-black text-white transition hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {ebarimtCompanyLookupLoading ? <Loader2 size={15} className="animate-spin" /> : null}
                       Мэдээлэл шалгах
                     </button>
                   </div>
-                  {ebarimtCompanyTin && (
+                  {ebarimtCompanyLookupUnavailable ? (
+                    <div className="mt-3 space-y-2">
+                      <label htmlFor="manual-ebarimt-tin" className="block text-xs font-bold text-emerald-800">
+                        Баталгаажуулсан ТТД (TIN)
+                      </label>
+                      <input
+                        id="manual-ebarimt-tin"
+                        value={ebarimtCompanyTin}
+                        onChange={(event) => setEbarimtCompanyTin(normalizeEbarimtTin(event.target.value))}
+                        disabled={ebarimtBuyerSubmitting}
+                        inputMode="numeric"
+                        maxLength={14}
+                        aria-describedby="manual-ebarimt-tin-help"
+                        className="h-11 w-full rounded-xl border border-emerald-200 bg-white px-3 text-sm font-bold text-slate-950 focus:border-emerald-500"
+                      />
+                      <p id="manual-ebarimt-tin-help" className="text-xs text-emerald-800">
+                        <a className="font-bold underline" target="_blank" rel="noopener noreferrer"
+                          href={`https://api.ebarimt.mn/api/info/check/getTinInfo?regNo=${ebarimtCompanyRegNo}`}>
+                          eBarimt-ээс ТТД шалгах
+                        </a>
+                        {" · Лавлагааны data талбарт гарсан 11–14 оронтой дугаарыг оруулна."}
+                      </p>
+                    </div>
+                  ) : ebarimtCompanyTin && (
                     <div className="mt-3 rounded-xl bg-white px-3 py-2 text-xs font-black text-emerald-700 ring-1 ring-emerald-100">
                       <p>TIN: {ebarimtCompanyTin}</p>
                     </div>
@@ -4175,7 +4204,7 @@ export default function PosDemoPage() {
               <button
                 type="button"
                 onClick={skipPendingEbarimtSale}
-                disabled={ebarimtBuyerSubmitting}
+                disabled={ebarimtBuyerSubmitting || ebarimtCompanyLookupLoading}
                 className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-black text-slate-600 transition hover:border-slate-300 hover:text-slate-900 disabled:opacity-50"
               >
                 eBarimt алгасах

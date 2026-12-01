@@ -2,9 +2,25 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { PosReceipt } from "@mgl/types";
 import {
+  EbarimtTinLookupUnavailableError,
   issueLocalEbarimtReceipt,
+  lookupEbarimtTin,
   parseInvalidReceiptSnapshot,
 } from "./ebarimt";
+
+test("TIN lookup distinguishes a service outage from a missing registration", async (t) => {
+  const request = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ message: "lookup unavailable" }, { status: 503 }),
+  );
+  await assert.rejects(lookupEbarimtTin("1234567"), EbarimtTinLookupUnavailableError);
+  request.mock.mockImplementation(async () =>
+    Response.json({ message: "Байгууллагын мэдээлэл олдсонгүй" }, { status: 404 }),
+  );
+  await assert.rejects(lookupEbarimtTin("1234567"), (error: unknown) =>
+    error instanceof Error && !(error instanceof EbarimtTinLookupUnavailableError) &&
+      error.message === "Байгууллагын мэдээлэл олдсонгүй",
+  );
+});
 
 const receipt: PosReceipt = {
   id: "sale-vat",

@@ -39,7 +39,17 @@ export async function GET(request: NextRequest) {
 
   try {
     const lookupUrl = buildTinLookupUrl(baseUrl, regNo);
-    const response = await fetch(lookupUrl, { cache: "no-store" });
+    const response = await fetch(lookupUrl, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(5_000),
+    });
+    if (response.status >= 500) {
+      console.error("eBarimt TIN lookup upstream error", response.status);
+      return NextResponse.json(
+        { message: "eBarimt TIN лавлагаа түр боломжгүй байна." },
+        { status: 503 },
+      );
+    }
     const responseText = await response.text();
     let payload: TinLookupResponse;
     try {
@@ -63,10 +73,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ regNo, tin });
   } catch (error) {
     console.error("eBarimt TIN lookup error", error);
-    const detail = error instanceof Error ? error.message : "unknown error";
     return NextResponse.json(
-      { message: `eBarimt TIN лавлагаатай холбогдож чадсангүй: ${detail}` },
-      { status: 502 },
+      { message: "eBarimt TIN лавлагаа түр боломжгүй байна." },
+      { status: 503 },
     );
   }
 }

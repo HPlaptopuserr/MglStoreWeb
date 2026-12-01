@@ -116,6 +116,7 @@ const EBARIMT_CONFIG = {
 };
 
 class PosApiHttpError extends Error {}
+export class EbarimtTinLookupUnavailableError extends Error {}
 class BridgeTinLookupError extends Error {
   constructor(
     message: string,
@@ -240,6 +241,7 @@ async function lookupEbarimtTinFromBridge(
       }
 
       if (!res.ok) {
+        if (res.status >= 500) continue;
         throw new BridgeTinLookupError(
           payload.message ||
             `Local bridge TIN lookup failed (HTTP ${res.status})`,
@@ -462,10 +464,15 @@ export async function lookupEbarimtTin(
     {
       cache: "no-store",
     },
-  );
+  ).catch(() => {
+    throw new EbarimtTinLookupUnavailableError("eBarimt TIN лавлагаа түр боломжгүй байна.");
+  });
   const payload = await res.json().catch(() => ({}));
 
   if (!res.ok) {
+    if (res.status >= 500) {
+      throw new EbarimtTinLookupUnavailableError("eBarimt TIN лавлагаа түр боломжгүй байна.");
+    }
     throw new Error(
       payload?.message || `eBarimt TIN lookup failed (HTTP ${res.status})`,
     );
