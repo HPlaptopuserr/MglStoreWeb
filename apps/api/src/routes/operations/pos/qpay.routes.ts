@@ -1,6 +1,6 @@
 import { recordPosQrProviderResponse } from "../../../services/pos-qr-provider-response";
 import { processPosQrInvoiceLifecycle } from "../../../services/pos-qpay-lifecycle";
-import { reconcilePosQPayInvoicePayment, observePosQrReconciliation, resolveSystemQrConfig, isSystemQrAuthenticationError } from "../../../services/pos-qpay-reconciliation";
+import { reconcilePosQPayInvoicePayment, reconcilePosQrPayment, observePosQrReconciliation, resolveSystemQrConfig, isSystemQrAuthenticationError } from "../../../services/pos-qpay-reconciliation";
 import type { QPayInvoice as QPayInvoiceResponse } from "@mgl/types";
 import type { CardCheckout } from "../../../services/pos-card-checkout";
 import { lockOrganizationInventory } from "../../../services/vendor-inventory-warehouse.service";
@@ -614,10 +614,9 @@ router.post(["/pos/payments/qpay/cancel", "/pos/payments/systemqr/cancel"], asyn
         let providerPaymentConfirmed = false;
         let providerRecheckCompleted = false;
         try {
-          providerPaymentConfirmed = await reconcilePosQPayInvoicePayment(
-            invoice,
-          );
-          providerRecheckCompleted = true;
+          const recheck = await reconcilePosQrPayment(invoice);
+          providerPaymentConfirmed = recheck.state === "PAID";
+          providerRecheckCompleted = recheck.state === "UNPAID";
         } catch (recheckError) {
           console.error(
             "[SystemQR] Payment recheck after cancellation failure failed",
@@ -639,7 +638,18 @@ router.post(["/pos/payments/qpay/cancel", "/pos/payments/systemqr/cancel"], asyn
                 "Төлбөр баталгаажсан тул гүйлгээг цуцлах боломжгүй",
             });
           }
-          throw error;
+          console.warn("[SystemQR] Cancellation not confirmed", {
+            invoiceId: invoice.id,
+            reason: error instanceof Error ? error.message : String(error),
+          });
+          return res.status(409).json({
+            code: "QR_CANCELLATION_NOT_CONFIRMED",
+            invoiceId: invoice.id,
+            expiresAt: invoice.expiresAt.toISOString(),
+            message: invoice.expiresAt > new Date()
+              ? "Minu QR цуцлалтыг баталгаажуулсангүй. QR хүчинтэй хэвээр байж болно. Төлөв шалгах эсвэл хугацаа дуусахыг хүлээнэ үү."
+              : "QR-ийн хугацаа дууссан. Minu цуцлалтыг баталгаажуулаагүй тул төлбөрийн төлөвийг шалгана уу.",
+          });
         }
 
         providerCancelWarning =

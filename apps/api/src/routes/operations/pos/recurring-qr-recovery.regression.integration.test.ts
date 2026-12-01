@@ -42,7 +42,10 @@ test("failed provider cancellation cannot detach an 8300 frozen QR and recovery 
       providerChecks += 1;
       return res.json({ status: "000", entity: { status: paid ? "000" : null, invoiceNumber: req.body.invoiceNumber, amount: 8300 } });
     }
-    if (req.path.endsWith("/cancelQr")) return res.json({ status: "101", message: "Cancellation unavailable" });
+    if (req.path.endsWith("/cancelQr")) {
+      const status = req.path.startsWith("/subMerchant/") ? "001" : "0100";
+      return res.json({ status, message: "Системийн алдаа" });
+    }
     return res.status(500).json({ message: "Unexpected provider operation" });
   });
   const providerServer = createServer(provider);
@@ -78,8 +81,12 @@ test("failed provider cancellation cannot detach an 8300 frozen QR and recovery 
     assert.equal(invoiceCalls, 1);
     await t.test("frozen cancellation without client proof flag requires actual provider acknowledgement", async () => {
       const cancel = await post("/pos/payments/qpay/cancel", { invoiceId: requestId });
-      assert.ok(cancel.status >= 400, `frozen invoice was detached with HTTP ${cancel.status}: ${await cancel.text()}`);
+      assert.equal(cancel.status, 409, await cancel.clone().text());
+      const result = await cancel.json() as { code: string; invoiceId: string; expiresAt: string };
+      assert.equal(result.code, "QR_CANCELLATION_NOT_CONFIRMED");
+      assert.equal(result.invoiceId, requestId);
       const stored = await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: requestId } });
+      assert.equal(result.expiresAt, stored.expiresAt.toISOString());
       assert.equal(stored.status, "PENDING", "a failed cancellation must not mark a frozen checkout abandoned");
       const metadata = stored.webhookPayload;
       assert.ok(metadata && typeof metadata === "object" && !Array.isArray(metadata));
