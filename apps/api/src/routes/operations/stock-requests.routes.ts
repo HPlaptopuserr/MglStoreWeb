@@ -1,3 +1,4 @@
+import { allocateStockRequestNumbers } from "../../services/stock-request-numbers";
 import { stockInvoiceCost } from "../../services/warehouse-sales-cost";
 import { selectProcurementCatalog } from "../../services/procurement-catalog-selection";
 import { readWarehouseProcurement } from "../../services/warehouse-procurement.service";
@@ -362,39 +363,6 @@ const generateDispatchNumber = async (): Promise<string> => {
     where: { dispatchNumber: { startsWith: prefix } },
   });
   return `${prefix}${String(count + 1).padStart(4, "0")}`;
-};
-
-// Generate request number
-const generateRequestNumber = async (): Promise<string> => {
-  const year = new Date().getFullYear();
-  const count = await prisma.warehouseStockRequest.count({
-    where: {
-      requestNumber: {
-        startsWith: `WSR-${year}`,
-      },
-    },
-  });
-  return `WSR-${year}-${String(count + 1).padStart(4, "0")}`;
-};
-
-// Generate invoice number - Format: INV-YYMMDDSSSSS (e.g., INV-2603170001)
-const generateInvoiceNumber = async (): Promise<string> => {
-  const now = new Date();
-  const year = now.getFullYear();
-  const yearShort = String(year).slice(-2); // 26 for 2026
-  const month = String(now.getMonth() + 1).padStart(2, "0"); // 03 for March
-  const day = String(now.getDate()).padStart(2, "0"); // 17 for 17th
-
-  // Count invoices for this year (resets each year)
-  const count = await prisma.stockRequestPayment.count({
-    where: {
-      invoiceNumber: {
-        startsWith: `INV-${yearShort}`,
-      },
-    },
-  });
-
-  return `INV-${yearShort}${month}${day}${String(count + 1).padStart(4, "0")}`;
 };
 
 // Get all stock requests (Admin sees all, Vendor sees their own)
@@ -888,9 +856,6 @@ router.post(
         });
       }
 
-      const requestNumber = await generateRequestNumber();
-      const invoiceNumber = await generateInvoiceNumber();
-
       // Calculate total amount from items
       const productIds = normalizedItems.map(
         (item: { productId: string }) => item.productId,
@@ -932,6 +897,8 @@ router.post(
         async (tx: Prisma.TransactionClient) => {
           if (!(await canReserveStock(tx, warehouseId, normalizedItems)))
             return null;
+          const { requestNumber, invoiceNumber } =
+            await allocateStockRequestNumbers(tx);
           const stockRequest = await tx.warehouseStockRequest.create({
             data: {
               requestNumber,

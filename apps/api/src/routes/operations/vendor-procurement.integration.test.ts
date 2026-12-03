@@ -167,8 +167,38 @@ test(
         deliveryAddress: "Local test",
         items: [{ productId: product.id, quantity: 1 }],
       };
+      // Reproduce deleted-number gaps: COUNT + 1 would reuse 0003.
+      const now = new Date();
+      const year = String(now.getFullYear());
+      const date = `${year.slice(-2)}${String(now.getMonth() + 1).padStart(2, "0")}${String(now.getDate()).padStart(2, "0")}`;
+      for (const suffix of ["0001", "0003"]) {
+        await prisma.warehouseStockRequest.create({
+          data: {
+            requestNumber: `WSR-${year}-${suffix}`,
+            organizationId: vendor.id,
+            warehouseId: central.id,
+            requestedById: user.id,
+            status: "REJECTED",
+            payment: {
+              create: {
+                invoiceNumber: `INV-${date}${suffix}`,
+                organizationId: vendor.id,
+                totalAmount: 100,
+                paidAmount: 100,
+                status: "PAID",
+              },
+            },
+          },
+        });
+      }
       const ordered = await request("/stock-requests", body);
       assert.equal(ordered.status, 201, await ordered.text());
+      const created = await prisma.warehouseStockRequest.findFirstOrThrow({
+        where: { organizationId: vendor.id, status: "PENDING" },
+        include: { payment: true },
+      });
+      assert.equal(created.requestNumber, `WSR-${year}-0004`);
+      assert.equal(created.payment?.invoiceNumber, `INV-${date}0004`);
       const afterOrder = await request(productsPath(central.id));
       assert.equal(afterOrder.status, 200);
       const catalog = (await afterOrder.json()) as {
