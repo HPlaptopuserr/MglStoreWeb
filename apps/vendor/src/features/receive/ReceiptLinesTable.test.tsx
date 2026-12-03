@@ -33,18 +33,27 @@ function render(unit: "pcs" | "kg", readOnly: boolean) {
   );
 }
 
-test("cashiers see the registered piece sale price without price editing controls", () => {
+test("read-only receipts show the registered piece sale price without editing controls", () => {
   const html = render("pcs", true);
   assert.match(html, /Зарах үнэ/);
   assert.match(html, /readOnly=""[^>]*value="4500"/);
   assert.doesNotMatch(html, /Автоматаар бодох/);
 });
 
-test("cashiers see the weighted sale price and owners retain editing", () => {
+test("read-only weighted receipts show the sale price and editable receipts retain controls", () => {
   const cashier = render("kg", true);
   assert.match(cashier, /readOnly=""[^>]*value="4500"/);
   assert.doesNotMatch(cashier, /Автоматаар бодох/);
   const owner = render("pcs", false);
   assert.match(owner, /Автоматаар бодох/);
   assert.doesNotMatch(owner, /readOnly/i);
+});
+
+test("cashier receiving supports editable piece and weighted sale prices", () => {
+  for (const unit of ["pcs", "kg"] as const) {
+    const html = render(unit, false);
+    assert.match(html, /value="4500"/);
+    assert.match(html, /Автоматаар бодох/);
+    assert.doesNotMatch(html, /readOnly/i);
+  }
 });

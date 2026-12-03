@@ -14,12 +14,13 @@ const line: ReceiptLine = {
   expiryDate: "2026-12-01",
 };
 
-test("cashier receipt omits all product mutations even from a restored priced draft", () => {
+test("cashier receipt includes sale price without product recovery snapshots", () => {
   const payload = JSON.parse(
     JSON.stringify(receiptItemPayload(line, false)),
   ) as Record<string, unknown>;
   assert.deepEqual(payload, {
     productId: "product-1",
+    salePrice: 6000,
     quantity: 500,
     unitCost: 3000,
     batchNumber: "LOT-1",
@@ -59,6 +60,17 @@ test("owners retain price changes and product recovery snapshots", () => {
   });
   assert.equal(
     "salePrice" in receiptItemPayload({ ...line, salePrice: "" }, true),
+    false,
+  );
+});
+
+test("cashiers can set a zero price or keep the registered price by leaving it blank", () => {
+  assert.equal(
+    receiptItemPayload({ ...line, salePrice: "0" }, false).salePrice,
+    0,
+  );
+  assert.equal(
+    "salePrice" in receiptItemPayload({ ...line, salePrice: " " }, false),
     false,
   );
 });

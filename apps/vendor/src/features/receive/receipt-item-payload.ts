@@ -26,7 +26,7 @@ export function receiptItemPayload(
           },
         }
       : {}),
-    ...(canManageProducts && line.salePrice.trim()
+    ...(line.salePrice.trim()
       ? { salePrice: Number(line.salePrice) }
       : {}),
     quantity: toPosStoredStockQuantity(line.quantity, line.product.unit),

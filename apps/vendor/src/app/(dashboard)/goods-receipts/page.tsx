@@ -300,11 +300,7 @@ export default function GoodsReceiptsPage() {
     quantity: 1,
     salePrice:
       product.manualReceiptPrice ??
-      receiptSalePrice(
-        product,
-        String(product.costPrice ?? ""),
-        canManageProducts ? markup : "",
-      ),
+      receiptSalePrice(product, String(product.costPrice ?? ""), markup),
     manualPrice: product.manualReceiptPrice !== undefined,
     unitCost:
       product.costPrice == null || Number(product.costPrice) < 0
@@ -396,7 +392,6 @@ export default function GoodsReceiptsPage() {
     field: "batchNumber" | "expiryDate" | "unitCost" | "salePrice",
     value: string,
   ) => {
-    if (field === "salePrice" && !canManageProducts) return;
     setLines((current) =>
       current.map((line) =>
         line.id === lineId
@@ -407,11 +402,7 @@ export default function GoodsReceiptsPage() {
                 ? { manualPrice: true }
                 : field === "unitCost" && !line.manualPrice
                   ? {
-                      salePrice: receiptSalePrice(
-                        line.product,
-                        value,
-                        canManageProducts ? markup : "",
-                      ),
+                      salePrice: receiptSalePrice(line.product, value, markup),
                     }
                   : {}),
             }
@@ -483,7 +474,6 @@ export default function GoodsReceiptsPage() {
     }
 
     if (
-      canManageProducts &&
       lines.some(
         (line) =>
           line.salePrice.trim() &&
@@ -784,20 +774,18 @@ export default function GoodsReceiptsPage() {
                   </p>
                 )}
               <div className="mt-5 space-y-2">
-                {canManageProducts && (
-                  <details className="rounded-xl border border-slate-200 p-3">
-                    <summary className="cursor-pointer text-sm font-semibold text-slate-600">
-                      Зарах үнэ тооцох тохиргоо{" "}
-                      {markup ? `· +${markup}%` : "· Заавал биш"}
-                    </summary>
-                    <div className="mt-3">
-                      <ReceiptMarkupControl
-                        value={markup}
-                        onChange={changeMarkup}
-                      />
-                    </div>
-                  </details>
-                )}
+                <details className="rounded-xl border border-slate-200 p-3">
+                  <summary className="cursor-pointer text-sm font-semibold text-slate-600">
+                    Зарах үнэ тооцох тохиргоо{" "}
+                    {markup ? `· +${markup}%` : "· Заавал биш"}
+                  </summary>
+                  <div className="mt-3">
+                    <ReceiptMarkupControl
+                      value={markup}
+                      onChange={changeMarkup}
+                    />
+                  </div>
+                </details>
                 {lines.length === 0 ? (
                   <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50 px-6 py-12 text-center">
                     <PackageCheck className="mx-auto h-9 w-9 text-slate-300" />
@@ -807,7 +795,6 @@ export default function GoodsReceiptsPage() {
                   </div>
                 ) : (
                   <ReceiptLinesTable
-                    salePriceReadOnly={!canManageProducts}
                     lines={lines}
                     total={totalPurchaseCost}
                     onQuantity={setQuantity}

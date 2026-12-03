@@ -184,9 +184,14 @@ router.post("/pos/goods-receipts", async (req, res) => {
       return res.status(400).json({ message: parsed.message });
     }
     const input = parsed.value;
-    if (isCashierOnlyMember(actor) && input.items.some((item) =>
-      item.salePrice !== undefined || item.masterProductId || item.productSnapshot)) {
-      return res.status(403).json({ message: "Кассчин бүртгэлтэй барааг хүлээн авна. Бараа үүсгэх, үнэ болон мэдээлэл засах эрхгүй." });
+    if (
+      isCashierOnlyMember(actor) &&
+      input.items.some((item) => item.masterProductId || item.productSnapshot)
+    ) {
+      return res.status(403).json({
+        message:
+          "Кассчин бүртгэлтэй барааг хүлээн авна. Бараа үүсгэх болон бусад мэдээлэл засах эрхгүй.",
+      });
     }
 
     const register = await prisma.posRegister.findUnique({
