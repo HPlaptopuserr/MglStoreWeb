@@ -1,3 +1,4 @@
+import { Permission } from "@mgl/types";
 import {
   Router,
   type Router as ExpressRouter,
@@ -8,6 +9,7 @@ import { rateLimit } from "express-rate-limit";
 import {
   optionalAuth,
   requireAuth,
+  requirePlatformPermission,
   type AuthPayload,
 } from "../../middleware/auth";
 import {
@@ -21,7 +23,22 @@ import {
 } from "../../services/reel-social/comments";
 import { shareReelToChat } from "../../services/reel-social/share";
 
+import {
+  reportReelContent,
+  reportReasons,
+  setReelUserBlock,
+  listReelUserBlocks,
+  listReelReports,
+  reviewReelReport,
+} from "../../services/reel-social/moderation";
+
 interface Dependencies {
+  admin: RequestHandler;
+  report: typeof reportReelContent;
+  block: typeof setReelUserBlock;
+  blocks: typeof listReelUserBlocks;
+  reports: typeof listReelReports;
+  review: typeof reviewReelReport;
   optional: RequestHandler;
   authenticate: RequestHandler;
   summary: typeof reelSocialSummary;
@@ -39,6 +56,12 @@ export function createReelSocialRouter(
   overrides: Partial<Dependencies> = {},
 ): ExpressRouter {
   const deps: Dependencies = {
+    admin: requirePlatformPermission(Permission.MANAGE_SITE_CONTENT),
+    report: reportReelContent,
+    block: setReelUserBlock,
+    blocks: listReelUserBlocks,
+    reports: listReelReports,
+    review: reviewReelReport,
     optional: optionalAuth,
     authenticate: requireAuth,
     summary: reelSocialSummary,
@@ -63,14 +86,12 @@ export function createReelSocialRouter(
       try {
         res.json(await action(req));
       } catch (error) {
-        res
-          .status(error instanceof ReelSocialError ? error.status : 500)
-          .json({
-            message:
-              error instanceof ReelSocialError
-                ? error.message
-                : "Хүсэлт амжилтгүй. Дахин оролдоорой.",
-          });
+        res.status(error instanceof ReelSocialError ? error.status : 500).json({
+          message:
+            error instanceof ReelSocialError
+              ? error.message
+              : "Хүсэлт амжилтгүй. Дахин оролдоорой.",
+        });
       }
     };
   router.get(
@@ -131,6 +152,78 @@ export function createReelSocialRouter(
         user(req)!,
         body.conversationId,
         body.shareId,
+      );
+    }),
+  );
+  router.post(
+    "/reels/:id/reports",
+    deps.authenticate,
+    limited,
+    handle((req) => {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      const reason = reportReasons.find((value) => value === body.reason);
+      const details =
+        typeof body.details === "string" ? body.details.trim() : "";
+      if (
+        !reason ||
+        details.length > 1000 ||
+        (body.commentId !== undefined &&
+          (typeof body.commentId !== "string" || !uuid.test(body.commentId)))
+      ) {
+        throw new ReelSocialError(400, "Мэдээлэх шалтгаанаа сонгоно уу.");
+      }
+      return deps.report({
+        reelId: req.params.id,
+        reporterId: user(req)!,
+        reason,
+        details,
+        commentId: body.commentId as string | undefined,
+      });
+    }),
+  );
+  router.get(
+    "/me/reels/blocks",
+    deps.authenticate,
+    handle((req) => deps.blocks(user(req)!)),
+  );
+  router.put(
+    "/me/reels/blocks/:userId",
+    deps.authenticate,
+    limited,
+    handle((req) => {
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(req.params.userId))
+        throw new ReelSocialError(400, "Хэрэглэгчийн дугаар буруу байна.");
+      return deps.block(user(req)!, req.params.userId, true);
+    }),
+  );
+  router.delete(
+    "/me/reels/blocks/:userId",
+    deps.authenticate,
+    handle((req) => deps.block(user(req)!, req.params.userId, false)),
+  );
+  router.get(
+    "/admin/reels/reports",
+    deps.authenticate,
+    deps.admin,
+    handle(() => deps.reports()),
+  );
+  router.patch(
+    "/admin/reels/reports/:id",
+    deps.authenticate,
+    deps.admin,
+    handle((req) => {
+      const body = (req.body ?? {}) as Record<string, unknown>;
+      if (
+        (body.status !== "RESOLVED" && body.status !== "DISMISSED") ||
+        (body.removeContent !== undefined &&
+          typeof body.removeContent !== "boolean")
+      )
+        throw new ReelSocialError(400, "Шийдвэрээ шалгана уу.");
+      return deps.review(
+        req.params.id,
+        user(req)!,
+        body.status,
+        body.removeContent === true,
       );
     }),
   );

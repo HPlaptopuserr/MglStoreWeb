@@ -110,7 +110,7 @@ function toJsonSafe<T>(value: T): T {
 }
 
 function getAuth(req: express.Request) {
-  return (req as any).user as AuthPayload | undefined;
+  return (req as express.Request & { user?: AuthPayload }).user;
 }
 
 router.get("/reels/health", (_req, res) => {
@@ -127,6 +127,7 @@ router.get("/reels/health", (_req, res) => {
 router.get("/reels", optionalAuth, async (req, res) => {
   try {
     const result = await listReels({
+      viewerId: getAuth(req)?.userId,
       organizationId: asOptionalString(req.query.organizationId) || undefined,
       businessCategoryId:
         asOptionalString(req.query.businessCategoryId) || undefined,
@@ -137,6 +138,7 @@ router.get("/reels", optionalAuth, async (req, res) => {
       cursor: asOptionalString(req.query.cursor) || undefined,
     });
 
+    res.set("Cache-Control", "private, no-store");
     return res.json(toJsonSafe(result));
   } catch (error) {
     console.error("[reels:list]", error);
@@ -180,8 +182,9 @@ router.get("/vendor/reels", requireAuth, async (req, res) => {
 
 router.get("/reels/:id", optionalAuth, async (req, res) => {
   try {
-    const reel = await getReelById(req.params.id);
+    const reel = await getReelById(req.params.id, false, getAuth(req)?.userId);
     if (!reel) return res.status(404).json({ message: "Reel олдсонгүй" });
+    res.set("Cache-Control", "private, no-store");
     return res.json(toJsonSafe(reel));
   } catch (error) {
     console.error("[reels:get]", error);

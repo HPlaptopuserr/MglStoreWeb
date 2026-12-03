@@ -1,3 +1,10 @@
+import {
+  findStoreCheckoutRequest,
+  lockStoreCheckoutRequest,
+  parseStoreCheckoutIdentity,
+  saveStoreCheckoutRequest,
+  StoreCheckoutRequestError,
+} from "../../services/store-checkout-request.service";
 import { getStorePaymentMerchant } from "../../services/store-payment-merchant.service";
 import { assertMiniAppOrderAccess } from "../../services/store-mini-app-settings";
 import { onlineProductStock } from "../../services/store-product-stock";
@@ -425,7 +432,8 @@ async function createStorePaymentInvoice(params: {
 }) {
   const merchant = await getStorePaymentMerchant(params.organizationId);
   const merchantChannel = merchant?.channel ?? "POS";
-  const systemQrConfig = merchant?.provider === "SYSTEMQR" ? merchant.config : null;
+  const systemQrConfig =
+    merchant?.provider === "SYSTEMQR" ? merchant.config : null;
 
   if (systemQrConfig) {
     const systemQr = await createSystemQrInvoice(
@@ -817,7 +825,13 @@ async function decrementOrderStock(
         select: {
           productId: true,
           quantity: true,
-          product: { select: { supplyType: true, unit: true, managedByWarehouseId: true } },
+          product: {
+            select: {
+              supplyType: true,
+              unit: true,
+              managedByWarehouseId: true,
+            },
+          },
         },
       },
     },
@@ -825,24 +839,22 @@ async function decrementOrderStock(
   if (!order) return;
 
   await lockOrganizationInventory(tx, order.organizationId);
-  await assertProductInventoryOwnership(tx, order.items
-    .filter(item => item.product?.supplyType !== "CHINA_PREORDER")
-    .map(item => item.productId));
+  await assertProductInventoryOwnership(
+    tx,
+    order.items
+      .filter((item) => item.product?.supplyType !== "CHINA_PREORDER")
+      .map((item) => item.productId),
+  );
 
   for (const item of order.items) {
     if (item.product?.supplyType === "CHINA_PREORDER") continue;
-    const warehouseId = item.product?.managedByWarehouseId ?? await resolveOrgWarehouse(
-      tx,
-      order.organizationId,
-      item.productId,
-    );
+    const warehouseId =
+      item.product?.managedByWarehouseId ??
+      (await resolveOrgWarehouse(tx, order.organizationId, item.productId));
     await adjustStock(tx, {
       productId: item.productId,
       warehouseId: warehouseId ?? undefined,
-      change: -toPosStoredStockQuantity(
-        item.quantity,
-        item.product?.unit,
-      ),
+      change: -toPosStoredStockQuantity(item.quantity, item.product?.unit),
       reason: InventoryReason.ORDER,
       note: "Онлайн захиалга төлбөр баталгаажсан",
       createdById: customerId,
@@ -856,11 +868,170 @@ async function decrementOrderStock(
    Creates an Order + OrderItems + QPay mock invoice.
    Body: { lines: [{productId,qty}], phone, email?, note?, shippingAddress? }
    ══════════════════════════════════════════════════════════ */
+type CreatedStoreCheckoutOrder = {
+  order: Prisma.OrderGetPayload<{ include: { items: true } }>;
+  organizationName: string;
+  isPreorderOnly: boolean;
+};
+
+async function loadCreatedStoreCheckoutOrders(
+  db: Pick<Prisma.TransactionClient, "order">,
+  orderIds: string[],
+  customerId: string,
+): Promise<CreatedStoreCheckoutOrder[]> {
+  const orders = await db.order.findMany({
+    where: { id: { in: orderIds }, customerId },
+    include: {
+      organization: { select: { name: true } },
+      items: { include: { product: { select: { supplyType: true } } } },
+    },
+  });
+  if (orders.length !== orderIds.length)
+    throw new Error("Stored checkout orders missing");
+  return orderIds.map((id) => {
+    const order = orders.find((value) => value.id === id)!;
+    return {
+      order,
+      organizationName: order.organization.name,
+      isPreorderOnly: order.items.every(
+        (item) => item.product.supplyType === "CHINA_PREORDER",
+      ),
+    };
+  });
+}
+
+async function respondWithStoreCheckout(
+  res: Response,
+  customerId: string,
+  createdOrders: CreatedStoreCheckoutOrder[],
+  hasCustomerCoordinates: boolean,
+  notify: boolean,
+) {
+  const total = createdOrders.reduce(
+    (sum, { order }) => sum + Number(order.total),
+    0,
+  );
+  const subtotal = createdOrders.reduce(
+    (sum, { order }) => sum + Number(order.subtotal),
+    0,
+  );
+  const orderResults = await Promise.all(
+    createdOrders.map(async ({ order, organizationName, isPreorderOnly }) => ({
+      order,
+      organizationName,
+      isPreorderOnly,
+      dispatch:
+        !isPreorderOnly && hasCustomerCoordinates
+          ? await getCheckoutDispatchSnapshot(order.id, customerId)
+          : null,
+    })),
+  );
+  const primary = orderResults[0];
+  if (!primary) {
+    throw new Error("Checkout created no orders");
+  }
+  const dispatch = primary.dispatch;
+  const dispatchStatus =
+    orderResults.length > 1
+      ? "MULTI_ORDER_CREATED"
+      : !primary.isPreorderOnly && !hasCustomerCoordinates
+        ? "MANUAL_REVIEW"
+        : dispatch?.status === "NOT_STARTED" && !primary.isPreorderOnly
+          ? "MANUAL_REVIEW"
+          : dispatch?.status || "PREORDER_REGISTERED";
+
+  if (notify)
+    await Promise.all(
+      orderResults.map(({ order, isPreorderOnly, dispatch }) =>
+        notifyNewOnlineOrderRequest(order.id, {
+          pickupRequired:
+            !isPreorderOnly &&
+            (!dispatch ||
+              dispatch.status === "NO_BRANCH_AVAILABLE" ||
+              dispatch.attempts.length === 0),
+        }).catch((error: unknown) => {
+          console.error("Online order request notification failed", {
+            orderId: order.id,
+            error,
+          });
+        }),
+      ),
+    );
+
+  return res.status(201).json({
+    orderId: primary.order.id,
+    orderNumber: primary.order.orderNumber,
+    orderCount: orderResults.length,
+    orders: orderResults.map(
+      ({ order, organizationName, isPreorderOnly, dispatch }) => ({
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        organizationId: order.organizationId,
+        organizationName,
+        total: Number(order.total),
+        subtotal: Number(order.subtotal),
+        preorderOrder: isPreorderOnly,
+        canPay: isPreorderOnly || Boolean(dispatch?.canPay),
+        items: order.items.map((item) => ({
+          productId: item.productId,
+          name: item.productName,
+          qty: item.quantity,
+          price: Number(item.price),
+          subtotal: Number(item.subtotal),
+        })),
+        dispatchStatus:
+          !isPreorderOnly && !hasCustomerCoordinates
+            ? "MANUAL_REVIEW"
+            : dispatch?.status || "PREORDER_REGISTERED",
+      }),
+    ),
+    total,
+    subtotal,
+    paymentId: null,
+    paymentRequired: false,
+    dispatchStatus,
+    preorderOrder: orderResults.every((result) => result.isPreorderOnly),
+    dispatch,
+    items: orderResults.flatMap(({ order }) =>
+      order.items.map((item) => ({
+        productId: item.productId,
+        name: item.productName,
+        qty: item.quantity,
+        price: Number(item.price),
+        subtotal: Number(item.subtotal),
+      })),
+    ),
+  });
+}
+
 router.post("/store/checkout", async (req: Request, res: Response) => {
   try {
     const customer = await getCustomer(req);
     if (!customer || !customer.isActive || customer.deletedAt) {
       return res.status(401).json({ message: "Нэвтэрнэ үү" });
+    }
+
+    const identity = parseStoreCheckoutIdentity(req.body);
+    const previousOrderIds = await findStoreCheckoutRequest(
+      customer.id,
+      identity,
+    );
+    if (previousOrderIds) {
+      const previousOrders = await loadCreatedStoreCheckoutOrders(
+        prisma,
+        previousOrderIds,
+        customer.id,
+      );
+      const coordinates = previousOrders.some(
+        ({ order }) => order.customerLat !== null && order.customerLng !== null,
+      );
+      return respondWithStoreCheckout(
+        res,
+        customer.id,
+        previousOrders,
+        coordinates,
+        false,
+      );
     }
 
     const {
@@ -924,7 +1095,12 @@ router.post("/store/checkout", async (req: Request, res: Response) => {
     // Validate all products exist and are active
     const productIds = lines.map((l) => l.productId);
     let products = await prisma.product.findMany({
-      where: { id: { in: productIds }, deletedAt: null, isActive: true, organizationId: { not: null } },
+      where: {
+        id: { in: productIds },
+        deletedAt: null,
+        isActive: true,
+        organizationId: { not: null },
+      },
       select: {
         id: true,
         name: true,
@@ -1022,7 +1198,12 @@ router.post("/store/checkout", async (req: Request, res: Response) => {
       );
 
       products = await prisma.product.findMany({
-        where: { id: { in: productIds }, deletedAt: null, isActive: true, organizationId: { not: null } },
+        where: {
+          id: { in: productIds },
+          deletedAt: null,
+          isActive: true,
+          organizationId: { not: null },
+        },
         select: {
           id: true,
           name: true,
@@ -1058,8 +1239,20 @@ router.post("/store/checkout", async (req: Request, res: Response) => {
     }
 
     // Enforce source permissions regardless of the client route or submitted phone.
-    if (!(await assertMiniAppOrderAccess(customer.id, products.map(product => ({ ...product, miniAppId: lines.find(line => line.productId === product.id)?.miniAppId }))))) {
-      return res.status(403).json({ code: "MINI_APP_ORDER_FORBIDDEN", message: "Дэлгүүрийн эзэд Pro эрхээ идэвхжүүлж захиалга хийнэ үү." });
+    if (
+      !(await assertMiniAppOrderAccess(
+        customer.id,
+        products.map((product) => ({
+          ...product,
+          miniAppId: lines.find((line) => line.productId === product.id)
+            ?.miniAppId,
+        })),
+      ))
+    ) {
+      return res.status(403).json({
+        code: "MINI_APP_ORDER_FORBIDDEN",
+        message: "Дэлгүүрийн эзэд Pro эрхээ идэвхжүүлж захиалга хийнэ үү.",
+      });
     }
 
     const productMap = new Map(products.map((p) => [p.id, p]));
@@ -1125,7 +1318,11 @@ router.post("/store/checkout", async (req: Request, res: Response) => {
       });
     }
 
-    const orgIds = [...new Set(products.flatMap((p) => p.organizationId ? [p.organizationId] : []))];
+    const orgIds = [
+      ...new Set(
+        products.flatMap((p) => (p.organizationId ? [p.organizationId] : [])),
+      ),
+    ];
     const organizationGroups = orgIds.map((organizationId) => {
       const groupProducts = products.filter(
         (product) => product.organizationId === organizationId,
@@ -1189,7 +1386,17 @@ router.post("/store/checkout", async (req: Request, res: Response) => {
     }
 
     // One customer checkout is split atomically into one order per store.
+    let replayed = false;
     const createdOrders = await prisma.$transaction(async (tx) => {
+      const previous = await lockStoreCheckoutRequest(
+        tx,
+        customer.id,
+        identity,
+      );
+      if (previous) {
+        replayed = true;
+        return loadCreatedStoreCheckoutOrders(tx, previous, customer.id);
+      }
       const limitedPreorders = products
         .filter(
           (product) =>
@@ -1279,98 +1486,26 @@ router.post("/store/checkout", async (req: Request, res: Response) => {
           isPreorderOnly: group.isPreorderOnly,
         });
       }
+      await saveStoreCheckoutRequest(
+        tx,
+        customer.id,
+        identity,
+        results.map(({ order }) => order.id),
+      );
       return results;
     });
 
-    const orderResults = await Promise.all(
-      createdOrders.map(
-        async ({ order, organizationName, isPreorderOnly }) => ({
-          order,
-          organizationName,
-          isPreorderOnly,
-          dispatch:
-            !isPreorderOnly && hasCustomerCoordinates
-              ? await getCheckoutDispatchSnapshot(order.id, customer.id)
-              : null,
-        }),
-      ),
+    return respondWithStoreCheckout(
+      res,
+      customer.id,
+      createdOrders,
+      hasCustomerCoordinates,
+      !replayed,
     );
-    const primary = orderResults[0];
-    if (!primary) {
-      throw new Error("Checkout created no orders");
-    }
-    const dispatch = primary.dispatch;
-    const dispatchStatus =
-      orderResults.length > 1
-        ? "MULTI_ORDER_CREATED"
-        : !primary.isPreorderOnly && !hasCustomerCoordinates
-          ? "MANUAL_REVIEW"
-          : dispatch?.status === "NOT_STARTED" && !primary.isPreorderOnly
-            ? "MANUAL_REVIEW"
-            : dispatch?.status || "PREORDER_REGISTERED";
-
-    await Promise.all(
-      orderResults.map(({ order, isPreorderOnly, dispatch }) =>
-        notifyNewOnlineOrderRequest(order.id, {
-          pickupRequired:
-            !isPreorderOnly &&
-            (!dispatch ||
-              dispatch.status === "NO_BRANCH_AVAILABLE" ||
-              dispatch.attempts.length === 0),
-        }).catch((error: unknown) => {
-          console.error("Online order request notification failed", {
-            orderId: order.id,
-            error,
-          });
-        }),
-      ),
-    );
-
-    return res.status(201).json({
-      orderId: primary.order.id,
-      orderNumber: primary.order.orderNumber,
-      orderCount: orderResults.length,
-      orders: orderResults.map(
-        ({ order, organizationName, isPreorderOnly, dispatch }) => ({
-          orderId: order.id,
-          orderNumber: order.orderNumber,
-          organizationId: order.organizationId,
-          organizationName,
-          total: Number(order.total),
-          subtotal: Number(order.subtotal),
-          preorderOrder: isPreorderOnly,
-          canPay: isPreorderOnly || Boolean(dispatch?.canPay),
-          items: order.items.map((item) => ({
-            productId: item.productId,
-            name: item.productName,
-            qty: item.quantity,
-            price: Number(item.price),
-            subtotal: Number(item.subtotal),
-          })),
-          dispatchStatus:
-            !isPreorderOnly && !hasCustomerCoordinates
-              ? "MANUAL_REVIEW"
-              : dispatch?.status || "PREORDER_REGISTERED",
-        }),
-      ),
-      total,
-      subtotal,
-      paymentId: null,
-      paymentRequired: false,
-      dispatchStatus,
-      preorderOrder: orderResults.every((result) => result.isPreorderOnly),
-      dispatch,
-      items: orderResults.flatMap(({ order }) =>
-        order.items.map((item) => ({
-          productId: item.productId,
-          name: item.productName,
-          qty: item.quantity,
-          price: Number(item.price),
-          subtotal: Number(item.subtotal),
-        })),
-      ),
-    });
   } catch (error) {
+    if (error instanceof StoreCheckoutRequestError) {
+      return res.status(error.status).json({ message: error.message });
+    }
     if (error instanceof PreorderCapacityFullError) {
       return res.status(409).json({
         code: "PREORDER_CAPACITY_FULL",

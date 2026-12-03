@@ -8,6 +8,10 @@ datasource db {
 }
 
 model User {
+  reelBlocks ReelUserBlock[] @relation("ReelBlocker")
+  reelBlockedBy ReelUserBlock[] @relation("ReelBlockedUser")
+  reelReports ReelContentReport[]
+
   sohHouseholds SohHousehold[] @relation("SohResident")
   sohPayments SohPayment[] @relation("SohPaymentInitiator")
   sohEmailVerification SohEmailVerification?
@@ -1540,6 +1544,7 @@ model Reel {
   @@index([status, visibility, publishedAt])
   @@index([reviewStatus])
   @@index([deletedAt])
+  reports            ReelContentReport[]
 }
 
 model ReelAsset {
@@ -5320,3 +5325,46 @@ model SohEmailVerification {
 
 
 // Customer checkout retry keys are committed atomically with their orders.
+
+model StoreCheckoutRequest {
+  id String @id @default(cuid())
+  customerId String
+  checkoutKey String
+  payloadHash String
+  orderIds String[]
+  createdAt DateTime @default(now())
+
+  @@unique([customerId, checkoutKey])
+}
+
+model ReelUserBlock {
+  blockerId String
+  blockedUserId String
+  createdAt DateTime @default(now())
+  blocker User @relation("ReelBlocker", fields: [blockerId], references: [id], onDelete: Cascade)
+  blockedUser User @relation("ReelBlockedUser", fields: [blockedUserId], references: [id], onDelete: Cascade)
+
+  @@id([blockerId, blockedUserId])
+  @@index([blockedUserId])
+}
+
+model ReelContentReport {
+  id String @id @default(uuid())
+  reporterId String
+  reelId String
+  commentId String?
+  targetKey String
+  reason String
+  details String
+  contentSnapshot Json
+  status String @default("OPEN")
+  createdAt DateTime @default(now())
+  reviewedAt DateTime?
+  reviewedById String?
+  reporter User @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  reel Reel @relation(fields: [reelId], references: [id], onDelete: Cascade)
+
+  @@unique([reporterId, targetKey])
+  @@index([status, createdAt])
+  @@index([reelId])
+}

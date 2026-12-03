@@ -10,6 +10,7 @@ import {
 } from "@mgl/database";
 import { getReviewStatusForVendorMutation } from "./vendor-content-review.service";
 import { withPrivateReelPlayback } from "./private-reel-storage.service";
+import { reelViewerAccess } from "./reel-viewer-access";
 import { publicReelAccess, reelListAccess } from "./reel-access-policy";
 
 export interface CreateReelInput {
@@ -36,6 +37,7 @@ export interface CreateReelInput {
 }
 
 export interface ListReelsInput {
+  viewerId?: string;
   organizationId?: string | null;
   businessCategoryId?: string;
   productId?: string;
@@ -224,6 +226,7 @@ export async function listReels(input: ListReelsInput) {
   const limit = normalizeLimit(input.limit);
   const where: Prisma.ReelWhereInput = {
     ...reelListAccess(input),
+    ...reelViewerAccess(input.viewerId),
     ...(input.organizationId !== undefined
       ? { organizationId: input.organizationId }
       : {}),
@@ -254,12 +257,13 @@ export async function listReels(input: ListReelsInput) {
   };
 }
 
-export async function getReelById(id: string, includePending = false) {
+export async function getReelById(id: string, includePending = false, viewerId?: string) {
   const reel = await prisma.reel.findFirst({
     where: {
       id,
       deletedAt: null,
       ...(includePending ? {} : publicReelAccess),
+      ...reelViewerAccess(viewerId),
     },
     include: createReelInclude(),
   });

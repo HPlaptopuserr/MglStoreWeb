@@ -23,7 +23,7 @@ export async function shareReelToChat(
     });
     if (conversation?.app !== "STORE") throw new ReelSocialError(404, "Чат олдсонгүй");
     assertChatShareAccess(userId, conversation);
-    const reel = await publicReel(reelId, tx);
+    const reel = await publicReel(reelId, tx, userId);
     const link = `https://mgl-api.onrender.com/api/reels/${encodeURIComponent(reelId)}`;
     const existing = await tx.directMessage.findUnique({ where: { id } });
     if (existing) {

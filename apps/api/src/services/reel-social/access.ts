@@ -1,4 +1,5 @@
 import { prisma, type Prisma } from "@mgl/database";
+import { reelViewerAccess } from "../reel-viewer-access";
 import { publicReelAccess } from "../reel-access-policy";
 
 export class ReelSocialError extends Error {
@@ -13,11 +14,13 @@ export class ReelSocialError extends Error {
 export async function publicReel(
   id: string,
   db: Pick<Prisma.TransactionClient, "reel"> = prisma,
+  viewerId?: string,
 ) {
   const reel = await db.reel.findFirst({
-    where: { id, ...publicReelAccess },
+    where: { id, ...publicReelAccess, ...reelViewerAccess(viewerId) },
     select: {
       id: true,
+      authorId: true,
       title: true,
       organizationId: true,
       likeCount: true,
@@ -34,7 +37,7 @@ export async function publicReel(
 }
 
 export async function reelSocialSummary(id: string, userId?: string) {
-  const reel = await publicReel(id);
+  const reel = await publicReel(id, prisma, userId);
   const liked = userId
     ? await prisma.reelInteraction.findFirst({
         where: { reelId: id, userId, type: "LIKE" },

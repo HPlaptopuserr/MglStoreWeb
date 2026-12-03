@@ -37,11 +37,19 @@ export async function listReelComments(
   userId?: string,
   cursor?: string,
 ) {
-  await publicReel(reelId);
+  await publicReel(reelId, prisma, userId);
   const rows = await prisma.reelInteraction.findMany({
     where: {
       reelId,
       type: "COMMENT",
+      ...(userId
+        ? {
+            OR: [
+              { userId: null },
+              { user: { reelBlockedBy: { none: { blockerId: userId } } } },
+            ],
+          }
+        : {}),
       metadata: { path: ["text"], not: Prisma.JsonNull },
     },
     include: commentInclude,
@@ -66,7 +74,7 @@ export async function addReelComment(
   return db.$transaction(async (tx) => {
     // Serializes retries and counter updates for this reel.
     await tx.$queryRaw`SELECT id FROM "Reel" WHERE id = ${reelId} FOR UPDATE`;
-    const reel = await publicReel(reelId, tx);
+    const reel = await publicReel(reelId, tx, userId);
     const existing = await tx.reelInteraction.findUnique({
       where: { id },
       include: commentInclude,
@@ -107,7 +115,7 @@ export async function deleteReelComment(
 ) {
   return prisma.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT id FROM "Reel" WHERE id = ${reelId} FOR UPDATE`;
-    const reel = await publicReel(reelId, tx);
+    const reel = await publicReel(reelId, tx, userId);
     const removed = await tx.reelInteraction.deleteMany({
       where: { id, reelId, userId, type: "COMMENT" },
     });

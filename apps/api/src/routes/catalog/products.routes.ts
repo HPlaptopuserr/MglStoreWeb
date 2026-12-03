@@ -120,6 +120,7 @@ import {
   productListCache,
 } from "../../services/product-list-cache.service";
 import { findOrganizationCatalogSearchPage } from "../../services/organization-catalog-search.service";
+import { findStoreCatalogSortPage, parseStoreCatalogSort } from "../../services/store-catalog-sort.service";
 import { normalizeLowStockThreshold } from "../../lib/low-stock";
 
 const router: ExpressRouter = Router();
@@ -1412,8 +1413,10 @@ router.get("/products", optionalAuth, async (req, res) => {
       }
     }
 
-    const catalogSearchPage =
-      isOwnOrganizationCatalog && search
+    const consumerCatalogSort = parseStoreCatalogSort(req.query.catalogSort);
+    const catalogSearchPage = consumerCatalogSort
+      ? await findStoreCatalogSortPage({ where, sort: consumerCatalogSort, offset, limit })
+      : isOwnOrganizationCatalog && search
         ? await findOrganizationCatalogSearchPage({
             where,
             search,
@@ -1443,9 +1446,9 @@ router.get("/products", optionalAuth, async (req, res) => {
             },
           })
         : null;
-    const useRecommendationRanking = sort === "recommended" && !search;
+    const useRecommendationRanking = !consumerCatalogSort && sort === "recommended" && !search;
     const useDatabasePagination =
-      limit > 0 && !search && !useRecommendationRanking;
+      limit > 0 && !search && !useRecommendationRanking && !catalogSearchPage;
     const productCandidateLimit =
       limit > 0
         ? useDatabasePagination
@@ -1538,6 +1541,7 @@ router.get("/products", optionalAuth, async (req, res) => {
           discounts: {
             where: { isActive: true, validUntil: { gte: new Date() } },
             select: { percent: true, validUntil: true },
+            ...(consumerCatalogSort ? { orderBy: { id: "asc" as const } } : {}),
             take: 1,
           },
         },
