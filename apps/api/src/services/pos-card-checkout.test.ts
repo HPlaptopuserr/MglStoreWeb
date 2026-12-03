@@ -55,7 +55,7 @@ test("the frozen basket binds sale identity, shift, prices, quantities and disco
 
 test("bank snapshots recognize QR providers and retain the same frozen checkout contract", () => {
   const snapshot = JSON.parse(JSON.stringify(checkout));
-  for (const provider of ["QPAY", "SYSTEMQR", "MINU_AGENT"]) {
+  for (const provider of ["QPAY", "SYSTEMQR", "MINU_AGENT", "ANDROID_PGW"]) {
     assert.deepEqual(checkoutFromPayload({ provider, checkout: snapshot }), parseCardCheckout(checkout));
   }
   assert.equal(checkoutFromPayload({ provider: "UNKNOWN", checkout: snapshot }), null);

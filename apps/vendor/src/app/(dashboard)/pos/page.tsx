@@ -1,4 +1,5 @@
 "use client";
+import { archivePaidCardCheckout, canArchivePaidCardCheckout } from "@/features/pos/utils/paid-card-checkout-archive";
 
 import { resolveMissingQrCancellationTarget } from "@/features/pos/utils/missing-qr-cancellation";
 import { issueClaimedQrFiscalReceipt } from "@/features/pos/utils/qr-fiscal-recovery";
@@ -1889,6 +1890,35 @@ export default function PosDemoPage() {
     clientSaleIdRef.current = null;
   };
 
+  const archiveCurrentPaidCardCheckout = async () => {
+    if (deferringCheckoutRef.current || saleLoading || autoFinalizing || isCardProcessing ||
+        !registerConfig || !clientSaleIdRef.current || selectedCreditRepayment ||
+        !canArchivePaidCardCheckout(paymentEntries)) return;
+    deferringCheckoutRef.current = true;
+    setDeferringCheckout(true);
+    setAutoCheckoutActive(false);
+    if (autoFinalizeRetryTimerRef.current !== null) {
+      window.clearTimeout(autoFinalizeRetryTimerRef.current);
+      autoFinalizeRetryTimerRef.current = null;
+    }
+    try {
+      const clientSaleId = clientSaleIdRef.current;
+      const archiveId = await archivePaidCardCheckout({ organizationId, registerId: registerConfig.id, clientSaleId,
+        archive: snapshot => posRequest<{ archiveId: string }>("/pos/payments/recovery/archive", {
+          method: "POST", body: { organizationId, registerId: registerConfig.id, clientSaleId, snapshot, reason: "PAID_CARD_CHECKOUT" },
+        }),
+      });
+      resetCreditRepaymentMode();
+      dispatch({ type: "clear-cart" });
+      setView("register");
+      setScanStatus("idle");
+      setScanMessage(`Төлөгдсөн сагсыг тусад нь хадгаллаа. Дараагийн борлуулалтаа эхлүүлнэ үү. Лавлах: ${archiveId}`);
+    } catch (error: unknown) {
+      setScanStatus("not-found");
+      setScanMessage(error instanceof Error ? error.message : "Сагсыг тусад нь хадгалж чадсангүй.");
+    } finally { deferringCheckoutRef.current = false; setDeferringCheckout(false); }
+  };
+
   const deferCurrentMinuCheckout = useEventCallback(async () => {
     if (deferringCheckoutRef.current || selectedCreditRepayment ||
         getEffectiveCardProvider(registerConfig) !== "MINU_AGENT") return;
@@ -2802,7 +2832,7 @@ export default function PosDemoPage() {
           registerId: freshRegisterConfig.id,
           organizationId,
           clientBridge: useClientBridge,
-          ...(effectiveCardProvider === "MINU_AGENT" && !selectedCreditRepayment ? { checkout: {
+          ...((effectiveCardProvider === "MINU_AGENT" || useClientBridge) && !selectedCreditRepayment ? { checkout: {
             clientSaleId: clientSaleIdRef.current!, branchId: freshRegisterConfig.branchId,
             shiftId: shift?.id ?? "", lines: state.cart.map(line => ({ productId: line.productId, qty: line.qty,
               unitPrice: line.unitPrice, priceType: line.priceType, discountAmount: line.discountAmount, taxRate: line.taxRate })),
@@ -4788,6 +4818,9 @@ export default function PosDemoPage() {
             await addPaymentEntry("CASH", amount, undefined, cash);
             setAutoCheckoutActive(true);
           }}
+          onArchivePaidCardCheckout={!selectedCreditRepayment && !qpayModal && canArchivePaidCardCheckout(paymentEntries)
+            ? () => { void archiveCurrentPaidCardCheckout(); } : undefined}
+          archivingPaidCardCheckout={deferringCheckout}
           finalizationBlocker={finalizationBlocker}
           canFinalize={canFinalizeSale}
           onBack={() => {
@@ -4800,7 +4833,7 @@ export default function PosDemoPage() {
           cancelDisabled={getEffectiveCardProvider(registerConfig) === "ANDROID_PGW" && unresolvedCardPayment
             ? qpayCreating || saleLoading || autoFinalizing || creditRepaymentSubmitting || isCancellingCard
             : undefined}
-          disabled={qpayCreating || saleLoading || autoFinalizing || creditRepaymentSubmitting || state.cart.length === 0 || isCardProcessing || methodSwitch.pending || methodSwitch.resolving}
+          disabled={deferringCheckout || qpayCreating || saleLoading || autoFinalizing || creditRepaymentSubmitting || state.cart.length === 0 || isCardProcessing || methodSwitch.pending || methodSwitch.resolving}
         />
       )}
 

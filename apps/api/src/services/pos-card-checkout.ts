@@ -91,7 +91,7 @@ export function checkoutFromPayload(
     !payload ||
     typeof payload !== "object" ||
     Array.isArray(payload) ||
-    !["MINU_AGENT", "QPAY", "SYSTEMQR"].includes(String(payload.provider)) ||
+    !["MINU_AGENT", "ANDROID_PGW", "QPAY", "SYSTEMQR"].includes(String(payload.provider)) ||
     !payload.checkout
   )
     return null;
@@ -125,6 +125,7 @@ export async function reserveCardCheckout(
     registerId: string;
     amount: number;
     cashierId: string;
+    reserveStock?: boolean;
   },
 ): Promise<void> {
   const { checkout, organizationId, registerId, amount } = input;
@@ -258,7 +259,9 @@ export async function reserveCardCheckout(
         `"${product.name}" барааны боломжит нөөц хүрэлцэхгүй. Төлбөр эхлээгүй.`,
       );
     total += calculatePosLineAmounts(line).lineTotal;
-    await tx.posCardStockReservation.upsert({
+    // Local bridge payments validate and freeze prices without adding a cloud
+    // reservation that their terminal cancellation flow cannot release.
+    if (input.reserveStock !== false) await tx.posCardStockReservation.upsert({
       where: {
         organizationId_clientSaleId_productId: {
           organizationId,

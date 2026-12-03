@@ -967,6 +967,32 @@ test(
         assert.equal(sale.status, 201, await sale.text());
       });
 
+      await t.test("Android bridge freezes prices before charging and completes the original paid basket after a price change", async () => {
+        const f = await fixture();
+        await prisma.posRegister.update({ where: { id: f.register.id }, data: { cardProviderType: "ANDROID_PGW", terminalBridgeUrl: "http://127.0.0.1:8787" } });
+        await prisma.product.update({ where: { id: f.product.id }, data: { price: 60_000_000 } });
+        const rejected = await f.legacyAuthorize({ ...f.body, clientBridge: true });
+        assert.equal(rejected.status, 409);
+        assert.equal(await prisma.cardPaymentAttempt.count({ where: { id: f.body.attemptId } }), 0, "stale prices never start a payment");
+        await prisma.product.update({ where: { id: f.product.id }, data: { price: 50_000_000 } });
+        const authorized = await f.legacyAuthorize({ ...f.body, clientBridge: true });
+        assert.equal(authorized.status, 201, await authorized.clone().text());
+        assert.equal(await prisma.posCardStockReservation.count({ where: { productId: f.product.id } }), 0);
+        await prisma.product.update({ where: { id: f.product.id }, data: { price: 60_000_000 } });
+        const result = await fetch(`${base}/pos/payments/card/client-bridge-result`, { method: "POST", headers,
+          body: JSON.stringify({ attemptId: f.body.attemptId, result: { status: "APPROVED", rrn: "frozen-price-proof", checkout: { fake: true } } }) });
+        assert.equal(result.status, 200, await result.clone().text());
+        const stored = await prisma.cardPaymentAttempt.findUniqueOrThrow({ where: { id: f.body.attemptId } });
+        assert.deepEqual((stored.providerPayload as Record<string, unknown>).checkout, parseCardCheckout(f.body.checkout));
+        const submit = (body: unknown) => fetch(`${base}/pos/sales`, { method: "POST", headers, body: JSON.stringify(body) });
+        const tampered = await submit({ ...f.sale, lines: [{ ...f.sale.lines[0], qty: 2, unitPrice: 25_000_000 }] });
+        assert.equal(tampered.status, 409, "the basket cannot change after payment");
+        const sale = await submit(f.sale);
+        assert.equal(sale.status, 201, await sale.clone().text());
+        assert.equal((await submit(f.sale)).status, 200, "retry never charges or deducts stock twice");
+        assert.equal((await prisma.product.findUniqueOrThrow({ where: { id: f.product.id } })).stock, 0);
+      });
+
       await t.test("a legacy client bridge result can finish on the upgraded API", async () => {
         const f = await fixture();
         await prisma.posRegister.update({ where: { id: f.register.id }, data: { cardProviderType: "ANDROID_PGW", terminalBridgeUrl: "http://127.0.0.1:8787" } });

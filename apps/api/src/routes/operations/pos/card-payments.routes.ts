@@ -386,7 +386,7 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
     if (manualCardAttempt && !registerId) return res.status(400).json({ message: "Гараар авсан картын төлбөрт касс шаардлагатай" });
     const attemptId = requestedAttemptId || randomUUID();
     const minuInvoice = `MGL-${attemptId.replace(/-/g, "").slice(0, 24).toUpperCase()}`;
-    const checkout = !manualCardAttempt && isMinuAgent && req.body?.checkout !== undefined ? parseCardCheckout(req.body.checkout) : null;
+    const checkout = !manualCardAttempt && (isMinuAgent || (isAndroidPgw && clientBridge)) && req.body?.checkout !== undefined ? parseCardCheckout(req.body.checkout) : null;
     const saleIdentityInput: unknown = req.body?.saleIdentity;
     let saleIdentity: { clientSaleId: string; restaurantTicketId: string } | null = null;
     if (saleIdentityInput !== undefined) {
@@ -504,10 +504,10 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
           } });
           if (previous) throw toApiError(409, "Энэ захиалгын картын төлбөр бүртгэлтэй. Дахин төлбөр эхлүүлэхгүй.");
         }
-        if (checkout) {
-          if (!effectiveOrganizationId || !registerId) throw toApiError(400, "Кассын мэдээлэл дутуу байна");
-          await reserveCardCheckout(tx, { checkout, organizationId: effectiveOrganizationId, registerId, amount, cashierId: actor.id });
-        }
+      }
+      if (checkout) {
+        if (!effectiveOrganizationId || !registerId) throw toApiError(400, "Кассын мэдээлэл дутуу байна");
+        await reserveCardCheckout(tx, { checkout, organizationId: effectiveOrganizationId, registerId, amount, cashierId: actor.id, reserveStock: isMinuAgent });
       }
       const attempt = await tx.cardPaymentAttempt.create({
       data: {
@@ -539,6 +539,7 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
               ...(checkout ? { checkout: JSON.parse(JSON.stringify(checkout)) as Prisma.InputJsonValue } : {}),
             } : usesLocalBridge && clientBridge ? {
               provider: "ANDROID_PGW", mode: "client-bridge", terminalId, ...(bridgeBindingId ? { bridgeBindingId } : {}),
+              ...(checkout ? { checkout: JSON.parse(JSON.stringify(checkout)) as Prisma.InputJsonValue } : {}),
             } : undefined,
       },
       });
@@ -832,6 +833,9 @@ router.post(["/pos/payments/card/client-bridge-result", "/pos/payments/card/clie
     const providerPayload: Record<string, unknown> = { ...originalPayload, ...bridgeData, provider: "ANDROID_PGW", mode: "client-bridge" };
     // Enrollment metadata belongs to the stored server attempt, never a browser
     // relay or terminal result. Legacy clients cannot opt themselves into pairing.
+    // The bank response cannot replace the basket validated before charging.
+    if (originalPayload.checkout) providerPayload.checkout = originalPayload.checkout;
+    else delete providerPayload.checkout;
     if (originalPayload.bridgeBindingId) providerPayload.bridgeBindingId = originalPayload.bridgeBindingId;
     else delete providerPayload.bridgeBindingId;
 

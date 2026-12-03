@@ -89,6 +89,8 @@ export type PosCheckoutProps = {
   splitPayment?: boolean;
   paymentFeedback?: PaymentFeedback;
   onCheckCard?: (id: string) => void;
+  onArchivePaidCardCheckout?: () => void;
+  archivingPaidCardCheckout?: boolean;
 };
 
 export type CheckoutPaymentEntry = {
@@ -185,6 +187,8 @@ export function PosCheckoutView({
   splitPayment = false,
   paymentFeedback = {},
   onCheckCard,
+  onArchivePaidCardCheckout,
+  archivingPaidCardCheckout = false,
 }: PosCheckoutProps) {
   const [enteredAmount, setEnteredAmount] = useState("");
   const [loyaltyPanelOpen, setLoyaltyPanelOpen] = useState(false);
@@ -625,6 +629,13 @@ export function PosCheckoutView({
 
           {/* Action buttons */}
           <div className="space-y-2 shrink-0">
+            {onArchivePaidCardCheckout && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+              <p className="mb-2 text-xs text-amber-900">Энэ сагсны төлбөр авсан. Борлуулалтыг дараа нь тулгаж шалгахаар хадгалж, шинэ үйлчлүүлэгч авна.</p>
+              <button type="button" onClick={onArchivePaidCardCheckout} disabled={disabled || archivingPaidCardCheckout}
+                className="min-h-11 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-50">
+                {archivingPaidCardCheckout ? "Сагсыг хадгалж байна…" : "Тусад нь хадгалаад шинэ борлуулалт эхлүүлэх"}
+              </button>
+            </div>}
             <button
               type="button"
               onClick={() => {

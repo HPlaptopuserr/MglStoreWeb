@@ -183,3 +183,30 @@ test("a different real card tied through checkout identity also prevents missing
   assert.equal(response.status, 409);
   assert.equal(writes.length, 0);
 });
+
+const paidBody = { ...body, clientSaleId: "paid-sale", reason: "PAID_CARD_CHECKOUT",
+  snapshot: JSON.stringify({ clientSaleId: "paid-sale", registerId: "register-a", cart: [{ productId: "product", qty: 1 }],
+    paymentEntries: [{ method: "CARD", status: "confirmed", attemptId: "approved", amount: 7040 }] }),
+};
+test("paid card archival preserves the full basket and never changes or consumes the payment", async () => {
+  stub(prisma.cardPaymentAttempt, "findFirst", async ({ where }: { where: Record<string, unknown> }) => {
+    assert.deepEqual(where, { id: "approved", organizationId: "org-a", registerId: "register-a", status: "APPROVED", consumedAt: null, saleReference: null });
+    return { amount: 7040 };
+  });
+  const response = await post(paidBody);
+  assert.equal(response.status, 200);
+  assert.equal((writes[0].meta as Record<string, unknown>).snapshot, paidBody.snapshot);
+  assert.equal((writes[0].meta as Record<string, unknown>).financialStateUnchanged, true);
+});
+test("paid archival rejects pending, missing, consumed, mismatched and mixed payments", async () => {
+  const snapshot = JSON.parse(paidBody.snapshot);
+  for (const entry of [
+    { method: "CARD", status: "pending", amount: 7040, attemptId: "approved" },
+    { method: "QR", status: "confirmed", amount: 7040, attemptId: "approved" },
+    { method: "CARD", status: "confirmed", amount: -1, attemptId: "approved" },
+  ]) assert.equal((await post({ ...paidBody, snapshot: JSON.stringify({ ...snapshot, paymentEntries: [entry] }) })).status, 409);
+  assert.equal((await post(paidBody)).status, 409, "payment unavailable or already consumed");
+  stub(prisma.cardPaymentAttempt, "findFirst", async () => ({ amount: 7000 }));
+  assert.equal((await post(paidBody)).status, 409);
+  assert.equal(writes.length, 0);
+});

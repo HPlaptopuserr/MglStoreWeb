@@ -21,7 +21,7 @@ router.post("/pos/payments/recovery/archive", async (req, res) => {
   if (!object(body) || typeof body.organizationId !== "string" ||
       typeof body.registerId !== "string" || typeof body.snapshot !== "string" ||
       !body.snapshot || Buffer.byteLength(body.snapshot, "utf8") > 120_000 ||
-      !["INVALID_SNAPSHOT", "EMPTY_CART_PAYMENT", "MISSING_CARD_ATTEMPT"].includes(String(body.reason)) ||
+      !["INVALID_SNAPSHOT", "EMPTY_CART_PAYMENT", "MISSING_CARD_ATTEMPT", "PAID_CARD_CHECKOUT"].includes(String(body.reason)) ||
       !(body.clientSaleId === null || (typeof body.clientSaleId === "string" && body.clientSaleId.length <= 200))) {
     return res.status(400).json({ message: "Хадгалах төлбөрийн мэдээлэл буруу байна." });
   }
@@ -44,6 +44,30 @@ router.post("/pos/payments/recovery/archive", async (req, res) => {
     const snapshotHash = createHash("sha256").update(snapshot).digest("hex");
     const archive = await prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`checkout-archive:${organizationId}:${registerId}:${snapshotHash}`}, 0))`;
+      if (body.reason === "PAID_CARD_CHECKOUT") {
+        let saved: unknown;
+        try { saved = JSON.parse(snapshot); } catch { saved = null; }
+        if (!object(saved) || saved.clientSaleId !== clientSaleId || saved.registerId !== registerId ||
+            !Array.isArray(saved.cart) || !saved.cart.length || !Array.isArray(saved.paymentEntries) ||
+            !saved.paymentEntries.length || saved.creditRepayment || saved.qpayModal ||
+            saved.paymentEntries.some(entry => !object(entry) || entry.method !== "CARD" ||
+              entry.status !== "confirmed" || typeof entry.attemptId !== "string" ||
+              typeof entry.amount !== "number" || !Number.isFinite(entry.amount) || entry.amount <= 0)) {
+          throw new ExistingPaymentEvidence();
+        }
+        const ids = new Set<string>();
+        for (const entry of saved.paymentEntries) {
+          if (!object(entry) || typeof entry.attemptId !== "string" || ids.has(entry.attemptId))
+            throw new ExistingPaymentEvidence();
+          ids.add(entry.attemptId);
+          const payment = await tx.cardPaymentAttempt.findFirst({ where: {
+            id: entry.attemptId, organizationId, registerId, status: "APPROVED",
+            consumedAt: null, saleReference: null,
+          }, select: { amount: true } });
+          if (!payment || Math.round(Number(payment.amount) * 100) !== Math.round(Number(entry.amount) * 100))
+            throw new ExistingPaymentEvidence();
+        }
+      }
       if (missingAttemptIds) {
         for (const id of missingAttemptIds) await lockCardRequest(tx, id);
         await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${organizationId} FOR UPDATE`;
