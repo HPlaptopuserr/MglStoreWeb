@@ -36,11 +36,23 @@ import {
   type RestaurantSalesHistoryItem,
 } from "@/lib/restaurant-pos-api";
 
-type RangePreset = "TODAY" | "WEEK" | "MONTH" | "PREVIOUS_MONTH";
-type RangeMode = RangePreset | "CUSTOM";
+import { FoodReportTable } from "./FoodReportTable";
+import {
+  buildFoodReport,
+  matchesFood,
+  reportDate,
+  reportDayRange,
+  shiftReportDate,
+  sumReportMoney,
+  type ReportView,
+} from "./food-report";
+
+type RangePreset = "TODAY" | "YESTERDAY" | "WEEK" | "MONTH" | "PREVIOUS_MONTH";
+type RangeMode = RangePreset | "CUSTOM" | "PERIOD";
 
 const RANGE_OPTIONS: Array<{ id: RangePreset; label: string }> = [
   { id: "TODAY", label: "Өнөөдөр" },
+  { id: "YESTERDAY", label: "Өчигдөр" },
   { id: "WEEK", label: "7 хоног" },
   { id: "MONTH", label: "Энэ сар" },
   { id: "PREVIOUS_MONTH", label: "Өмнөх сар" },
@@ -64,48 +76,29 @@ const orderModeLabels: Record<string, string> = {
   DELIVERY: "Хүргэлт",
 };
 
-function startOfDay(value: Date) {
-  const date = new Date(value);
-  date.setHours(0, 0, 0, 0);
-  return date;
-}
-
-function endOfDay(value: Date) {
-  const date = new Date(value);
-  date.setHours(23, 59, 59, 999);
-  return date;
-}
-
 function getDateRange(preset: RangePreset) {
-  const now = new Date();
-  if (preset === "TODAY") {
-    return { from: startOfDay(now), to: endOfDay(now) };
-  }
-  if (preset === "WEEK") {
-    const from = startOfDay(now);
-    from.setDate(from.getDate() - 6);
-    return { from, to: endOfDay(now) };
-  }
-  if (preset === "PREVIOUS_MONTH") {
+  const today = reportDate(new Date());
+  if (preset === "TODAY") return reportDayRange(today);
+  if (preset === "YESTERDAY") return reportDayRange(shiftReportDate(today, -1));
+  if (preset === "WEEK")
     return {
-      from: new Date(now.getFullYear(), now.getMonth() - 1, 1, 0, 0, 0, 0),
-      to: new Date(now.getFullYear(), now.getMonth(), 0, 23, 59, 59, 999),
+      from: reportDayRange(shiftReportDate(today, -6)).from,
+      to: reportDayRange(today).to,
+    };
+  const first = `${today.slice(0, 7)}-01`;
+  if (preset === "PREVIOUS_MONTH") {
+    const last = shiftReportDate(first, -1);
+    return {
+      from: reportDayRange(`${last.slice(0, 7)}-01`).from,
+      to: reportDayRange(last).to,
     };
   }
-  return {
-    from: new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0),
-    to: endOfDay(now),
-  };
-}
-
-function getSelectedDayRange(value: string) {
-  const [year, month, day] = value.split("-").map(Number);
-  const selected = new Date(year, month - 1, day);
-  return { from: startOfDay(selected), to: endOfDay(selected) };
+  return { from: reportDayRange(first).from, to: reportDayRange(today).to };
 }
 
 const formatDate = (value: string) =>
   new Intl.DateTimeFormat("mn-MN", {
+    timeZone: "Asia/Ulaanbaatar",
     year: "numeric",
     month: "2-digit",
     day: "2-digit",
@@ -115,17 +108,13 @@ const formatDate = (value: string) =>
 
 const formatRangeDate = (value: Date) =>
   new Intl.DateTimeFormat("mn-MN", {
+    timeZone: "Asia/Ulaanbaatar",
     year: "numeric",
     month: "short",
     day: "numeric",
   }).format(value);
 
-const formatFileDate = (value: Date) => {
-  const year = value.getFullYear();
-  const month = String(value.getMonth() + 1).padStart(2, "0");
-  const day = String(value.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
-};
+const formatFileDate = reportDate;
 
 const displayOrderNumber = (sale: RestaurantSalesHistoryItem) =>
   formatRestaurantOrderNumber(sale.ticketNo || sale.receiptNo, sale.id);
@@ -147,72 +136,6 @@ const paymentReturnWarning = (paymentMethod: string) => {
   return "Төлбөрийн мөнгөн буцаалтыг тухайн төлбөрийн сувгаар тусад нь хийнэ.";
 };
 
-function csvCell(value: unknown) {
-  let text = value == null ? "" : String(value);
-  if (/^[=+\-@]/.test(text)) text = `'${text}`;
-  return `"${text.replaceAll('"', '""')}"`;
-}
-
-function downloadSalesCsv(
-  sales: RestaurantSalesHistoryItem[],
-  range: { from: Date; to: Date },
-) {
-  const headers = [
-    "Захиалгын дугаар",
-    "Баримтын дугаар",
-    "Огноо",
-    "Төрөл",
-    "Салбар",
-    "Касс",
-    "Төлбөр",
-    "Төлөв",
-    "Бүтээгдэхүүн",
-    "Тоо",
-    "Нэгж үнэ",
-    "Хөнгөлөлт",
-    "Мөрийн дүн",
-    "Захиалгын нийт дүн",
-  ];
-  const rows = sales.flatMap((sale) => {
-    const base = [
-      displayOrderNumber(sale),
-      sale.receiptNo,
-      formatDate(sale.createdAt),
-      sale.orderMode ? orderModeLabels[sale.orderMode] || sale.orderMode : "",
-      sale.branchName,
-      sale.registerName || "",
-      paymentLabels[sale.paymentMethod] || sale.paymentMethod,
-      sale.status === "VOIDED" ? "Цуцлагдсан" : "Амжилттай",
-    ];
-    if (sale.lines.length === 0) {
-      return [[...base, "", "", "", "", "", sale.grandTotal]];
-    }
-    return sale.lines.map((line) => [
-      ...base,
-      line.productName,
-      line.qty,
-      line.unitPrice,
-      line.discount,
-      line.lineTotal,
-      sale.grandTotal,
-    ]);
-  });
-  const csv = [headers, ...rows]
-    .map((row) => row.map(csvCell).join(","))
-    .join("\r\n");
-  const blob = new Blob(["\uFEFF", csv], {
-    type: "text/csv;charset=utf-8",
-  });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = `zahialgiin-tuuh-${formatFileDate(range.from)}-${formatFileDate(range.to)}.csv`;
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  URL.revokeObjectURL(url);
-}
-
 export default function OrderHistoryScreen() {
   const { user } = useOrg();
   const [reportUnlocked, setReportUnlocked] = useState(false);
@@ -220,6 +143,16 @@ export default function OrderHistoryScreen() {
   const [selectedDate, setSelectedDate] = useState(() =>
     formatFileDate(new Date()),
   );
+  const [view, setView] = useState<ReportView>("FOOD");
+  const [periodFrom, setPeriodFrom] = useState(() => reportDate(new Date()));
+  const [periodTo, setPeriodTo] = useState(() => reportDate(new Date()));
+  const [branch, setBranch] = useState("");
+  const [payment, setPayment] = useState("");
+  const [exporting, setExporting] = useState(false);
+  const rangeError =
+    rangeMode === "PERIOD" && periodFrom > periodTo
+      ? "Эхлэх огноо дуусах огнооноос хойш байна."
+      : "";
   const [sales, setSales] = useState<RestaurantSalesHistoryItem[]>([]);
   const [registers, setRegisters] = useState<RestaurantPosRegister[]>([]);
   const [loading, setLoading] = useState(true);
@@ -235,9 +168,14 @@ export default function OrderHistoryScreen() {
   const range = useMemo(
     () =>
       rangeMode === "CUSTOM"
-        ? getSelectedDayRange(selectedDate)
-        : getDateRange(rangeMode),
-    [rangeMode, selectedDate],
+        ? reportDayRange(selectedDate)
+        : rangeMode === "PERIOD"
+          ? {
+              from: reportDayRange(periodFrom).from,
+              to: reportDayRange(periodTo).to,
+            }
+          : getDateRange(rangeMode),
+    [rangeMode, selectedDate, periodFrom, periodTo],
   );
 
   const loadSales = useCallback(
@@ -255,6 +193,11 @@ export default function OrderHistoryScreen() {
         return;
       }
 
+      const organizationId = user.organizationId;
+      if (rangeError) {
+        setLoading(false);
+        return;
+      }
       setLoading(true);
       setError("");
       try {
@@ -264,7 +207,7 @@ export default function OrderHistoryScreen() {
           limit: API_PAGE_SIZE,
         };
         const first = await getRestaurantSalesHistory(
-          user.organizationId,
+          organizationId,
           { ...options, page: 1 },
           signal,
         );
@@ -272,23 +215,32 @@ export default function OrderHistoryScreen() {
           { length: Math.max(0, first.pages - 1) },
           (_, index) => index + 2,
         );
-        const remaining = await Promise.all(
-          remainingPages.map((nextPage) =>
-            getRestaurantSalesHistory(
-              user.organizationId as string,
-              { ...options, page: nextPage },
-              signal,
-            ),
-          ),
-        );
-        setSales([
-          ...first.sales,
-          ...remaining.flatMap((result) => result.sales),
-        ]);
+        const remaining: RestaurantSalesHistoryItem[] = [];
+        for (let offset = 0; offset < remainingPages.length; offset += 4) {
+          if (signal?.aborted) return;
+          const batch = await Promise.all(
+            remainingPages
+              .slice(offset, offset + 4)
+              .map((nextPage) =>
+                getRestaurantSalesHistory(
+                  organizationId,
+                  { ...options, page: nextPage },
+                  signal,
+                ),
+              ),
+          );
+          remaining.push(...batch.flatMap((result) => result.sales));
+        }
+        if (signal?.aborted) return;
+        setSales([...first.sales, ...remaining]);
         setPage(1);
         setExpandedSaleId("");
       } catch (cause) {
-        if (cause instanceof DOMException && cause.name === "AbortError") return;
+        if (
+          signal?.aborted ||
+          (cause instanceof DOMException && cause.name === "AbortError")
+        )
+          return;
         setSales([]);
         setError(
           cause instanceof Error
@@ -299,7 +251,7 @@ export default function OrderHistoryScreen() {
         if (!signal?.aborted) setLoading(false);
       }
     },
-    [range.from, range.to, reportUnlocked, user.organizationId],
+    [range.from, range.to, rangeError, reportUnlocked, user.organizationId],
   );
 
   useEffect(() => {
@@ -383,9 +335,7 @@ export default function OrderHistoryScreen() {
         currentEbarimt = pending.ebarimt;
         setSales((current) =>
           current.map((item) =>
-            item.id === sale.id
-              ? { ...item, ebarimt: pending.ebarimt }
-              : item,
+            item.id === sale.id ? { ...item, ebarimt: pending.ebarimt } : item,
           ),
         );
 
@@ -513,10 +463,27 @@ export default function OrderHistoryScreen() {
     [returnSaleEbarimt],
   );
 
+  const scopedSales = useMemo(
+    () =>
+      sales.filter(
+        (sale) =>
+          (!branch || sale.branchName === branch) &&
+          (!payment || sale.paymentMethod === payment),
+      ),
+    [sales, branch, payment],
+  );
+  const foodRows = useMemo(
+    () => buildFoodReport(scopedSales, query, view === "DAILY"),
+    [scopedSales, query, view],
+  );
   const filteredSales = useMemo(() => {
     const normalized = query.trim().toLocaleLowerCase("mn-MN");
-    if (!normalized) return sales;
-    return sales.filter((sale) =>
+    if (view !== "RECEIPTS")
+      return scopedSales.filter((sale) =>
+        sale.lines.some((line) => matchesFood(line, query)),
+      );
+    if (!normalized) return scopedSales;
+    return scopedSales.filter((sale) =>
       [
         sale.receiptNo,
         sale.ticketNo || "",
@@ -526,27 +493,59 @@ export default function OrderHistoryScreen() {
         ...sale.lines.map((line) => line.productName),
       ].some((value) => value.toLocaleLowerCase("mn-MN").includes(normalized)),
     );
-  }, [query, sales]);
+  }, [query, scopedSales, view]);
 
-  useEffect(() => setPage(1), [query]);
+  useEffect(() => setPage(1), [query, branch, payment, view]);
 
   const completedSales = useMemo(
-    () => sales.filter((sale) => sale.status !== "VOIDED"),
-    [sales],
+    () => filteredSales.filter((sale) => sale.status !== "VOIDED"),
+    [filteredSales],
   );
-  const totalAmount = completedSales.reduce(
-    (sum, sale) => sum + sale.grandTotal,
-    0,
-  );
+  const totalAmount =
+    view === "RECEIPTS"
+      ? sumReportMoney(completedSales.map((sale) => sale.grandTotal))
+      : sumReportMoney(foodRows.map((row) => row.revenue));
   const averageAmount = completedSales.length
     ? totalAmount / completedSales.length
     : 0;
-  const voidedCount = sales.length - completedSales.length;
-  const totalPages = Math.max(1, Math.ceil(filteredSales.length / PAGE_SIZE));
+  const voidedCount = filteredSales.length - completedSales.length;
+  const rowCount = view === "RECEIPTS" ? filteredSales.length : foodRows.length;
+  const totalPages = Math.max(1, Math.ceil(rowCount / PAGE_SIZE));
   const visibleSales = filteredSales.slice(
     (page - 1) * PAGE_SIZE,
     page * PAGE_SIZE,
   );
+
+  useEffect(
+    () => setPage((current) => Math.min(current, totalPages)),
+    [totalPages],
+  );
+
+  const exportReport = async () => {
+    if (exporting || loading || rangeError || error) return;
+    setExporting(true);
+    setActionError("");
+    try {
+      const { downloadFoodReport } = await import("./food-report-export");
+      await downloadFoodReport({
+        sales: filteredSales,
+        from: reportDate(range.from),
+        to: reportDate(range.to),
+        organization: user.organizationName || "Байгууллага",
+        query,
+        view,
+        filters: `${branch || "Бүх салбар"} · ${paymentLabels[payment] || payment || "Бүх төлбөр"}`,
+      });
+    } catch (cause) {
+      setActionError(
+        cause instanceof Error
+          ? cause.message
+          : "Excel тайлан татахад алдаа гарлаа.",
+      );
+    } finally {
+      setExporting(false);
+    }
+  };
 
   if (!reportUnlocked) {
     return (
@@ -575,7 +574,7 @@ export default function OrderHistoryScreen() {
               Тайлан
             </p>
             <h1 className="mt-2 text-2xl font-black sm:text-3xl">
-              Захиалгын түүх
+              Хоолны борлуулалтын тайлан
             </h1>
             <p className="mt-2 text-sm font-semibold text-slate-400">
               {rangeMode === "TODAY" || rangeMode === "CUSTOM"
@@ -588,6 +587,7 @@ export default function OrderHistoryScreen() {
               <button
                 key={option.id}
                 type="button"
+                aria-pressed={rangeMode === option.id}
                 onClick={() => setRangeMode(option.id)}
                 className={`h-10 rounded-xl px-4 text-xs font-black transition ${
                   rangeMode === option.id
@@ -638,6 +638,131 @@ export default function OrderHistoryScreen() {
         </div>
       </header>
 
+      <section
+        aria-label="Тайлангийн харагдац ба хугацаа"
+        className="space-y-4 rounded-2xl border border-slate-200 bg-white p-4 sm:p-5"
+      >
+        <div
+          className="flex flex-wrap gap-2"
+          role="group"
+          aria-label="Тайлангийн төрөл"
+        >
+          {(
+            [
+              { id: "FOOD", label: "Хоол тус бүрээр" },
+              { id: "DAILY", label: "Өдөр × хоол" },
+              { id: "RECEIPTS", label: "Баримтаар" },
+            ] as const
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={view === item.id}
+              onClick={() => setView(item.id)}
+              className={`min-h-11 rounded-xl px-4 text-sm font-bold ${view === item.id ? "bg-slate-950 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200"}`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex gap-2">
+            <button
+              type="button"
+              aria-label="Өмнөх өдөр"
+              onClick={() => {
+                setSelectedDate(
+                  shiftReportDate(
+                    rangeMode === "CUSTOM"
+                      ? selectedDate
+                      : reportDate(range.from),
+                    -1,
+                  ),
+                );
+                setRangeMode("CUSTOM");
+              }}
+              className="h-11 rounded-xl border border-slate-200 px-3"
+            >
+              <ChevronLeft size={18} />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRangeMode("CUSTOM");
+              }}
+              className="h-11 rounded-xl border border-slate-200 px-3 text-sm font-semibold"
+            >
+              Нэг өдрөөр
+            </button>
+            <button
+              type="button"
+              aria-label="Дараагийн өдөр"
+              onClick={() => {
+                setSelectedDate(
+                  shiftReportDate(
+                    rangeMode === "CUSTOM"
+                      ? selectedDate
+                      : reportDate(range.from),
+                    1,
+                  ),
+                );
+                setRangeMode("CUSTOM");
+              }}
+              className="h-11 rounded-xl border border-slate-200 px-3"
+            >
+              <ChevronRight size={18} />
+            </button>
+          </div>
+          <label className="text-xs font-bold text-slate-500">
+            Эхлэх огноо
+            <input
+              aria-label="Эхлэх огноо"
+              type="date"
+              value={periodFrom}
+              onChange={(event) => {
+                if (event.target.value) {
+                  setPeriodFrom(event.target.value);
+                  setRangeMode("PERIOD");
+                }
+              }}
+              className="mt-1 block h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-900"
+            />
+          </label>
+          <label className="text-xs font-bold text-slate-500">
+            Дуусах огноо
+            <input
+              aria-label="Дуусах огноо"
+              type="date"
+              value={periodTo}
+              onChange={(event) => {
+                if (event.target.value) {
+                  setPeriodTo(event.target.value);
+                  setRangeMode("PERIOD");
+                }
+              }}
+              className="mt-1 block h-11 rounded-xl border border-slate-200 px-3 text-sm text-slate-900"
+            />
+          </label>
+          <button
+            type="button"
+            aria-pressed={rangeMode === "PERIOD"}
+            onClick={() => setRangeMode("PERIOD")}
+            className="h-11 rounded-xl bg-slate-100 px-4 text-sm font-bold text-slate-700"
+          >
+            Хугацаагаар шүүх
+          </button>
+        </div>
+        {rangeError && (
+          <p role="alert" className="text-sm text-rose-700">
+            {rangeError}
+          </p>
+        )}
+        <p className="text-xs leading-5 text-slate-500">
+          Улаанбаатарын цагаар шүүнэ. Хоолны нэгтгэлд цуцлагдсан захиалга
+          орохгүй. Борлуулалт нь хөнгөлөлтийн дараах, татвар багтсан мөрийн дүн.
+        </p>
+      </section>
+
       <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {[
           {
@@ -653,8 +778,13 @@ export default function OrderHistoryScreen() {
             tone: "bg-emerald-50 text-emerald-700",
           },
           {
-            label: "Дундаж захиалга",
-            value: money(averageAmount),
+            label: view === "RECEIPTS" ? "Дундаж захиалга" : "Хоолны төрөл",
+            value:
+              view === "RECEIPTS"
+                ? money(averageAmount)
+                : new Set(
+                    foodRows.map((row) => row.productId),
+                  ).size.toLocaleString("mn-MN"),
             icon: ReceiptText,
             tone: "bg-sky-50 text-sky-700",
           },
@@ -675,10 +805,12 @@ export default function OrderHistoryScreen() {
                   {item.label}
                 </p>
                 <p className="mt-2 text-2xl font-black tabular-nums text-slate-950">
-                  {item.value}
+                  {loading || rangeError || error ? "—" : item.value}
                 </p>
               </div>
-              <span className={`flex h-11 w-11 items-center justify-center rounded-2xl ${item.tone}`}>
+              <span
+                className={`flex h-11 w-11 items-center justify-center rounded-2xl ${item.tone}`}
+              >
                 <item.icon className="h-5 w-5" />
               </span>
             </div>
@@ -691,30 +823,87 @@ export default function OrderHistoryScreen() {
           <div className="relative w-full sm:max-w-md">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
             <input
+              aria-label={
+                view === "RECEIPTS"
+                  ? "Захиалга, баримт хайх"
+                  : "Хоолны нэр, SKU хайх"
+              }
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Захиалга, баримт, бүтээгдэхүүн хайх"
+              placeholder={
+                view === "RECEIPTS"
+                  ? "Захиалга, баримт, хоол хайх"
+                  : "Хоолны нэр, SKU хайх"
+              }
               className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 text-sm font-semibold outline-none transition focus:border-slate-400 focus:bg-white"
             />
           </div>
           <div className="flex flex-wrap gap-2">
+            <select
+              aria-label="Салбар"
+              value={branch}
+              onChange={(event) => setBranch(event.target.value)}
+              className="h-11 rounded-xl border border-slate-200 px-3 text-sm"
+            >
+              <option value="">Бүх салбар</option>
+              {Array.from(
+                new Set([
+                  ...sales.map((sale) => sale.branchName),
+                  ...(branch ? [branch] : []),
+                ]),
+              )
+                .sort()
+                .map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+            </select>
+            <select
+              aria-label="Төлбөрийн хэлбэр"
+              value={payment}
+              onChange={(event) => setPayment(event.target.value)}
+              className="h-11 rounded-xl border border-slate-200 px-3 text-sm"
+            >
+              <option value="">Бүх төлбөр</option>
+              {Array.from(
+                new Set([
+                  ...sales.map((sale) => sale.paymentMethod),
+                  ...(payment ? [payment] : []),
+                ]),
+              )
+                .sort()
+                .map((method) => (
+                  <option key={method} value={method}>
+                    {paymentLabels[method] || method}
+                  </option>
+                ))}
+            </select>
             <button
               type="button"
               onClick={() => void loadSales()}
               disabled={loading}
               className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 px-4 text-sm font-black text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
             >
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              <RefreshCw
+                className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
+              />
               Шинэчлэх
             </button>
             <button
               type="button"
-              onClick={() => downloadSalesCsv(sales, range)}
-              disabled={loading || sales.length === 0}
+              onClick={() => void exportReport()}
+              disabled={
+                loading ||
+                exporting ||
+                !!rangeError ||
+                !!error ||
+                rowCount === 0
+              }
               className="inline-flex h-11 items-center gap-2 rounded-xl bg-slate-950 px-4 text-sm font-black text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
             >
               <Download className="h-4 w-4" />
-              CSV татах
+              {exporting ? "Excel бэлтгэж байна…" : "Excel татах (.xlsx)"}
             </button>
           </div>
         </div>
@@ -732,23 +921,28 @@ export default function OrderHistoryScreen() {
           </div>
         ) : null}
 
-        {error ? (
+        {rangeError || error ? (
           <div className="m-5 flex items-start gap-3 rounded-2xl border border-rose-200 bg-rose-50 p-4 text-sm font-bold text-rose-700">
             <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
-            {error}
+            {rangeError || error}
           </div>
         ) : loading ? (
           <div className="flex h-64 items-center justify-center gap-2 text-sm font-bold text-slate-500">
             <Loader2 className="h-5 w-5 animate-spin" />
             Захиалгын түүх ачаалж байна...
           </div>
-        ) : visibleSales.length === 0 ? (
+        ) : rowCount === 0 ? (
           <div className="flex h-64 flex-col items-center justify-center text-center">
             <CalendarDays className="h-10 w-10 text-slate-300" />
             <p className="mt-3 text-sm font-black text-slate-700">
-              Сонгосон хугацаанд захиалга олдсонгүй
+              Сонгосон шүүлтүүрт тохирох борлуулалт олдсонгүй
             </p>
           </div>
+        ) : view !== "RECEIPTS" ? (
+          <FoodReportTable
+            rows={foodRows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)}
+            daily={view === "DAILY"}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[900px] border-collapse text-left">
@@ -770,10 +964,15 @@ export default function OrderHistoryScreen() {
                   const receiptStatus = ebarimtStatus(sale);
                   const isVoiding = voidingSaleId === sale.id;
                   const isReturning = returningSaleId === sale.id;
-                  const itemQty = sale.lines.reduce((sum, line) => sum + line.qty, 0);
+                  const itemQty = sale.lines.reduce(
+                    (sum, line) => sum + line.qty,
+                    0,
+                  );
                   return (
                     <Fragment key={sale.id}>
-                      <tr className={`border-t border-slate-100 ${voided ? "bg-rose-50/40" : ""}`}>
+                      <tr
+                        className={`border-t border-slate-100 ${voided ? "bg-rose-50/40" : ""}`}
+                      >
                         <td className="px-5 py-4">
                           <p className="font-black text-slate-950">
                             №{displayOrderNumber(sale)}
@@ -788,17 +987,21 @@ export default function OrderHistoryScreen() {
                         <td className="px-4 py-4">
                           <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-black text-slate-600">
                             {sale.orderMode
-                              ? orderModeLabels[sale.orderMode] || sale.orderMode
+                              ? orderModeLabels[sale.orderMode] ||
+                                sale.orderMode
                               : "Борлуулалт"}
                           </span>
                         </td>
                         <td className="px-4 py-4 text-sm font-black text-slate-700">
-                          {paymentLabels[sale.paymentMethod] || sale.paymentMethod}
+                          {paymentLabels[sale.paymentMethod] ||
+                            sale.paymentMethod}
                         </td>
                         <td className="px-4 py-4 text-sm font-bold text-slate-600">
                           {itemQty.toLocaleString("mn-MN")} ширхэг
                         </td>
-                        <td className={`px-4 py-4 text-right font-black tabular-nums ${voided ? "text-rose-600 line-through" : "text-slate-950"}`}>
+                        <td
+                          className={`px-4 py-4 text-right font-black tabular-nums ${voided ? "text-rose-600 line-through" : "text-slate-950"}`}
+                        >
                           {money(sale.grandTotal)}
                           {voided ? (
                             <span className="mt-1 block text-[10px] font-black no-underline">
@@ -809,11 +1012,17 @@ export default function OrderHistoryScreen() {
                         <td className="px-4 py-4">
                           <button
                             type="button"
-                            onClick={() => setExpandedSaleId(expanded ? "" : sale.id)}
+                            onClick={() =>
+                              setExpandedSaleId(expanded ? "" : sale.id)
+                            }
                             className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 text-slate-500 transition hover:bg-slate-50"
                             aria-label="Захиалгын дэлгэрэнгүй"
                           >
-                            {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+                            {expanded ? (
+                              <ChevronUp className="h-4 w-4" />
+                            ) : (
+                              <ChevronDown className="h-4 w-4" />
+                            )}
                           </button>
                         </td>
                       </tr>
@@ -828,7 +1037,9 @@ export default function OrderHistoryScreen() {
                                     className={`flex items-center justify-between gap-4 px-4 py-3 text-sm ${index ? "border-t border-slate-100" : ""}`}
                                   >
                                     <div>
-                                      <p className="font-black text-slate-800">{line.productName}</p>
+                                      <p className="font-black text-slate-800">
+                                        {line.productName}
+                                      </p>
                                       <p className="mt-1 text-xs font-semibold text-slate-400">
                                         {line.qty} × {money(line.unitPrice)}
                                       </p>
@@ -841,7 +1052,9 @@ export default function OrderHistoryScreen() {
                               </div>
                               <div className="rounded-xl border border-slate-200 bg-white p-4 text-xs font-bold text-slate-500">
                                 <p>{sale.branchName}</p>
-                                <p className="mt-2">{sale.registerName || "POS касс"}</p>
+                                <p className="mt-2">
+                                  {sale.registerName || "POS касс"}
+                                </p>
                                 <p className="mt-2">{sale.cashierName}</p>
                                 {receiptStatus === "RETURNED" ? (
                                   <p className="mt-3 rounded-lg bg-emerald-50 p-3 text-emerald-700">
@@ -910,10 +1123,12 @@ export default function OrderHistoryScreen() {
           </div>
         )}
 
-        {!loading && filteredSales.length > 0 ? (
+        {!loading && !error && !rangeError && rowCount > 0 ? (
           <footer className="flex flex-col gap-3 border-t border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <p className="text-xs font-bold text-slate-500">
-              {filteredSales.length.toLocaleString("mn-MN")} захиалга · {page}/{totalPages} хуудас
+              {rowCount.toLocaleString("mn-MN")}{" "}
+              {view === "RECEIPTS" ? "баримт" : "мөр"} · {page}/{totalPages}{" "}
+              хуудас
             </p>
             <div className="flex gap-2">
               <button
@@ -927,7 +1142,9 @@ export default function OrderHistoryScreen() {
               </button>
               <button
                 type="button"
-                onClick={() => setPage((current) => Math.min(totalPages, current + 1))}
+                onClick={() =>
+                  setPage((current) => Math.min(totalPages, current + 1))
+                }
                 disabled={page >= totalPages}
                 className="inline-flex h-9 items-center gap-1 rounded-xl border border-slate-200 px-3 text-xs font-black text-slate-600 disabled:opacity-40"
               >
