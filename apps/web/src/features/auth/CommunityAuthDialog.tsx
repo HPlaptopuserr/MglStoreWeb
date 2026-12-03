@@ -11,10 +11,13 @@ export default function CommunityAuthDialog({
   onClose,
   brandName,
   marketingBanner,
+  appearance = "club",
 }: {
   onClose: () => void;
   brandName: string;
   marketingBanner: LoginMarketingBanner;
+  /** Анхдагч "club" (2003, MGL Club). MGL Store бүртгэлээр нэвтрэх үйлчилгээ "store" ашиглана. */
+  appearance?: "store" | "club";
 }) {
   const { login, register } = useAuth();
   const [pending, setPending] = useState(false);
@@ -41,7 +44,7 @@ export default function CommunityAuthDialog({
     <LoginModal
       open
       brandName={brandName}
-      appearance="club"
+      appearance={appearance}
       onClose={() => {
         if (!pending) onClose();
       }}

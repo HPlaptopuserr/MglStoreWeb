@@ -119,6 +119,51 @@ async function readAuthPayload(res: Response): Promise<AuthResponsePayload> {
   return { message: FRIENDLY_AUTH_ERROR };
 }
 
+function takeSohHandoff(): { code: string; account: string | null } | null {
+  const { pathname, search, hash } = window.location;
+  if (
+    (pathname !== "/soh" && pathname !== "/soh/") ||
+    !navigator.userAgent.includes("MGLStoreApp/") ||
+    !hash.startsWith("#handoff=")
+  ) {
+    return null;
+  }
+  window.history.replaceState(window.history.state, "", pathname + search);
+  const params = new URLSearchParams(hash.slice(1));
+  return { code: params.get("handoff") ?? "", account: params.get("account") };
+}
+
+function readStoredUser(): AuthUser | null {
+  const raw = localStorage.getItem(AUTH_USER_KEY);
+  if (!raw || !getToken()) return null;
+  try {
+    const parsed = JSON.parse(raw) as AuthUser;
+    return parsed?.id ? parsed : null;
+  } catch {
+    localStorage.removeItem(AUTH_USER_KEY);
+    return null;
+  }
+}
+
+async function exchangeSohHandoff(code: string): Promise<AuthResponsePayload | null> {
+  if (!code) return null;
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 8_000);
+  try {
+    const response = await fetch(`${API_BASE}/auth/web/soh-handoff/exchange`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code }),
+      signal: controller.signal,
+    });
+    return response.ok ? await readAuthPayload(response) : null;
+  } catch {
+    return null;
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 export function getToken(): string | null {
   if (typeof window === "undefined") return null;
   return localStorage.getItem(AUTH_TOKEN_KEY);
@@ -129,32 +174,51 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [logoutNoticeVisible, setLogoutNoticeVisible] = useState(false);
   const logoutNoticeTimerRef = useRef<number | null>(null);
+  const sohHandoff = useRef<{
+    account: string | null;
+    response: Promise<AuthResponsePayload | null>;
+  } | null>(null);
 
-  // Hydrate from localStorage on mount
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const raw = localStorage.getItem(AUTH_USER_KEY);
-    if (raw && getToken()) {
-      try {
-        const parsed = JSON.parse(raw) as AuthUser;
-        if (parsed?.id) setUser(parsed);
-      } catch {
-        localStorage.removeItem(AUTH_USER_KEY);
-        localStorage.removeItem(AUTH_TOKEN_KEY);
-      }
+    const handoff = takeSohHandoff();
+    if (handoff) {
+      sohHandoff.current = {
+        account: handoff.account,
+        response: exchangeSohHandoff(handoff.code),
+      };
     }
-    setLoading(false);
+
+    let active = true;
+    const loadSession = async () => {
+      const pending = sohHandoff.current;
+      const session = pending ? await pending.response : null;
+      if (!active) return;
+      const storedUser = readStoredUser();
+      if (session?.accessToken && session.user && session.user.id === pending?.account) {
+        localStorage.setItem(AUTH_TOKEN_KEY, session.accessToken);
+        setUser(session.user);
+      } else if (!pending || storedUser?.id === pending.account) {
+        setUser(storedUser);
+      } else {
+        // A stale session from a different resident must stay signed out.
+        localStorage.removeItem(AUTH_TOKEN_KEY);
+        localStorage.removeItem(AUTH_USER_KEY);
+      }
+      setLoading(false);
+    };
+    void Promise.resolve().then(loadSession);
+    return () => { active = false; };
   }, []);
 
-  // Sync user to localStorage whenever it changes
+  // Preserve the stored session until hydration or handoff completes.
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (loading) return;
     if (user) {
       localStorage.setItem(AUTH_USER_KEY, JSON.stringify(user));
     } else {
       localStorage.removeItem(AUTH_USER_KEY);
     }
-  }, [user]);
+  }, [loading, user]);
 
   useEffect(
     () => () => {

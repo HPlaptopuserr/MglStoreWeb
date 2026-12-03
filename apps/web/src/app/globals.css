@@ -11,6 +11,33 @@
 }
 
 @theme inline {
+  /* СӨХ mini app (features/soh) — MGL Store app-ийн StoreColors-той ижил */
+  --color-soh-primary: #0B5CFF;
+  --color-soh-primary-strong: #1649C9;
+  --color-soh-primary-light: #4B86FF;
+  --color-soh-primary-soft: #EAF1FF;
+  --color-soh-primary-100: #D6E4FF;
+  --color-soh-primary-200: #B9CEFF;
+  --color-soh-primary-300: #9DB9FF;
+  --color-soh-navy: #001B4D;
+  --color-soh-navy-light: #0B3FB0;
+  --color-soh-ink: #07152F;
+  --color-soh-ink-soft: #40506B;
+  --color-soh-muted: #60708D;
+  --color-soh-hint: #697B97;
+  --color-soh-faint: #9AA6BC;
+  --color-soh-canvas: #F4F7FC;
+  --color-soh-line: #DCE6F5;
+  --color-soh-divider: #E8EEF8;
+  --color-soh-success: #0F7A4D;
+  --color-soh-success-soft: #E6F6EE;
+  --color-soh-warning: #A15C00;
+  --color-soh-warning-soft: #FFF4DF;
+  --color-soh-danger: #C62828;
+  --color-soh-danger-soft: #FDECEC;
+  --color-soh-dock: #242528;
+  --color-soh-dock-muted: #B6BBC5;
+
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-site);

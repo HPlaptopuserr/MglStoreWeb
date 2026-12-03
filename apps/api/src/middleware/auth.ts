@@ -22,6 +22,7 @@ export interface AuthPayload {
   userId: string;
   email: string;
   role: string;
+  mobileSessionId?: string;
   /** Primary org from token (backward compat) */
   organizationId?: string | null;
   /** Organization-level role resolved from membership */

@@ -8,6 +8,12 @@ datasource db {
 }
 
 model User {
+  sohHouseholds SohHousehold[] @relation("SohResident")
+  sohPayments SohPayment[] @relation("SohPaymentInitiator")
+  sohEmailVerification SohEmailVerification?
+  receivedSohAgreements SohAgreement[] @relation("SohAgreementRecipient")
+  issuedSohAgreements SohAgreement[] @relation("SohAgreementIssuer")
+  revokedSohAgreements SohAgreement[] @relation("SohAgreementRevoker")
   storeOwnerProPayments StoreOwnerProPayment[]
   investmentTopUps WarehouseInvestmentTopUp[]
   warehouseDividends WarehouseInvestorDividend[] @relation("WarehouseDividendOwner")
@@ -220,6 +226,7 @@ enum PlatformAccountStatus {
 }
 
 model UserSession {
+  sohWebHandoff SohWebHandoff?
   id          String    @id @default(uuid())
   userId      String
   refreshHash String    @unique
@@ -234,6 +241,13 @@ model UserSession {
   @@index([userId])
   @@index([expiresAt])
   @@index([revokedAt])
+}
+
+model SohWebHandoff {
+  sessionId String      @id
+  codeHash  String      @unique
+  expiresAt DateTime
+  session   UserSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
 }
 
 model PasswordResetToken {
@@ -506,6 +520,7 @@ model BusinessCategory {
 }
 
 model Organization {
+  sohAssociation SohAssociation?
   incomingManualDispatches WarehouseManualDispatch[] @relation("ManualDispatchRecipient")
   supplyMonths RestaurantSupplyMonth[]
   groupCompanies GroupCompany[]
@@ -5121,3 +5136,187 @@ model PosBridgeBinding {
   updatedAt                DateTime    @updatedAt
   register                 PosRegister @relation(fields: [registerId], references: [id], onDelete: Cascade)
 }
+
+// СӨХ organizations share MGL identity and organization membership.
+model SohAssociation {
+  id                  String @id @default(uuid())
+  organizationId      String @unique
+  address             String
+  merchantCode        String?
+  merchantCredentials String?
+  autoBilling         Boolean @default(false)
+  billingDay          Int @default(1)
+  dueDay              Int @default(20)
+  reminderDay         Int @default(15)
+  serviceTemplates    Json @default("[]")
+  createdAt           DateTime @default(now())
+  organization        Organization @relation(fields: [organizationId], references: [id])
+  households          SohHousehold[]
+  buildings           SohBuilding[]
+}
+
+model SohBuilding {
+  id            String @id @default(uuid())
+  associationId String
+  name          String
+  address       String?
+  floors        Int?
+  entranceCount Int?
+  unitCount     Int?
+  association   SohAssociation @relation(fields: [associationId], references: [id])
+  households    SohHousehold[]
+
+  agreements    SohAgreement[]
+
+  @@unique([associationId, name])
+}
+
+model SohHousehold {
+  id              String @id @default(uuid())
+  associationId   String
+  building        String
+  entrance        String @default("")
+  unitNumber      String
+  floor           Int?
+  residentName    String
+  phone           String?
+  monthlyFee      Decimal @db.Decimal(14, 2)
+  isActive        Boolean @default(true)
+  residentUserId  String?
+  residentLinkedAt DateTime?
+  archivedAt      DateTime?
+  inviteHash      String? @unique
+  inviteExpiresAt DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  association     SohAssociation @relation(fields: [associationId], references: [id])
+  buildingRecord  SohBuilding @relation(fields: [associationId, building], references: [associationId, name])
+  resident        User? @relation("SohResident", fields: [residentUserId], references: [id])
+  charges         SohCharge[]
+  agreements      SohAgreement[]
+
+  @@unique([associationId, building, entrance, unitNumber])
+  @@index([residentUserId])
+  @@index([associationId, isActive])
+}
+
+enum SohAgreementRole {
+  OWNER
+  TENANT
+  RESIDENT
+}
+
+model SohAgreement {
+  id                      String @id @default(uuid())
+  buildingId              String
+  householdId             String
+  residentUserId          String
+  issuedById              String
+  role                    SohAgreementRole
+  title                   String
+  version                 String
+  content                 String
+  contentHash             String
+  acceptanceText          String
+  associationName         String
+  building                String
+  entrance                String
+  unitNumber              String
+  residentName            String
+  issuedAt                DateTime @default(now())
+  acceptedAt              DateTime?
+  acceptedEmailVerifiedAt DateTime?
+  revokedAt               DateTime?
+  revokedById             String?
+  buildingRecord          SohBuilding @relation(fields: [buildingId], references: [id])
+  household               SohHousehold @relation(fields: [householdId], references: [id])
+  resident                User @relation("SohAgreementRecipient", fields: [residentUserId], references: [id])
+  issuer                  User @relation("SohAgreementIssuer", fields: [issuedById], references: [id])
+  revokedBy               User? @relation("SohAgreementRevoker", fields: [revokedById], references: [id], onDelete: Restrict)
+
+  @@index([buildingId, issuedAt])
+  @@index([householdId])
+  @@index([residentUserId, issuedAt])
+}
+
+model SohCharge {
+  id          String @id @default(uuid())
+  householdId String
+  period      String
+  kind        String @default("monthly")
+  title       String?
+  oneOffRequestId String?
+  amount      Decimal @db.Decimal(14, 2)
+  serviceItems Json @default("[]")
+  dueAt       DateTime
+  paidAt      DateTime?
+  voidedAt    DateTime?
+  voidedById  String?
+  voidReason  String?
+  manualPaymentMethod String?
+  manualPaymentNote String?
+  manualPaidById String?
+  manualRecordedAt DateTime?
+  remindAt    DateTime
+  reminderStatus String @default("PENDING")
+  reminderSentAt DateTime?
+  reminderEmail String?
+  reminderUpdatedAt DateTime @default(now())
+  createdAt   DateTime @default(now())
+  household   SohHousehold @relation(fields: [householdId], references: [id])
+  anchoredPayments SohPayment[]
+  paymentLinks     SohPaymentCharge[]
+
+  // The partial monthly uniqueness rule is managed in SQL.
+  @@unique([householdId, oneOffRequestId])
+  @@index([householdId, period])
+  @@index([paidAt, dueAt])
+  @@index([reminderStatus, remindAt])
+}
+
+model SohPayment {
+  id                   String @id @default(uuid())
+  chargeId             String
+  initiatedById        String
+  amount               Decimal @db.Decimal(14, 2)
+  merchantCode         String
+  merchantCredentials  String
+  providerInvoiceId    String? @unique
+  qrText               String?
+  bankLinks            Json @default("[]")
+  status               String @default("CREATING")
+  paidAt               DateTime?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+  charge               SohCharge @relation(fields: [chargeId], references: [id])
+  initiatedBy          User @relation("SohPaymentInitiator", fields: [initiatedById], references: [id])
+  charges              SohPaymentCharge[]
+
+  @@index([chargeId])
+  @@index([status, updatedAt])
+}
+
+model SohPaymentCharge {
+  paymentId   String
+  chargeId    String
+  releasedAt  DateTime?
+  payment     SohPayment @relation(fields: [paymentId], references: [id])
+  charge      SohCharge  @relation(fields: [chargeId], references: [id])
+
+  @@id([paymentId, chargeId])
+  @@index([chargeId, releasedAt])
+}
+
+model SohEmailVerification {
+  userId     String @id
+  email      String
+  codeHash   String
+  expiresAt  DateTime
+  sentAt     DateTime @default(now())
+  attempts   Int @default(0)
+  verifiedAt DateTime?
+  user       User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+
+// Customer checkout retry keys are committed atomically with their orders.

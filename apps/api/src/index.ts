@@ -5,6 +5,8 @@ import warehouseViewerRoutes from "./routes/operations/warehouse-viewer.routes";
 import reelUploadRoutes from "./routes/content/reel-uploads.routes";
 import { startReelUploadWorker } from "./services/reel-upload/worker";
 import "./config/env";
+import sohRoutes from "./routes/soh";
+import { processSohSchedules } from "./services/soh/reminders";
 import { organizationGroupRoutes } from "./routes/organization-groups";
 import { restrictKitchenMember } from "./middleware/kitchen-access";
 import { reconcileRetailPayments } from "./services/warehouse-retail.service";
@@ -180,6 +182,7 @@ app.use("/api", partnerRequestRoutes);
 app.use("/api", associationRoutes);
 app.use("/api", businessDashboardRoutes);
 app.use("/api/building", buildingRoutes);
+app.use("/api/soh", sohRoutes);
 app.use("/api", partnerRoutes);
 app.use("/api", orgJoinRoutes);
 app.use("/api", orgMemberRoutes);
@@ -395,3 +398,9 @@ console.info("[pos stock] Reservation reconciliation enabled", { intervalMs: 15_
 
 
 startReelUploadWorker();
+
+// Durable database claims keep monthly billing and reminders safe across replicas.
+const sohScheduleTimer = setInterval(() => {
+  void processSohSchedules().catch(() => console.error("[soh] Scheduled processing unavailable"));
+}, 60_000);
+sohScheduleTimer.unref();

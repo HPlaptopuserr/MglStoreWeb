@@ -24,6 +24,7 @@ import {
   type AuthPayload,
 } from "../../middleware/auth";
 import { emailService } from "../../services/email/email.service";
+import { createSohWebSession } from "../../services/soh/web-session";
 import { authEmailTemplates } from "../../services/email/templates/auth-email.templates";
 import { recordOrganizationActivity } from "../../services/organization-activity.service";
 import {
@@ -83,7 +84,7 @@ function hashRefreshToken(token: string): string {
 
 async function issueMobileRefreshToken(userId: string, req: Request) {
   const refreshToken = crypto.randomBytes(48).toString("base64url");
-  await prisma.userSession.create({
+  const session = await prisma.userSession.create({
     data: {
       userId,
       refreshHash: hashRefreshToken(refreshToken),
@@ -94,7 +95,7 @@ async function issueMobileRefreshToken(userId: string, req: Request) {
       ),
     },
   });
-  return refreshToken;
+  return { refreshToken, mobileSessionId: session.id };
 }
 
 const rateLimitIdentifier = (req: Request): string | null => {
@@ -1391,9 +1392,11 @@ router.post("/login", loginAttemptLimiter, async (req, res) => {
     // Determine effective role from OrganizationMember
     const orgInfo = await resolveLoginOrganization(user.id);
 
+    const { refreshToken, mobileSessionId } = await issueMobileRefreshToken(user.id, req);
     const accessToken = jwt.sign(
       {
         userId: user.id,
+        mobileSessionId,
         email: user.email,
         role: user.role,
         organizationId: orgInfo?.organizationId || null,
@@ -1404,7 +1407,6 @@ router.post("/login", loginAttemptLimiter, async (req, res) => {
     );
 
     const safeEmail = user.email?.endsWith("@temp.local") ? null : user.email;
-    const refreshToken = await issueMobileRefreshToken(user.id, req);
 
     return res.json({
       accessToken,
@@ -1477,6 +1479,7 @@ router.post("/refresh", async (req, res) => {
     const accessToken = jwt.sign(
       {
         userId: session.user.id,
+        mobileSessionId: session.id,
         email: session.user.email,
         role: session.user.role,
         organizationId: orgInfo?.organizationId || null,
@@ -1753,6 +1756,79 @@ router.post("/web/verify-mn/complete", async (req, res) => {
 router.get("/web/verify-mn/callback", (req, res) => {
   console.log("[verify.mn callback]", req.query);
   return res.sendStatus(200);
+});
+
+const invalidSohHandoff = { message: "СӨХ-д нэвтрэх холбоос хүчингүй байна." };
+const activeMobileSession = (now: Date) => ({
+  revokedAt: null,
+  expiresAt: { gt: now },
+  user: { isActive: true, deletedAt: null },
+});
+
+router.post("/web/soh-handoff", requireAuth, loginAttemptLimiter, async (req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  const auth = (req as Request & { user: AuthPayload }).user;
+  if (!auth.mobileSessionId) return res.status(401).json(invalidSohHandoff);
+
+  try {
+    const now = new Date();
+    const session = await prisma.userSession.findFirst({
+      where: {
+        id: auth.mobileSessionId,
+        userId: auth.userId,
+        ...activeMobileSession(now),
+      },
+      select: { id: true, expiresAt: true },
+    });
+    if (!session) return res.status(401).json(invalidSohHandoff);
+    const code = crypto.randomBytes(32).toString("base64url");
+    const handoff = {
+      codeHash: hashRefreshToken(code),
+      expiresAt: new Date(Math.min(now.getTime() + 60_000, session.expiresAt.getTime())),
+    };
+    await prisma.sohWebHandoff.upsert({
+      where: { sessionId: session.id },
+      create: { sessionId: session.id, ...handoff },
+      update: handoff,
+    });
+    return res.json({ code });
+  } catch (error) {
+    return next(error);
+  }
+});
+
+router.post("/web/soh-handoff/exchange", loginAttemptLimiter, async (req, res, next) => {
+  res.setHeader("Cache-Control", "no-store");
+  const code: unknown = req.body?.code;
+  if (typeof code !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(code)) {
+    return res.status(400).json(invalidSohHandoff);
+  }
+
+  try {
+    const codeHash = hashRefreshToken(code);
+    const handoff = await prisma.sohWebHandoff.findUnique({
+      where: { codeHash },
+      include: { session: { include: { user: { include: { profile: true } } } } },
+    });
+    if (!handoff) return res.status(401).json(invalidSohHandoff);
+    const user = handoff.session.user;
+    // Only one request can consume this code, even across API instances.
+    const now = new Date();
+    const consumed = await prisma.sohWebHandoff.deleteMany({
+      where: {
+        codeHash,
+        expiresAt: { gt: now },
+        session: activeMobileSession(now),
+      },
+    });
+    if (consumed.count !== 1) return res.status(401).json(invalidSohHandoff);
+
+    return res.json(
+      toWebAuthResponse(user, createSohWebSession(user.id, handoff.sessionId)),
+    );
+  } catch (error) {
+    return next(error);
+  }
 });
 
 router.post("/web/login", loginAttemptLimiter, async (req, res) => {
