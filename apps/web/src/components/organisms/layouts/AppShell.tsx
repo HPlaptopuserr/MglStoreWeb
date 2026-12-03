@@ -26,6 +26,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     pathname || "",
   );
   const hideGlobalShell =
+    (pathname === "/soh" || pathname?.startsWith("/soh/")) ||
     (pathname === "/study" && storeWebView) ||
     (pathname === "/2003" || pathname?.startsWith("/2003/")) ||
     (pathname === "/mgl-club" || pathname?.startsWith("/mgl-club/")) ||
