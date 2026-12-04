@@ -182,7 +182,7 @@ export function ResidentProfile({
           icon={MailCheck}
           title="Сануулга ирэх имэйл"
           subtitle={profile.email}
-          trailing={<span className="text-sm font-bold text-soh-primary">Солих</span>}
+          trailing={<span className="text-sm font-bold text-soh-primary">{profile.verified ? "Солих" : "Холбох"}</span>}
           onClick={onEditEmail}
         />
       </Group>
@@ -200,7 +200,7 @@ export function ResidentProfile({
         <Row
           icon={HousePlus}
           title="Айл нэмэх"
-          subtitle="СӨХ-өөс өгсөн урилгын кодоор"
+          subtitle="СӨХ-өө хайж, тоотоо холбох"
           accent
           onClick={onAddHome}
         />

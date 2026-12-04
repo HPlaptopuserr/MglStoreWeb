@@ -8,6 +8,25 @@ import { limits, handler, associationFor } from "./shared";
 
 const router: ExpressRouter = Router();
 
+async function selectedResident(body: Record<string, unknown>) {
+  if (body.residentAccount === undefined) return null;
+  const selection = object(body.residentAccount);
+  const resident = await findSohResident(text(selection, "identifier", 254));
+  if (resident.id !== text(selection, "id", 100))
+    throw new SohError(409, "Хэрэглэгчийн бүртгэл өөрчлөгдсөн байна. Дахин хайна уу.");
+  return resident.id;
+}
+
+function residentLink(userId: string) {
+  return {
+    residentUserId: userId,
+    residentLinkedAt: new Date(),
+    inviteHash: null,
+    inviteExpiresAt: null,
+  };
+}
+
+
 async function lockUnitForEdit(
   tx: Prisma.TransactionClient,
   associationId: string,
@@ -92,8 +111,10 @@ router.post(
   "/associations/:id/households",
   handler(async (req, res) => {
     const association = await associationFor(req);
-    const data = parseHousehold(req.body as unknown);
-    const invite = newInvite();
+    const body = object(req.body);
+    const data = parseHousehold(body);
+    const residentUserId = await selectedResident(body);
+    const invite = residentUserId ? null : newInvite();
     const household = await prisma.$transaction(async (tx) => {
       await tx.sohBuilding.createMany({
         data: { associationId: association.id, name: data.building },
@@ -103,16 +124,18 @@ router.post(
         data: {
           ...data,
           associationId: association.id,
-          inviteHash: invite.hash,
-          inviteExpiresAt: invite.expiresAt,
+          ...(residentUserId ? residentLink(residentUserId) : {
+            inviteHash: invite?.hash,
+            inviteExpiresAt: invite?.expiresAt,
+          }),
         },
         select: { id: true },
       });
     });
     return res.status(201).json({
       ...household,
-      inviteCode: invite.code,
-      expiresAt: invite.expiresAt,
+      inviteCode: invite?.code,
+      expiresAt: invite?.expiresAt,
     });
   }),
 );
@@ -198,6 +221,7 @@ router.patch(
     const association = await associationFor(req);
     const body = object(req.body);
     const data = parseHousehold(body);
+    const residentUserId = await selectedResident(body);
     const id = String(req.params.householdId);
     await prisma.$transaction(async (tx) => {
       await lockUnitForEdit(tx, association.id, id, data);
@@ -209,10 +233,18 @@ router.patch(
         where: {
           id,
           associationId: association.id,
+          ...(residentUserId && { residentUserId: null, archivedAt: null }),
         },
-        data: { ...data, isActive: body.isActive === undefined && data.monthlyFee !== "0" ? undefined : data.isActive },
+        data: {
+          ...data,
+          isActive: body.isActive === undefined && data.monthlyFee !== "0" ? undefined : data.isActive,
+          ...(residentUserId && residentLink(residentUserId)),
+        },
       });
-      if (!updated.count) throw new SohError(404, "Айл олдсонгүй.");
+      if (!updated.count) {
+        if (residentUserId) throw new SohError(409, "Тоотын холболт өөрчлөгдсөн байна. Дахин нээнэ үү.");
+        throw new SohError(404, "Айл олдсонгүй.");
+      }
     });
     return res.json({ updated: true });
   }),
@@ -242,11 +274,8 @@ router.post(
     const linked = await prisma.sohHousehold.updateMany({
       where: { ...where, residentUserId: null },
       data: {
-        residentUserId: resident.id,
-        residentLinkedAt: new Date(),
+        ...residentLink(resident.id),
         residentName: resident.profile?.fullName || household.residentName,
-        inviteHash: null,
-        inviteExpiresAt: null,
       },
     });
     if (!linked.count) throw new SohError(409, "Энэ тоотод хэрэглэгч аль хэдийн оноосон байна.");
@@ -272,7 +301,14 @@ router.delete(
             payment: { status: { in: ["CREATING", "PENDING", "REVIEW", "CANCELLING"] } },
           } } } },
         },
-        data: { residentUserId: null, residentLinkedAt: null, residentName: "", inviteHash: null, inviteExpiresAt: null },
+        data: {
+          residentUserId: null,
+          // Keep the link date so an explicitly removed resident cannot self-link again.
+          residentLinkedAt: new Date(),
+          residentName: "",
+          inviteHash: null,
+          inviteExpiresAt: null,
+        },
       });
       if (!unlinked.count)
         throw new SohError(409, "Хэрэглэгч өөрчлөгдсөн эсвэл Minu QR идэвхтэй байна. Төлбөрийн төлөвөө шалгана уу.");

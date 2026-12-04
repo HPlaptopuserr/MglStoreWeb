@@ -11,7 +11,6 @@ export function EmailSetup({
 }: {
   profile: EmailProfile;
   onVerified: () => void;
-  /** Баталгаажсан имэйлээ солих үед буцах боломж. */
   onCancel?: () => void;
 }) {
   const request = useSohRequest();
@@ -58,8 +57,7 @@ export function EmailSetup({
         <div>
           <h2 className="text-xl font-bold text-slate-900">Имэйлээ холбоё</h2>
           <p className="mt-1 text-sm leading-6 text-slate-500">
-            Төлбөрөө харах, айлтайгаа холбогдохын өмнө имэйл хаягаа
-            баталгаажуулна. Сар бүрийн төлбөрийн сануулга энэ хаягаар ирнэ.
+            Сар бүрийн төлбөрийн сануулга авах имэйл хаягаа баталгаажуулна уу.
           </p>
         </div>
       </div>

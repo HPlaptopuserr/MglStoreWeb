@@ -38,7 +38,10 @@ test(
       "integration-test-key-32-characters-long";
     process.env.SYSTEMQR_BASE_URL = "https://soh-minu.test/qrpay";
     process.env.SYSTEMQR_DEEPLINK_URL = "https://soh-minu.test/deeplink";
+    process.env.VERIFY_MN_API_KEY = "synthetic-verify-key";
     const realFetch = globalThis.fetch;
+    const verifySessions = new Map<string, string>();
+    let smsVerified = false;
     let createCount = 0,
       paid = false,
       wrongAmount = false,
@@ -47,6 +50,22 @@ test(
     const checkMerchants: string[] = [];
     globalThis.fetch = async (input, init) => {
       const uri = String(input);
+      if (uri === "https://api.verify.mn/sessions") {
+        const payload = JSON.parse(String(init?.body)) as { phone: string; text: string };
+        const sessionId = randomUUID();
+        verifySessions.set(sessionId, payload.phone);
+        return Response.json({
+          sessionId, phone: payload.phone, text: payload.text, shortcode: "1234",
+          displayInstruction: "Synthetic SMS", expiresAt: new Date(Date.now() + 300_000),
+        });
+      }
+      if (uri.startsWith("https://api.verify.mn/sessions/")) {
+        const sessionId = uri.split("/").at(-1) ?? "";
+        return Response.json({
+          sessionId, phone: verifySessions.get(sessionId), sessionStatus: smsVerified ? "VERIFIED" : "PENDING",
+          verifiedAt: smsVerified ? new Date() : null, expiresAt: new Date(Date.now() + 300_000),
+        });
+      }
       if (!uri.startsWith("https://soh-minu.test/"))
         return realFetch(input, init);
       if (uri.endsWith("/login"))
@@ -148,11 +167,12 @@ test(
         },
       ),
     );
-    assert.equal(
-      (await call(resident.id, "/join", "POST", { code: household.inviteCode }))
-        .status,
-      403,
+    await ok(await call(resident.id, "/join", "POST", { code: household.inviteCode }));
+    const beforeEmail = await ok<{ profile: { verified: boolean }; households: { id: string }[] }>(
+      await call(resident.id, "/resident"),
     );
+    assert.equal(beforeEmail.profile.verified, false);
+    assert.deepEqual(beforeEmail.households.map(({ id }) => id), [household.id]);
     await ok(
       await call(resident.id, "/email/code", "POST", { email: resident.email }),
     );
@@ -170,9 +190,6 @@ test(
       400,
     );
     await ok(await call(resident.id, "/email/verify", "POST", { code }));
-    await ok(
-      await call(resident.id, "/join", "POST", { code: household.inviteCode }),
-    );
     assert.equal(
       (await call(resident.id, "/join", "POST", { code: household.inviteCode }))
         .status,
@@ -286,7 +303,7 @@ test(
     );
     assert.equal(
       (await call(outsider.id, `/charges/${charge.id}/pay`, "POST")).status,
-      403,
+      404,
     );
     const first = await ok<{ id: string }>(
       await call(resident.id, `/charges/${charge.id}/pay`, "POST"),
@@ -778,6 +795,38 @@ test(
       method: "transfer", paidAt: new Date().toISOString(), note: "Active QR",
     })).status, 409);
 
+    const historicalPath = `${associationPath}/billing/historical`;
+    const historical = {
+      period: "2025-02",
+      dueDate: "2025-02-20",
+      entries: [
+        { householdId: generated[0].id, amount: "1750.25" },
+        { householdId: generated[1].id, amount: "4200" },
+      ],
+    };
+    assert.equal((await call(outsider.id, historicalPath, "POST", historical)).status, 404);
+    assert.equal((await call(owner.id, historicalPath, "POST", {
+      ...historical, entries: [historical.entries[0], historical.entries[0]],
+    })).status, 400);
+    const createdHistorical = await call(owner.id, historicalPath, "POST", historical);
+    assert.equal(createdHistorical.status, 201);
+    assert.deepEqual(await createdHistorical.json(), { created: 2, alreadyRecorded: 0 });
+    const savedHistorical = await prisma.sohCharge.findMany({
+      where: { period: historical.period, householdId: { in: generated.map(({ id }) => id) } },
+    });
+    assert.deepEqual(Object.fromEntries(savedHistorical.map((item) => [item.householdId, item.amount.toFixed(2)])), {
+      [generated[0].id]: "1750.25",
+      [generated[1].id]: "4200.00",
+    });
+    assert.ok(savedHistorical.every((item) => item.reminderStatus === "SKIPPED" && !item.paidAt));
+    assert.deepEqual(await ok(await call(owner.id, historicalPath, "POST", historical)), {
+      created: 0, alreadyRecorded: 2,
+    });
+    assert.equal((await call(owner.id, historicalPath, "POST", {
+      ...historical, entries: [{ householdId: household.id, amount: "1000" }, { ...historical.entries[0], amount: "3000" }],
+    })).status, 409);
+    assert.equal(await prisma.sohCharge.count({ where: { period: historical.period, householdId: household.id } }), 0);
+
     // Verified email no longer matches after an unrelated profile email update.
     await prisma.user.update({
       where: { id: resident.id },
@@ -788,6 +837,72 @@ test(
       households: unknown[];
     }>(await call(resident.id, "/resident"));
     assert.equal(residentView.profile.verified, false);
-    assert.equal(residentView.households.length, 0);
+    assert.ok(residentView.households.length > 0);
+
+    const householdPath = `${associationPath}/households`;
+    const home = {
+      building: "Find my home", entrance: "1", unitNumber: "4", phone: `+976${phone}`,
+      residentName: "Selected resident", monthlyFee: "0",
+    };
+    const assignedHome = await ok<{ id: string; inviteCode?: string }>(
+      await call(owner.id, householdPath, "POST", {
+        ...home, residentAccount: { identifier: phone, id: outsider.id },
+      }),
+    );
+    assert.equal(assignedHome.inviteCode, undefined);
+    assert.equal(
+      (await prisma.sohHousehold.findUniqueOrThrow({ where: { id: assignedHome.id } })).residentUserId,
+      outsider.id,
+    );
+    assert.equal((await call(owner.id, `${householdPath}/${assignedHome.id}`, "PATCH", {
+      ...home, residentAccount: { identifier: phone, id: outsider.id },
+    })).status, 409);
+    const ownHome = await ok<{ id: string }>(
+      await call(owner.id, householdPath, "POST", { ...home, unitNumber: "5" }),
+    );
+    const edited = await ok<{ id: string }>(
+      await call(owner.id, householdPath, "POST", { ...home, unitNumber: "6", phone: null }),
+    );
+    await ok(await call(owner.id, `${householdPath}/${edited.id}`, "PATCH", {
+      ...home, unitNumber: "6", residentAccount: { identifier: phone, id: outsider.id },
+    }));
+    assert.equal(
+      (await prisma.sohHousehold.findUniqueOrThrow({ where: { id: edited.id } })).residentUserId,
+      outsider.id,
+    );
+    const search = await ok<{ associations: { id: string; name: string }[] }>(
+      await call(outsider.id, `/resident/homes/search?q=${encodeURIComponent("Test СӨХ")}`),
+    );
+    assert.ok(search.associations.some(({ id }) => id === association.id));
+    const challenge = await ok<{ proof: string }>(
+      await call(outsider.id, "/resident/homes/start", "POST", { associationId: association.id }),
+    );
+    assert.equal((await call(resident.id, "/resident/homes/verify", "POST", challenge)).status, 410);
+    assert.equal((await call(outsider.id, "/resident/homes/verify", "POST", challenge)).status, 409);
+    assert.equal((await call(outsider.id, "/resident/homes/link", "POST", {
+      householdId: ownHome.id, claim: challenge.proof,
+    })).status, 403);
+    smsVerified = true;
+    const verified = await ok<{ homes: { id: string }[]; claim: string }>(
+      await call(outsider.id, "/resident/homes/verify", "POST", challenge),
+    );
+    assert.deepEqual(verified.homes.map(({ id }) => id), [ownHome.id]);
+    const claim = { householdId: ownHome.id, claim: verified.claim };
+    assert.equal((await call(outsider.id, "/resident/homes/link", "POST", {
+      ...claim, householdId: household.id,
+    })).status, 404);
+    await ok(await call(outsider.id, "/resident/homes/link", "POST", claim));
+    await ok(await call(outsider.id, "/resident/homes/link", "POST", claim));
+    const linked = await ok<{ profile: { verified: boolean }; households: { id: string }[] }>(
+      await call(outsider.id, "/resident"),
+    );
+    assert.equal(linked.profile.verified, false);
+    assert.ok(linked.households.some(({ id }) => id === assignedHome.id));
+    assert.ok(linked.households.some(({ id }) => id === ownHome.id));
+    assert.equal((await call(outsider.id, `/charges/${charge.id}/pay`, "POST")).status, 404);
+    await ok(await call(owner.id, `${householdPath}/${ownHome.id}/resident`, "DELETE", {
+      expectedUserId: outsider.id,
+    }));
+    assert.equal((await call(outsider.id, "/resident/homes/link", "POST", claim)).status, 404);
   },
 );

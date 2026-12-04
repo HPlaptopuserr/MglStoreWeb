@@ -42,9 +42,6 @@ router.post(
   limits(),
   handler(async (req, res) => {
     const userId = authOf(req).userId;
-    const profile = await readEmailProfile(userId);
-    if (!profile.verified)
-      throw new SohError(403, "Эхлээд имэйл хаягаа холбож баталгаажуулна уу.");
     const code = text(object(req.body), "code", 100);
     const updated = await prisma.sohHousehold.updateMany({
       where: {
@@ -70,7 +67,6 @@ router.get(
   handler(async (req, res) => {
     const userId = authOf(req).userId;
     const profile = await readEmailProfile(userId);
-    if (!profile.verified) return res.json({ profile, households: [] });
     const households = await prisma.sohHousehold.findMany({
       where: { residentUserId: userId, association: privateAssociation },
       select: {

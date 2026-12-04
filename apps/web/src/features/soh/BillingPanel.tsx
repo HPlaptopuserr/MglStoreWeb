@@ -10,6 +10,7 @@ import { useSohRequest, useSohLoad } from "./hooks";
 import { ChargeActions } from "./ChargeActions";
 import { PrintableInvoice } from "./PrintableInvoice";
 import { ChargeBreakdown } from "./ChargeBreakdown";
+import { HistoricalBilling } from "./HistoricalBilling";
 import {
   money,
   dateLabel,
@@ -17,6 +18,7 @@ import {
   type Association,
   type AdminCharge,
   type ChargeReport,
+  type Household,
 } from "./types";
 import {
   Badge,
@@ -127,10 +129,12 @@ function TimelineStep({
 export function BillingPanel({
   association,
   activeCount,
+  households,
 }: {
   association: Association;
   /** Идэвхтэй айлын тоо — ачаалагдаагүй бол undefined. */
   activeCount?: number;
+  households: Household[];
 }) {
   const request = useSohRequest();
   const [pending, setPending] = useState(false);
@@ -179,6 +183,13 @@ export function BillingPanel({
     counts[entry.reason]++;
     return counts;
   }, { inactive: 0, archived: 0, no_fee: 0, already_billed: 0 });
+  function selectPeriod(value: string) {
+    setPeriod(value);
+    setPage(1);
+    setBuilding("");
+    setDue(`${value}-${String(association.dueDay).padStart(2, "0")}`);
+    setReminder(`${value}-${String(association.reminderDay).padStart(2, "0")}`);
+  }
   function bill(event: FormEvent) {
     event.preventDefault();
     void act(async () => {
@@ -225,6 +236,19 @@ export function BillingPanel({
       <Status error={error} />
       {printCharge && <PrintableInvoice association={association} charge={printCharge} onClose={() => setPrintCharge(null)} />}
       {message && <Notice tone="success">{message}</Notice>}
+      <HistoricalBilling
+        key={association.id}
+        associationId={association.id}
+        dueDay={association.dueDay}
+        households={households}
+        onSaved={(value) => {
+          if (value !== period) selectPeriod(value);
+          else {
+            report.refresh();
+            preview.refresh();
+          }
+        }}
+      />
         <>
           <section className={panel}>
             <SectionHeader
@@ -256,17 +280,7 @@ export function BillingPanel({
                     type="month"
                     required
                     value={period}
-                    onChange={(event) => {
-                      setPeriod(event.target.value);
-                      setPage(1);
-                      setBuilding("");
-                      setDue(
-                        `${event.target.value}-${String(association.dueDay).padStart(2, "0")}`,
-                      );
-                      setReminder(
-                        `${event.target.value}-${String(association.reminderDay).padStart(2, "0")}`,
-                      );
-                    }}
+                    onChange={(event) => selectPeriod(event.target.value)}
                   />
                 </TimelineStep>
                 <TimelineStep index={2}>

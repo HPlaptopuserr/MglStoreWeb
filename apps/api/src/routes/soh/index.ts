@@ -6,6 +6,7 @@ import households from "./households";
 import billing from "./billing";
 import payments from "./payments";
 import resident from "./resident";
+import residentHomes from "./resident-homes";
 import agreements from "./agreements";
 
 const router: ExpressRouter = Router();
@@ -16,6 +17,7 @@ router.use(households);
 router.use(billing);
 router.use(payments);
 router.use(resident);
+router.use(residentHomes);
 router.use(agreements);
 
 export default router;

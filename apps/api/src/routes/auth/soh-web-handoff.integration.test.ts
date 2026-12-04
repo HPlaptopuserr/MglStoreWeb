@@ -83,6 +83,7 @@ test("SOH handoff binds a mobile session and only exchanges a valid code once", 
   const residentGet = (path: string, token = web.accessToken) =>
     fetch(origin + path, { headers: { Authorization: `Bearer ${token}` } });
   assert.equal((await residentGet("/api/soh/resident")).status, 200);
+  assert.equal((await residentGet("/api/soh/resident/homes/search?q=test")).status, 200);
   assert.equal((await residentGet("/api/soh/associations")).status, 403);
   assert.equal((await residentGet("/auth/me")).status, 401);
 

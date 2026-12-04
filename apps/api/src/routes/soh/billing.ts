@@ -4,7 +4,8 @@ import { SohError, object, text, billingPeriod, dueDate } from "../../services/s
 import { parseServiceTemplates } from "../../services/soh/service-templates";
 import { outstandingBalances } from "../../services/soh/outstanding";
 import { createMonthlyCharges, monthlyPreview } from "../../services/soh/unit-billing";
-import { createOneOffCharges, parseManualPayment, recordAdminChargeAction } from "../../services/soh/charge-admin";
+import { createHistoricalCharges, createOneOffCharges, parseManualPayment, recordAdminChargeAction } from "../../services/soh/charge-admin";
+import { ulaanbaatarMonth } from "../../services/soh/reminders";
 import { authOf, limits, handler, associationFor } from "./shared";
 
 const router: ExpressRouter = Router();
@@ -41,6 +42,16 @@ router.post(
       created,
       message: `${created} нэхэмжлэл үүслээ. Өмнөх нэхэмжлэл давхардаагүй.`,
     });
+  }),
+);
+
+router.post(
+  "/associations/:id/billing/historical",
+  limits(),
+  handler(async (req, res) => {
+    const association = await associationFor(req);
+    const result = await createHistoricalCharges(association.id, req.body, ulaanbaatarMonth(new Date()).period);
+    return res.status(result.created ? 201 : 200).json(result);
   }),
 );
 

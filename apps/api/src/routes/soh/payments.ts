@@ -3,7 +3,6 @@ import { prisma } from "@mgl/database";
 import { isLocalMinuMerchant, validateLocalMinu } from "../../services/soh/local-minu";
 import { validateSystemQrCredentials } from "../../services/systemqr";
 import { SohError, object, text, encryptCredentials } from "../../services/soh/policy";
-import { readEmailProfile } from "../../services/soh/email";
 import { createPayment, createBalancePayment, checkPayment } from "../../services/soh/payment";
 import { authOf, privateAssociation, limits, handler, associationFor } from "./shared";
 
@@ -49,9 +48,6 @@ router.post(
   "/charges/:chargeId/pay",
   limits(),
   handler(async (req, res) => {
-    const profile = await readEmailProfile(authOf(req).userId);
-    if (!profile.verified)
-      throw new SohError(403, "Имэйл хаягаа баталгаажуулна уу.");
     return res.json(
       await createPayment(String(req.params.chargeId), authOf(req).userId),
     );
@@ -63,9 +59,6 @@ router.post(
   limits(),
   handler(async (req, res) => {
     const userId = authOf(req).userId;
-    const profile = await readEmailProfile(userId);
-    if (!profile.verified)
-      throw new SohError(403, "Имэйл хаягаа баталгаажуулна уу.");
     const { chargeIds } = object(req.body);
     if (
       !Array.isArray(chargeIds) ||

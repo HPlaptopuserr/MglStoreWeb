@@ -62,6 +62,7 @@ export function AssociationWorkspace({
         <BillingPanel
           association={association}
           activeCount={list?.filter((item) => item.isActive).length}
+          households={list ?? []}
         />
       )}
       {tab === "settings" && (

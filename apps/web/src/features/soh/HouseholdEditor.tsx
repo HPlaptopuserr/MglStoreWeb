@@ -1,9 +1,11 @@
 "use client";
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
-import { CheckCircle2, CornerDownLeft } from "lucide-react";
+import { CheckCircle2, CornerDownLeft, Search } from "lucide-react";
 import { useSohRequest } from "./hooks";
 import { money, type Household } from "./types";
-import { Field, Status, primary, secondary } from "./ui";
+import { Badge, Field, Status, ghost, primary, secondary } from "./ui";
+
+type ResidentMatch = { id: string; maskedName: string; maskedPhone: string | null };
 
 type HouseholdForm = {
   building: string;
@@ -74,14 +76,40 @@ export function HouseholdEditor({
     monthlyFee: household?.monthlyFee || defaults?.monthlyFee || "",
     isActive: household?.isActive ?? true,
   });
+  const [lookupIdentifier, setLookupIdentifier] = useState<string | null>(null);
+  const identifier = lookupIdentifier ?? form.phone;
+  const [match, setMatch] = useState<ResidentMatch | null>(null);
+  const [selected, setSelected] = useState<{ id: string; identifier: string } | null>(null);
+  const [lookingUp, setLookingUp] = useState(false);
+  const [lookupError, setLookupError] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [added, setAdded] = useState<string[]>([]);
   const canContinue = !household && Boolean(onSavedNext);
 
+  async function lookup() {
+    if (!identifier.trim() || lookingUp) return;
+    setLookupError("");
+    setMatch(null);
+    setSelected(null);
+    setLookingUp(true);
+    try {
+      const result = await request<{ user: ResidentMatch }>(
+        `/associations/${associationId}/users/lookup`,
+        { method: "POST", body: JSON.stringify({ identifier: identifier.trim() }) },
+      );
+      setLookupIdentifier(identifier.trim());
+      setMatch(result.user);
+    } catch (cause) {
+      setLookupError(cause instanceof Error ? cause.message : "Хайлт амжилтгүй боллоо.");
+    } finally {
+      setLookingUp(false);
+    }
+  }
+
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy.current) return;
+    if (busy.current || lookingUp) return;
     const submitter = (event.nativeEvent as SubmitEvent).submitter as
       | HTMLButtonElement
       | null;
@@ -94,7 +122,12 @@ export function HouseholdEditor({
         `/associations/${associationId}/households${household ? `/${household.id}` : ""}`,
         {
           method: household ? "PATCH" : "POST",
-          body: JSON.stringify({ ...form, isActive: form.isActive && Number(form.monthlyFee) > 0 }),
+          body: JSON.stringify({
+            ...form,
+            phone: form.phone.replace(/[()\s-]/g, ""),
+            isActive: form.isActive && Number(form.monthlyFee) > 0,
+            residentAccount: selected ?? undefined,
+          }),
         },
       );
       if (next && onSavedNext) {
@@ -109,6 +142,10 @@ export function HouseholdEditor({
           residentName: "",
           phone: "",
         }));
+        setLookupIdentifier(null);
+        setMatch(null);
+        setSelected(null);
+        setLookupError("");
         onSavedNext(result.inviteCode);
         requestAnimationFrame(() =>
           formRef.current
@@ -226,6 +263,58 @@ export function HouseholdEditor({
             autoComplete="off"
             onChange={(event) => setForm({ ...form, phone: event.target.value })}
           />
+          <div className="col-span-2 space-y-2 border-t border-slate-100 pt-3">
+            {household?.residentUserId ? (
+              <Badge tone="success">MGL Store бүртгэл холбогдсон</Badge>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-end gap-2">
+                  <div className="min-w-0 flex-1">
+                    <Field
+                      label="MGL Store хэрэглэгч хайх"
+                      value={identifier}
+                      placeholder="Утас эсвэл бүтэн имэйл"
+                      autoComplete="off"
+                      maxLength={254}
+                      disabled={lookingUp}
+                      onChange={(event) => {
+                        setLookupIdentifier(event.target.value);
+                        setMatch(null);
+                        setSelected(null);
+                        setLookupError("");
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter") {
+                          event.preventDefault();
+                          void lookup();
+                        }
+                      }}
+                    />
+                  </div>
+                  <button type="button" className={secondary} disabled={lookingUp || !identifier.trim()} onClick={() => void lookup()}>
+                    <Search size={16} aria-hidden="true" /> Хайх
+                  </button>
+                </div>
+                <Status error={lookupError} loading={lookingUp} />
+                {match && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-soh-primary-soft px-3 py-2 text-sm">
+                    <span className="font-semibold">{match.maskedName}{match.maskedPhone ? ` · ${match.maskedPhone}` : ""}</span>
+                    {selected ? (
+                      <span className="inline-flex items-center gap-1 font-semibold text-soh-success" role="status">
+                        <CheckCircle2 size={15} aria-hidden="true" /> Сонгосон
+                      </span>
+                    ) : (
+                      <button type="button" className={ghost}
+                        onClick={() => setSelected({ id: match.id, identifier: identifier.trim() })}>
+                        Энэ хэрэглэгчийг сонгох
+                      </button>
+                    )}
+                  </div>
+                )}
+                <p className="text-xs text-slate-500">Хэрэглэгчийг сонгоод хадгалахад тоот аппад шууд холбогдоно.</p>
+              </>
+            )}
+          </div>
         </Group>
         <div className="lg:col-span-2">
           <Group title="Төлбөр" className="items-end sm:grid-cols-2">

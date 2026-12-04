@@ -16,6 +16,7 @@ import { useSohLoad, useSohRequest } from "./hooks";
 import { EmailSetup } from "./EmailSetup";
 import { ResidentAgreements } from "./ResidentAgreements";
 import { ResidentHomes } from "./ResidentHomes";
+import { ResidentHomeSearch } from "./ResidentHomeSearch";
 import { ResidentProfile } from "./ResidentProfile";
 import { ResidentPaymentOptions } from "./ResidentPaymentOptions";
 import { ResidentInvoice } from "./ChargeBreakdown";
@@ -152,11 +153,11 @@ export function ResidentWorkspace({
         retry={state.refresh}
       />
     );
-  if (!data.profile.verified || editEmail)
+  if (editEmail)
     return (
       <EmailSetup
         profile={data.profile}
-        onCancel={data.profile.verified ? () => setEditEmail(false) : undefined}
+        onCancel={() => setEditEmail(false)}
         onVerified={() => {
           setEditEmail(false);
           state.refresh();
@@ -191,7 +192,7 @@ export function ResidentWorkspace({
     (a, b) => new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime(),
   )[0];
 
-  const joinForm = (
+  const invitationForm = (
     <form onSubmit={join} className="space-y-2 text-left">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start">
         <div className="w-full flex-1">
@@ -218,6 +219,21 @@ export function ResidentWorkspace({
       </div>
       <Status error={joinError} />
     </form>
+  );
+
+  const joinForm = (
+    <div className="space-y-4">
+      <ResidentHomeSearch onLinked={() => {
+        setInviteOpen(false);
+        setJustJoined(true);
+        onViewChange?.("main");
+        state.refresh();
+      }} />
+      <details className="border-t border-slate-100 pt-3 text-left">
+        <summary className="cursor-pointer text-sm font-semibold text-soh-primary">Урилгын код ашиглах</summary>
+        <div className="mt-3">{invitationForm}</div>
+      </details>
+    </div>
   );
 
   if (embedded && view === "homes") {
@@ -423,7 +439,7 @@ export function ResidentWorkspace({
             className="mt-2 self-start rounded text-sm font-semibold text-white underline underline-offset-4 hover:text-soh-primary-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
             onClick={() => setEditEmail(true)}
           >
-            Имэйл солих
+            {data.profile.verified ? "Имэйл солих" : "Имэйл холбох"}
           </button>
         </div>
         )}
@@ -568,7 +584,7 @@ export function ResidentWorkspace({
           <EmptyState
             icon={KeyRound}
             title="Айлтайгаа холбогдоорой"
-            description="СӨХ-өөс өгсөн урилгын кодыг оруулаад сарын төлбөрөө харна уу."
+            description="СӨХ-өө олж, тоотоо холбоод төлбөрөө харна уу."
           >
             {joinForm}
           </EmptyState>

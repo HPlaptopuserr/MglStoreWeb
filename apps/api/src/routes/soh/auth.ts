@@ -27,9 +27,9 @@ export function registerAuth(router: ExpressRouter) {
       if (!embedded) return requireAuth(req, res, next);
 
       const residentRequest =
-        (req.method === "GET" && /^\/(?:resident|profile|agreements)\/?$/.test(req.path)) ||
+        (req.method === "GET" && /^\/(?:resident(?:\/homes\/search)?|profile|agreements)\/?$/.test(req.path)) ||
         (req.method === "POST" &&
-          /^\/(?:join|email\/(?:code|verify)|charges\/[^/]+\/pay|households\/[^/]+\/pay-balance|payments\/[^/]+\/check|agreements\/[^/]+\/accept)\/?$/.test(req.path));
+          /^\/(?:join|resident\/homes\/(?:start|verify|link)|email\/(?:code|verify)|charges\/[^/]+\/pay|households\/[^/]+\/pay-balance|payments\/[^/]+\/check|agreements\/[^/]+\/accept)\/?$/.test(req.path));
       if (!residentRequest) throw new SohError(403, "Удирдлагын хэсгийг web дээр нээнэ үү.");
 
       const session = await prisma.userSession.findFirst({

@@ -1,6 +1,7 @@
 "use client";
 import { useRef, useState } from "react";
 import {
+  ArrowLeft,
   Check,
   Copy,
   KeyRound,
@@ -29,7 +30,9 @@ import {
   ghost,
   input,
   panel,
+  placeLabel,
   primary,
+  secondary,
 } from "./ui";
 
 /*
@@ -120,6 +123,34 @@ export function HouseholdsPanel({
     : list;
   const last = list?.[list.length - 1];
 
+  function openHousehold(household: Household) {
+    setInvite("");
+    setEditing(household);
+    window.scrollTo({ top: 0 });
+  }
+
+  if (editing && editing !== "new") {
+    return (
+      <section className={panel} aria-label={placeLabel(editing)}>
+        <button type="button" className={secondary} onClick={() => setEditing(null)}>
+          <ArrowLeft size={16} aria-hidden="true" /> Айлын жагсаалт руу буцах
+        </button>
+        <h2 className="mt-4 text-xl font-bold text-soh-ink">{placeLabel(editing)}</h2>
+        <HouseholdEditor
+          key={editing.id}
+          associationId={association.id}
+          household={editing}
+          onClose={() => setEditing(null)}
+          onSaved={() => {
+            households.refresh();
+            setMessage("Айлын мэдээлэл хадгалагдлаа.");
+            setEditing(null);
+          }}
+        />
+      </section>
+    );
+  }
+
   return (
     <>
       <Status error={error} />
@@ -139,13 +170,11 @@ export function HouseholdsPanel({
               </button>
             }
           />
-          {editing && (
+          {editing === "new" && (
             <HouseholdEditor
-              key={editing === "new" ? "new" : editing.id}
               associationId={association.id}
-              household={editing === "new" ? undefined : editing}
               defaults={
-                editing === "new" && last
+                last
                   ? {
                       building: last.building,
                       entrance: last.entrance,
@@ -204,11 +233,7 @@ export function HouseholdsPanel({
               <RecordsAudit
                 households={list}
                 buildingNames={buildings.data?.buildings.map((building) => building.name)}
-                onEdit={(household) => {
-                  setInvite("");
-                  setEditing(household);
-                  window.scrollTo({ top: 0, behavior: "smooth" });
-                }}
+                onEdit={openHousehold}
               />
             )}
             {list && list.length > 0 && (
@@ -243,11 +268,10 @@ export function HouseholdsPanel({
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="font-bold text-slate-900">
-                            {household.building} /{" "}
-                            {household.entrance && `${household.entrance}-`}
-                            {household.unitNumber}
-                          </p>
+                          <button type="button" className={`${ghost} -mx-2.5 -my-1.5 font-bold`}
+                            onClick={() => openHousehold(household)}>
+                            {household.building} / {household.entrance && `${household.entrance}-`}{household.unitNumber}
+                          </button>
                           <p className="mt-0.5 truncate text-sm text-slate-600">
                             {household.residentName || "Нэр бүртгэлгүй"}
                           </p>
@@ -280,10 +304,7 @@ export function HouseholdsPanel({
                           <button
                             type="button"
                             className={ghost}
-                            onClick={() => {
-                              setInvite("");
-                              setEditing(household);
-                            }}
+                            onClick={() => openHousehold(household)}
                           >
                             <Pencil size={14} />
                             Засах
@@ -328,11 +349,10 @@ export function HouseholdsPanel({
                             }`}
                           >
                             <td className={`${td} whitespace-nowrap pl-5 font-semibold sm:pl-6`}>
-                              <span className={household.isActive ? "text-slate-900" : ""}>
-                                {household.building} /{" "}
-                                {household.entrance && `${household.entrance}-`}
-                                {household.unitNumber}
-                              </span>
+                              <button type="button" className={`${ghost} -ml-2.5`}
+                                onClick={() => openHousehold(household)}>
+                                {household.building} / {household.entrance && `${household.entrance}-`}{household.unitNumber}
+                              </button>
                             </td>
                             <td className={td}>
                               <p className={household.isActive ? "text-slate-800" : ""}>
@@ -367,10 +387,7 @@ export function HouseholdsPanel({
                                 <button
                                   type="button"
                                   className={ghost}
-                                  onClick={() => {
-                                    setInvite("");
-                                    setEditing(household);
-                                  }}
+                                  onClick={() => openHousehold(household)}
                                 >
                                   <Pencil size={14} />
                                   Засах

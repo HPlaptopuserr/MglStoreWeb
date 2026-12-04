@@ -3,6 +3,77 @@ import { Prisma, prisma } from "@mgl/database";
 import { billingPeriod, dueDate, money, object, SohError, text } from "./policy";
 import { householdIds, lockUnits } from "./unit-billing";
 
+const historicalChargeTitle = "Өмнөх сарын өр";
+
+export async function createHistoricalCharges(associationId: string, value: unknown, currentPeriod: string) {
+  const body = object(value);
+  const period = billingPeriod(body.period);
+  if (period >= currentPeriod)
+    throw new SohError(400, "Өмнөх сар сонгоно уу.");
+  const dueAt = dueDate(body.dueDate, period);
+  const entries: unknown[] = Array.isArray(body.entries) ? body.entries : [];
+  const rows = entries.map((value) => {
+    const row = object(value);
+    return {
+      householdId: text(row, "householdId", 64),
+      amount: new Prisma.Decimal(money(row.amount)),
+    };
+  });
+  const ids = householdIds(rows.map((row) => row.householdId));
+  if (ids.length !== rows.length)
+    throw new SohError(400, "Нэг тоотыг нэг удаа сонгоно уу.");
+  const amounts = new Map(rows.map(({ householdId, amount }) => [householdId, amount]));
+
+  return prisma.$transaction(async (tx) => {
+    await lockUnits(tx, associationId, ids);
+    const units = await tx.sohHousehold.findMany({
+      where: { id: { in: ids }, associationId, archivedAt: null },
+      select: {
+        id: true,
+        building: true,
+        entrance: true,
+        unitNumber: true,
+        charges: {
+          where: { period, kind: "monthly" },
+          select: { amount: true, dueAt: true, title: true, voidedAt: true },
+          take: 1,
+        },
+      },
+    });
+    if (units.length !== ids.length)
+      throw new SohError(409, "Сонгосон тоот олдохгүй эсвэл архивлагдсан байна.");
+
+    const pending = units.filter((unit) => {
+      const existing = unit.charges[0];
+      if (!existing) return true;
+      if (existing.title === historicalChargeTitle && !existing.voidedAt &&
+          existing.amount.eq(amounts.get(unit.id)!) && existing.dueAt.getTime() === dueAt.getTime())
+        return false;
+      const label = [unit.building, unit.entrance, unit.unitNumber].filter(Boolean).join(" / ");
+      throw new SohError(409, `${label} тоотод ${period} сарын нэхэмжлэл бүртгэлтэй байна.`);
+    });
+    if (pending.length) {
+      await tx.sohCharge.createMany({
+        data: pending.map(({ id }) => {
+          const amount = amounts.get(id)!;
+          return {
+            householdId: id,
+            period,
+            kind: "monthly",
+            title: historicalChargeTitle,
+            amount,
+            dueAt,
+            remindAt: dueAt,
+            reminderStatus: "SKIPPED",
+            serviceItems: [{ name: historicalChargeTitle, amount: amount.toFixed(2) }],
+          };
+        }),
+      });
+    }
+    return { created: pending.length, alreadyRecorded: units.length - pending.length };
+  }, { timeout: 15000 });
+}
+
 export async function createOneOffCharges(associationId: string, value: unknown, requestKey?: string) {
   const body = object(value);
   const ids = householdIds(body.householdIds);

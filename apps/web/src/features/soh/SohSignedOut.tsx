@@ -5,8 +5,7 @@ import { primary, secondary } from "./ui";
 
 const onboarding = [
   { icon: LogIn, title: "Нэвтрэх", detail: "MGL Store бүртгэлээрээ нэвтэрнэ." },
-  { icon: MailCheck, title: "Имэйл баталгаажуулах", detail: "Сануулга ирэх хаягаа 6 оронтой кодоор баталгаажуулна." },
-  { icon: Building2, title: "Айлтайгаа холбогдох", detail: "СӨХ-өөс өгсөн урилгын кодыг оруулна." },
+  { icon: Building2, title: "Айлтайгаа холбогдох", detail: "СӨХ-өө нэрээр хайж, тоотоо сонгоно." },
 ];
 const features = [
   { icon: ReceiptText, title: "Сарын төлбөр", detail: "Нэхэмжлэл, төлсөн түүхээ харах" },
