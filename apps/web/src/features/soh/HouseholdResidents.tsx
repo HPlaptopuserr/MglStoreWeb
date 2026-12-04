@@ -8,7 +8,17 @@ import { Badge, Status, ghost } from "./ui";
 
 type LinkedAccount = MaskedResident & { primary: boolean };
 
-export function HouseholdResidents({ path, onUnlinked }: { path: string; onUnlinked: () => void }) {
+export function HouseholdResidents({
+  path,
+  selection,
+  onClearSelection,
+  onUnlinked,
+}: {
+  path: string;
+  selection?: MaskedResident | null;
+  onClearSelection?: () => void;
+  onUnlinked?: () => void;
+}) {
   const request = useSohRequest();
   const accounts = useSohLoad<{ accounts: LinkedAccount[] }>(`${path}/residents`);
   const [confirm, setConfirm] = useState("");
@@ -28,7 +38,7 @@ export function HouseholdResidents({ path, onUnlinked }: { path: string; onUnlin
       });
       setConfirm("");
       accounts.refresh();
-      onUnlinked();
+      onUnlinked?.();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Хэрэглэгчийг салгаж чадсангүй.");
     } finally {
@@ -37,20 +47,23 @@ export function HouseholdResidents({ path, onUnlinked }: { path: string; onUnlin
     }
   }
 
+  const linked = accounts.data?.accounts ?? [];
+  const draft = selection && !linked.some(({ id }) => id === selection.id) ? selection : null;
+
   return (
     <section className="space-y-2">
       <h3 className="flex items-center gap-2 text-sm font-bold text-soh-ink">
-        <Users size={16} aria-hidden="true" /> Холбогдсон хэрэглэгчид
-        {accounts.data && <span className="text-soh-muted">· {accounts.data.accounts.length}</span>}
+        <Users size={16} aria-hidden="true" /> Тоотын хэрэглэгчид
+        {accounts.data && <span className="text-soh-muted">· {linked.length + Number(Boolean(draft))}</span>}
       </h3>
       <Status loading={accounts.loading} error={accounts.error} retry={accounts.refresh} />
-      {accounts.data && (accounts.data.accounts.length ? (
-        <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
-          {accounts.data.accounts.map((account) => (
+      {(linked.length > 0 || draft) ? (
+        <ul className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200">
+          {linked.map((account) => (
             <li key={account.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
               <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-soh-ink">
                 {account.maskedName}{account.maskedPhone && ` · ${account.maskedPhone}`}
-                {account.primary && <Badge tone="info">Үндсэн</Badge>}
+                {account.primary ? <Badge tone="info">Үндсэн</Badge> : <Badge tone="success">Холбогдсон</Badge>}
               </span>
               {confirm === account.id ? (
                 <div className="flex flex-wrap gap-1">
@@ -69,8 +82,19 @@ export function HouseholdResidents({ path, onUnlinked }: { path: string; onUnlin
               )}
             </li>
           ))}
+          {draft && (
+            <li className="flex flex-wrap items-center justify-between gap-2 bg-soh-primary-soft/50 px-3 py-2">
+              <span className="flex flex-wrap items-center gap-2 text-sm font-semibold text-soh-ink">
+                {draft.maskedName}{draft.maskedPhone && ` · ${draft.maskedPhone}`}
+                <Badge tone="warning">Хадгалаагүй</Badge>
+              </span>
+              <button type="button" className={ghost} onClick={onClearSelection}>
+                Сонголт цуцлах
+              </button>
+            </li>
+          )}
         </ul>
-      ) : <p className="text-sm text-soh-muted">Холбогдсон бүртгэл алга.</p>)}
+      ) : accounts.data && <p className="text-sm text-soh-muted">Холбогдсон бүртгэл алга.</p>}
       <Status error={error} />
     </section>
   );

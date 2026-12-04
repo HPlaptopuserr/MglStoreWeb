@@ -2,6 +2,7 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { CheckCircle2, CornerDownLeft, Search } from "lucide-react";
 import { useSohRequest } from "./hooks";
+import { HouseholdResidents } from "./HouseholdResidents";
 import { money, type Household, type MaskedResident } from "./types";
 import { Field, Status, ghost, primary, secondary } from "./ui";
 
@@ -50,6 +51,7 @@ export function HouseholdEditor({
   defaults,
   onSaved,
   onSavedNext,
+  onUnlinked,
   onClose,
 }: {
   associationId: string;
@@ -59,6 +61,7 @@ export function HouseholdEditor({
   onSaved: (inviteCode?: string) => void;
   /** Шинэ айл хадгалаад формыг хаалгүй дараагийн айлд бэлдэнэ. */
   onSavedNext?: (inviteCode?: string) => void;
+  onUnlinked?: () => void;
   onClose: () => void;
 }) {
   const request = useSohRequest();
@@ -77,7 +80,8 @@ export function HouseholdEditor({
   const [lookupIdentifier, setLookupIdentifier] = useState<string | null>(null);
   const identifier = lookupIdentifier ?? form.phone;
   const [match, setMatch] = useState<MaskedResident | null>(null);
-  const [selected, setSelected] = useState<{ id: string; identifier: string } | null>(null);
+  const [selected, setSelected] = useState<(MaskedResident & { identifier: string }) | null>(null);
+  const [residentRevision, setResidentRevision] = useState(0);
   const [lookingUp, setLookingUp] = useState(false);
   const [lookupError, setLookupError] = useState("");
   const [pending, setPending] = useState(false);
@@ -89,7 +93,7 @@ export function HouseholdEditor({
     if (!identifier.trim() || lookingUp) return;
     setLookupError("");
     setMatch(null);
-    setSelected(null);
+    if (!household) setSelected(null);
     setLookingUp(true);
     try {
       const result = await request<{ user: MaskedResident }>(
@@ -124,7 +128,7 @@ export function HouseholdEditor({
             ...form,
             phone: form.phone.replace(/[()\s-]/g, ""),
             isActive: form.isActive && Number(form.monthlyFee) > 0,
-            residentAccount: selected ?? undefined,
+            residentAccount: selected ? { id: selected.id, identifier: selected.identifier } : undefined,
           }),
         },
       );
@@ -132,6 +136,7 @@ export function HouseholdEditor({
       setMatch(null);
       setSelected(null);
       setLookupError("");
+      if (household && selected) setResidentRevision((current) => current + 1);
       if (next && onSavedNext) {
         setAdded((current) => [
           ...current,
@@ -276,7 +281,7 @@ export function HouseholdEditor({
                       onChange={(event) => {
                         setLookupIdentifier(event.target.value);
                         setMatch(null);
-                        setSelected(null);
+                        if (!household) setSelected(null);
                         setLookupError("");
                       }}
                       onKeyDown={(event) => {
@@ -292,23 +297,34 @@ export function HouseholdEditor({
                   </button>
                 </div>
                 <Status error={lookupError} loading={lookingUp} />
-                {match && (
+                {match && (!household || match.id !== selected?.id) && (
                   <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-soh-primary-soft px-3 py-2 text-sm">
                     <span className="font-semibold">{match.maskedName}{match.maskedPhone ? ` · ${match.maskedPhone}` : ""}</span>
-                    {selected ? (
+                    {match.id === selected?.id ? (
                       <span className="inline-flex items-center gap-1 font-semibold text-soh-success" role="status">
                         <CheckCircle2 size={15} aria-hidden="true" /> Сонгосон
                       </span>
                     ) : (
                       <button type="button" className={ghost}
-                        onClick={() => setSelected({ id: match.id, identifier: identifier.trim() })}>
+                        onClick={() => setSelected({ ...match, identifier: identifier.trim() })}>
                         Энэ хэрэглэгчийг сонгох
                       </button>
                     )}
                   </div>
                 )}
-                <p className="text-xs text-slate-500">Хэрэглэгчийг сонгоод хадгалахад тоот аппад шууд холбогдоно.</p>
+                {selected && (
+                  <p className="text-xs text-slate-500">Сонгосон хэрэглэгч хадгалах үед тоотод холбогдоно.</p>
+                )}
               </>
+            )}
+            {household && (
+              <HouseholdResidents
+                key={residentRevision}
+                path={`/associations/${associationId}/households/${household.id}`}
+                selection={selected}
+                onClearSelection={() => { setSelected(null); setMatch(null); }}
+                onUnlinked={onUnlinked}
+              />
             )}
           </div>
         </Group>
