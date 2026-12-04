@@ -40,7 +40,7 @@ test(
     process.env.SYSTEMQR_DEEPLINK_URL = "https://soh-minu.test/deeplink";
     process.env.VERIFY_MN_API_KEY = "synthetic-verify-key";
     const realFetch = globalThis.fetch;
-    const verifySessions = new Map<string, string>();
+    const verifySessions = new Set<string>();
     let smsVerified = false;
     let createCount = 0,
       paid = false,
@@ -53,7 +53,7 @@ test(
       if (uri === "https://api.verify.mn/sessions") {
         const payload = JSON.parse(String(init?.body)) as { phone: string; text: string };
         const sessionId = randomUUID();
-        verifySessions.set(sessionId, payload.phone);
+        verifySessions.add(sessionId);
         return Response.json({
           sessionId, phone: payload.phone, text: payload.text, shortcode: "1234",
           displayInstruction: "Synthetic SMS", expiresAt: new Date(Date.now() + 300_000),
@@ -61,8 +61,9 @@ test(
       }
       if (uri.startsWith("https://api.verify.mn/sessions/")) {
         const sessionId = uri.split("/").at(-1) ?? "";
+        assert.ok(verifySessions.has(sessionId));
         return Response.json({
-          sessionId, phone: verifySessions.get(sessionId), sessionStatus: smsVerified ? "VERIFIED" : "PENDING",
+          sessionId, sessionStatus: smsVerified ? "VERIFIED" : "PENDING",
           verifiedAt: smsVerified ? new Date() : null, expiresAt: new Date(Date.now() + 300_000),
         });
       }

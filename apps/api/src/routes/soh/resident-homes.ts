@@ -96,7 +96,12 @@ router.post("/resident/homes/verify", limits(), handler(async (req, res) => {
   });
   if (status.sessionStatus === "PENDING")
     throw new SohError(409, "SMS хараахан ирээгүй байна. Илгээгээд дахин шалгана уу.");
-  if (status.sessionStatus !== "VERIFIED" || normalizePhoneNumber(status.phone) !== proof.phone)
+  // Verify.mn status omits the phone. The signed proof binds the session
+  // created for the exact phone returned by the provider at the start.
+  const verifiedAt = Date.parse(status.verifiedAt ?? "");
+  if (status.sessionStatus !== "VERIFIED" || !Number.isFinite(verifiedAt) ||
+      verifiedAt >= (exp + 1) * 1000 ||
+      (status.phone && normalizePhoneNumber(status.phone) !== proof.phone))
     throw new SohError(410, "Утасны баталгаажуулалт дууссан эсвэл дугаар таарсангүй.");
 
   const homes = await prisma.sohHousehold.findMany({
