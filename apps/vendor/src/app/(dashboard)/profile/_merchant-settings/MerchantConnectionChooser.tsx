@@ -6,16 +6,18 @@ interface MerchantConnectionChooserProps {
   message: MerchantMessage | null;
   onCreate: () => void;
   onConnectExisting: () => void;
+  showNotice?: boolean;
 }
 
 export function MerchantConnectionChooser({
   message,
   onCreate,
   onConnectExisting,
+  showNotice = true,
 }: MerchantConnectionChooserProps) {
   return (
     <>
-      <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+      {showNotice && <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
         <AlertCircle
           className="mt-0.5 h-5 w-5 shrink-0 text-amber-600"
           aria-hidden="true"
@@ -29,7 +31,7 @@ export function MerchantConnectionChooser({
             мерчантаар бүртгүүлнэ.
           </p>
         </div>
-      </div>
+      </div>}
 
       <MerchantSettingsMessage message={message} />
 

@@ -48,16 +48,28 @@ import {
 } from "./_merchant-settings/MerchantRegistrationChrome";
 import { FALLBACK_SYSTEMQR_CATEGORIES } from "@mgl/types";
 
+interface SohMerchantRegistration {
+  associationId: string;
+  organizationName: string;
+  taxId: string;
+  phone: string | null;
+  onConnectExisting: (merchantCode?: string) => void;
+  onRegistered: () => void;
+}
+
 /* ── Component ──────────────────────────────────────────── */
 export function MerchantSettingsSection({
   organizationId,
   mode = "qpay",
   channel = "POS",
+  sohRegistration,
 }: {
   organizationId?: string;
   mode?: MerchantSettingsMode;
   channel?: MerchantSettingsChannel;
+  sohRegistration?: SohMerchantRegistration;
 }) {
+  const forAssociation = Boolean(sohRegistration);
   const [merchantStatus, setMerchantStatus] = useState<MerchantStatus | null>(
     null,
   );
@@ -81,16 +93,16 @@ export function MerchantSettingsSection({
   const [merchantType, setMerchantType] = useState<"company" | "person">(
     "company",
   );
-  const [registerNumber, setRegisterNumber] = useState("");
-  const [companyName, setCompanyName] = useState("");
-  const [displayName, setDisplayName] = useState("");
+  const [registerNumber, setRegisterNumber] = useState(sohRegistration?.taxId ?? "");
+  const [companyName, setCompanyName] = useState(sohRegistration?.organizationName ?? "");
+  const [displayName, setDisplayName] = useState(sohRegistration?.organizationName ?? "");
   const [city, setCity] = useState("");
   const [district, setDistrict] = useState("");
   const [khorooId, setKhorooId] = useState("");
   const [building, setBuilding] = useState("");
   const [doorNo, setDoorNo] = useState("");
   const [address, setAddress] = useState("");
-  const [phone, setPhone] = useState("");
+  const [phone, setPhone] = useState(sohRegistration?.phone ?? "");
   const [email, setEmail] = useState("");
   const [ownerFirstName, setOwnerFirstName] = useState("");
   const [ownerLastName, setOwnerLastName] = useState("");
@@ -123,17 +135,19 @@ export function MerchantSettingsSection({
   const [minuPassword, setMinuPassword] = useState("");
   const [minuBranchId, setMinuBranchId] = useState("");
   useEffect(() => {
-    if (!organizationId) return;
+    if (!organizationId && !forAssociation) return;
 
     if (mode === "terminal") {
       loadMinuStatus();
       return;
     }
 
-    loadMerchantStatus();
-    loadCities();
-    loadSystemQrCategories();
-  }, [channel, mode, organizationId]);
+    if (!forAssociation) {
+      loadMerchantStatus();
+      loadCities();
+      loadSystemQrCategories();
+    }
+  }, [channel, forAssociation, mode, organizationId]);
 
   useEffect(() => {
     if (city) loadDistricts(city);
@@ -180,7 +194,7 @@ export function MerchantSettingsSection({
     state: bankAccountsState,
     canEdit: canEditBankAccounts,
     load: loadBankAccounts,
-  } = useMerchantBankAccounts(orgQuery, mode === "qpay");
+  } = useMerchantBankAccounts(orgQuery, !forAssociation && mode === "qpay");
 
   useEffect(() => {
     setEditingBankAccounts(false);
@@ -369,7 +383,10 @@ export function MerchantSettingsSection({
         bank_accounts: validBanks,
       };
 
-      const res = await authFetch(`${API}/vendor/merchant/register`, {
+      const registrationPath = sohRegistration
+        ? `/soh/associations/${encodeURIComponent(sohRegistration.associationId)}/minu/register`
+        : "/vendor/merchant/register";
+      const res = await authFetch(`${API}${registrationPath}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -385,12 +402,18 @@ export function MerchantSettingsSection({
           text: "Minu Dynamic QR дэд мерчант амжилттай бүртгэгдлээ!",
         });
         setRegistrationComplete(true);
-        await loadMerchantStatus();
-        await loadBankAccounts();
-      } else if (data.alreadyRegistered) {
-        setManualProvider("systemqr");
+        if (!forAssociation) {
+          await loadMerchantStatus();
+          await loadBankAccounts();
+        }
+      } else if (data.alreadyRegistered || (sohRegistration && data.code === "CREDENTIALS_REQUIRED")) {
         setRegistrationOpen(false);
-        setExistingAccountOpen(true);
+        if (sohRegistration) {
+          sohRegistration.onConnectExisting(data.merchantCode);
+        } else {
+          setManualProvider("systemqr");
+          setExistingAccountOpen(true);
+        }
         setMessage({
           type: "error",
           text: data.message,
@@ -752,7 +775,7 @@ export function MerchantSettingsSection({
   );
 
   /* ── Render ───────────────────────────────────────────── */
-  const isLoading = mode === "terminal" ? isMinuLoading : isQpayLoading;
+  const isLoading = !forAssociation && (mode === "terminal" ? isMinuLoading : isQpayLoading);
   const registrationSteps = [
     {
       title: "Үндсэн мэдээлэл",
@@ -890,12 +913,21 @@ export function MerchantSettingsSection({
     <div className="space-y-6">
       <MerchantConnectionChooser
         message={message}
+        showNotice={!forAssociation}
         onCreate={() => {
           setRegistrationOpen(true);
           setRegistrationComplete(false);
           setMessage(null);
+          if (forAssociation) {
+            void loadCities();
+            void loadSystemQrCategories();
+          }
         }}
         onConnectExisting={() => {
+          if (sohRegistration) {
+            sohRegistration.onConnectExisting();
+            return;
+          }
           setManualProvider("systemqr");
           setExistingAccountOpen(true);
           setMessage(null);
@@ -912,9 +944,11 @@ export function MerchantSettingsSection({
           <div className="flex max-h-[96dvh] w-full max-w-4xl flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:max-h-[90dvh] sm:rounded-3xl">
             {registrationComplete ? (
               <RegistrationSuccess
+                forAssociation={forAssociation}
                 onClose={() => {
                   setRegistrationOpen(false);
                   setRegistrationComplete(false);
+                  sohRegistration?.onRegistered();
                 }}
               />
             ) : (
@@ -949,7 +983,7 @@ export function MerchantSettingsSection({
                             Мерчант төрөл
                           </label>
                           <div className="flex gap-3">
-                            {(["company", "person"] as const).map((t) => (
+                            {(forAssociation ? ["company"] as const : ["company", "person"] as const).map((t) => (
                               <button
                                 key={t}
                                 onClick={() => setMerchantType(t)}
@@ -974,6 +1008,7 @@ export function MerchantSettingsSection({
                           <input
                             type="text"
                             value={registerNumber}
+                            readOnly={forAssociation}
                             onChange={(e) => setRegisterNumber(e.target.value)}
                             placeholder={
                               merchantType === "company"
@@ -995,6 +1030,7 @@ export function MerchantSettingsSection({
                           <input
                             type="text"
                             value={companyName}
+                            readOnly={forAssociation}
                             onChange={(e) => setCompanyName(e.target.value)}
                             placeholder={
                               merchantType === "company"
@@ -1169,12 +1205,12 @@ export function MerchantSettingsSection({
                             <label className="text-xs font-semibold text-slate-600 uppercase tracking-wider">
                               Банкны данс
                             </label>
-                            <button
+                            {!forAssociation && <button
                               onClick={addBankAccount}
                               className="flex items-center gap-1 text-xs text-[#5B4CFF] hover:underline font-semibold"
                             >
                               <Plus className="h-3.5 w-3.5" /> Данс нэмэх
-                            </button>
+                            </button>}
                           </div>
                           <div className="space-y-3">
                             {bankAccounts.map((b, i) => (

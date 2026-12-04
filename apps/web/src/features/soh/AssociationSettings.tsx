@@ -1,10 +1,11 @@
 "use client";
 import { useRef, useState, type FormEvent } from "react";
 import { CalendarDays, Lock, ShieldCheck } from "lucide-react";
+import { MerchantSettingsSection } from "../../../../vendor/src/app/(dashboard)/profile/merchant-settings";
 import { useSohRequest } from "./hooks";
 import type { Association } from "./types";
 import { ServiceTemplates } from "./ServiceTemplates";
-import { Badge, Field, Notice, SectionHeader, Status, panel, primary, region } from "./ui";
+import { Badge, Field, Notice, SectionHeader, Status, panel, primary, region, secondary } from "./ui";
 
 type Kind = "minu" | "schedule";
 
@@ -24,6 +25,7 @@ export function AssociationSettings({
     dueDay: association.dueDay,
   });
   const mockMinu = association.merchantCode === "MOCK-SOH-001";
+  const [manualOpen, setManualOpen] = useState(false);
   const [merchant, setMerchant] = useState({
     merchantCode: association.merchantCode || "",
     password: "",
@@ -51,7 +53,10 @@ export function AssociationSettings({
         ),
       });
       setMessage("Тохиргоо хадгалагдлаа.");
-      setMerchant((current) => ({ ...current, password: "" }));
+      if (kind === "minu") {
+        setMerchant((current) => ({ ...current, password: "" }));
+        setManualOpen(false);
+      }
       onSaved();
     } catch (cause) {
       setError(
@@ -155,14 +160,11 @@ export function AssociationSettings({
           </div>
         </fieldset>
       </form>
-      <form
-        onSubmit={(event) => void save(event, "minu")}
-        className={`${panel} flex flex-col`}
-      >
+      <section className={`${panel} flex flex-col`} aria-label="QR төлбөрийн тохиргоо">
         <SectionHeader
           icon={ShieldCheck}
-          title="Minu Dynamic QR холбох"
-          description="СӨХ-ийн өөрийн subMerchant code, нууц үгийг оруулна. Төлбөр тухайн Minu дансанд орно."
+          title="QR төлбөрийн тохиргоо"
+          description="СӨХ-ийн нэхэмжлэлийг Minu Dynamic QR-аар төлөх дансаа холбоно уу."
           action={
             association.merchantCode ? (
               <Badge tone="success">{mockMinu ? "Mock · localhost" : "Холбогдсон"}</Badge>
@@ -177,45 +179,71 @@ export function AssociationSettings({
             <span className="font-mono font-semibold">{association.merchantCode}</span>
           </p>
         )}
-        <fieldset
-          disabled={Boolean(pending)}
-          className="mt-5 flex flex-1 flex-col gap-4"
-        >
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field
-              label="Minu subMerchant code"
-              required
-              maxLength={200}
-              value={merchant.merchantCode}
-              autoComplete="off"
-              onChange={(event) =>
-                setMerchant({ ...merchant, merchantCode: event.target.value })
-              }
-            />
-            <Field
-              label="Minu нууц үг"
-              type="password"
-              required
-              maxLength={1024}
-              value={merchant.password}
-              autoComplete="new-password"
-              onChange={(event) =>
-                setMerchant({ ...merchant, password: event.target.value })
-              }
-            />
-          </div>
-          <p className="flex items-center gap-2 text-xs text-slate-500">
-            <Lock size={12} />
-            Нууц үгийг сервер дээр шифрлэж хадгална.
-          </p>
-          {feedback("minu")}
-          <div className="mt-auto flex justify-end border-t border-slate-100 pt-4">
-            <button className={primary}>
-              {pending === "minu" ? "Шалгаж байна..." : "Minu данс холбох"}
+        <div className="mt-5">
+          {association.merchantCode ? (
+            <button type="button" className={secondary} disabled={Boolean(pending)}
+              aria-expanded={manualOpen} aria-controls="soh-minu-account"
+              onClick={() => setManualOpen((open) => !open)}>
+              {manualOpen ? "Хаах" : "Мерчант солих"}
             </button>
-          </div>
-        </fieldset>
-      </form>
+          ) : (
+            <MerchantSettingsSection sohRegistration={{
+              associationId: association.id,
+              organizationName: association.organization.name,
+              taxId: association.organization.taxId,
+              phone: association.organization.phone,
+              onRegistered: onSaved,
+              onConnectExisting: (merchantCode) => {
+                if (merchantCode) setMerchant({ merchantCode, password: "" });
+                setError("");
+                setManualOpen(true);
+                requestAnimationFrame(() => document.getElementById("soh-minu-code")?.focus());
+              },
+            }} />
+          )}
+        </div>
+        {manualOpen && (
+          <form id="soh-minu-account" onSubmit={(event) => void save(event, "minu")} className="mt-5 border-t border-slate-100 pt-5">
+            <fieldset disabled={Boolean(pending)} className="space-y-4">
+              <legend className="mb-3 font-semibold text-soh-ink">Бүртгэлтэй Minu мерчант</legend>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field
+                  id="soh-minu-code"
+                  label="Minu Merchant Code"
+                  required
+                  maxLength={200}
+                  value={merchant.merchantCode}
+                  autoComplete="off"
+                  onChange={(event) =>
+                    setMerchant({ ...merchant, merchantCode: event.target.value })
+                  }
+                />
+                <Field
+                  label="Minu нууц үг"
+                  type="password"
+                  required
+                  maxLength={1024}
+                  value={merchant.password}
+                  autoComplete="new-password"
+                  onChange={(event) =>
+                    setMerchant({ ...merchant, password: event.target.value })
+                  }
+                />
+              </div>
+              <p className="flex items-center gap-2 text-xs text-slate-500">
+                <Lock size={12} aria-hidden="true" />
+                Нууц үгийг сервер дээр шифрлэж хадгална.
+              </p>
+              {feedback("minu")}
+              <div className="flex justify-end">
+                <button className={primary}>
+                  {pending === "minu" ? "Шалгаж байна..." : "Minu данс холбох"}
+                </button>
+              </div>
+            </fieldset>
+          </form>
+        )}
+      </section>
       <ServiceTemplates key={association.id} associationId={association.id} />
     </div>
   );

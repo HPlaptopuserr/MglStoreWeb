@@ -11,6 +11,7 @@ import jwt from "jsonwebtoken";
 import { prisma } from "@mgl/database";
 import router from "./index";
 import { processSohSchedules } from "../../services/soh/reminders";
+import { decryptCredentials } from "../../services/soh/policy";
 
 const url = new URL(process.env.DATABASE_URL || "http://disabled");
 const enabled =
@@ -36,12 +37,18 @@ test(
     process.env.EMAIL_CAPTURE_FILE = capture;
     process.env.SOH_MINU_ENCRYPTION_KEY =
       "integration-test-key-32-characters-long";
+    process.env.SYSTEMQR_USERNAME = "soh-test-master";
+    process.env.SYSTEMQR_PASSWORD = "soh-test-master-password";
+    process.env.SYSTEMQR_LOCAL_CATALOG = "false";
     process.env.SYSTEMQR_BASE_URL = "https://soh-minu.test/qrpay";
     process.env.SYSTEMQR_DEEPLINK_URL = "https://soh-minu.test/deeplink";
     process.env.VERIFY_MN_API_KEY = "synthetic-verify-key";
     const realFetch = globalThis.fetch;
     const verifySessions = new Set<string>();
     let smsVerified = false;
+    let registrationCount = 0;
+    let registrationPassword = "registered-soh-password";
+    let registeredDetails: Record<string, unknown> | undefined;
     let createCount = 0,
       paid = false,
       wrongAmount = false,
@@ -71,6 +78,20 @@ test(
         return realFetch(input, init);
       if (uri.endsWith("/login"))
         return Response.json({ status: "000", entity: "provider-test-token" });
+      if (uri.endsWith("/qrMerchant/city")) return Response.json({
+        status: "000", entity: [{ cityId: 20, cityName: "City", districtList: [{ districtId: 1, districtName: "District" }] }],
+      });
+      if (uri.endsWith("/qrMerchant/khoroo?districtId=1")) return Response.json({
+        status: "000", entity: [{ khorooId: "soh-provider-khoroo", khorooName: "1-р хороо" }],
+      });
+      if (uri.endsWith("/qrMerchant/registerSubMerchant")) {
+        registrationCount++;
+        registeredDetails = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        return Response.json({
+          status: "000",
+          entity: { merchantCode: "new-soh-merchant", username: "new-soh-login", password: registrationPassword },
+        });
+      }
       if (uri.endsWith("/createInvoice")) {
         createCount++;
         const { amount } = JSON.parse(String(init?.body)) as { amount: number };
@@ -957,5 +978,52 @@ test(
     await ok(await call(owner.id, `${removablePath}/resident`, "DELETE", { expectedUserId: extra.id }));
     const remaining = await ok<{ accounts: { id: string }[] }>(await call(owner.id, `${removablePath}/residents`));
     assert.deepEqual(remaining.accounts.map(({ id }) => id), [outsider.id]);
+
+    const registrationOrg = {
+      name: "QR test СӨХ", taxId: `24${key.replaceAll("-", "").slice(0, 9)}`, phone: "99112233", address: "QR тест",
+    };
+    const qrAssociation = await ok<{ id: string }>(await call(owner.id, "/associations", "POST", registrationOrg));
+    const registrationRoute = `/associations/${qrAssociation.id}/minu/register`;
+    const registration = {
+      merchantName: registrationOrg.name, accountNumber: "1234567890", bankCode: "050000",
+      cityId: "20", districtId: "1", khorooId: "soh-provider-khoroo",
+      building: "1", doorNo: "1", phone: "99112233", firstName: "Test", lastName: "Owner",
+      corporateName: "Unrelated company", registerNumber: "1234567", gender: "M", subCategoryId: "36",
+      bank_accounts: [{ account_bank_code: "050000", account_number: "1234567890", account_name: registrationOrg.name, is_default: true }],
+    };
+    assert.equal((await call(outsider.id, registrationRoute, "POST", registration)).status, 404);
+    assert.equal((await call(owner.id, registrationRoute, "POST", { ...registration, bankCode: "invalid" })).status, 400);
+    assert.equal((await call(owner.id, registrationRoute, "POST", { ...registration, khorooId: "wrong" })).status, 400);
+    assert.equal(registrationCount, 0);
+    registrationPassword = "";
+    const incomplete = await call(owner.id, registrationRoute, "POST", registration);
+    assert.equal(incomplete.status, 409);
+    assert.deepEqual(await incomplete.json(), {
+      success: false, code: "CREDENTIALS_REQUIRED", merchantCode: "new-soh-merchant",
+      message: "Minu мерчант үүссэн байна. Холболтоо дуусгахын тулд Minu-ийн нууц үгээ оруулна уу.",
+    });
+    assert.equal((await prisma.sohAssociation.findUniqueOrThrow({ where: { id: qrAssociation.id } })).merchantCode, null);
+
+    registrationPassword = "registered-soh-password";
+    const attempts = await Promise.all([
+      call(owner.id, registrationRoute, "POST", registration),
+      call(owner.id, registrationRoute, "POST", registration),
+    ]);
+    assert.deepEqual(attempts.map(({ status }) => status).sort(), [201, 409]);
+    assert.equal(registrationCount, 2);
+    const registeredResponse = attempts.find(({ status }) => status === 201);
+    assert.ok(registeredResponse);
+    assert.deepEqual(await registeredResponse.json(), { success: true, merchantCode: "new-soh-merchant" });
+    assert.equal(registeredDetails?.corporateName, registrationOrg.name);
+    assert.equal(registeredDetails?.registerNumber, registrationOrg.taxId.toUpperCase());
+    assert.equal(registeredDetails?.corporateFlag, "1");
+    const registered = await prisma.sohAssociation.findUniqueOrThrow({ where: { id: qrAssociation.id } });
+    assert.equal(registered.merchantCode, "new-soh-merchant");
+    assert.ok(registered.merchantCredentials);
+    assert.ok(!registered.merchantCredentials.includes(registrationPassword));
+    assert.deepEqual(decryptCredentials(registered.merchantCredentials), {
+      username: "new-soh-login", password: registrationPassword,
+    });
+
   },
 );

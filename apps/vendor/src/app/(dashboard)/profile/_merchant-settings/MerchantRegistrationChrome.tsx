@@ -5,11 +5,17 @@ export interface RegistrationStepDefinition {
   description: string;
 }
 
-export function RegistrationSuccess({ onClose }: { onClose: () => void }) {
+export function RegistrationSuccess({
+  onClose,
+  forAssociation = false,
+}: {
+  onClose: () => void;
+  forAssociation?: boolean;
+}) {
   const benefits = [
     "QR төлбөр идэвхтэй",
     "Данс баталгаажсан",
-    "Касс ашиглахад бэлэн",
+    forAssociation ? "СӨХ-ийн төлбөр авахад бэлэн" : "Касс ашиглахад бэлэн",
   ];
 
   return (
@@ -23,12 +29,13 @@ export function RegistrationSuccess({ onClose }: { onClose: () => void }) {
       <span className="rounded-full bg-emerald-50 px-4 py-2 text-xs font-black uppercase tracking-[0.16em] text-emerald-700">
         Бүртгэл амжилттай
       </span>
-      <h2 className="mt-5 text-2xl font-black text-slate-950 sm:text-4xl">
+      <h2 id="merchant-registration-title" className="mt-5 text-2xl font-black text-slate-950 sm:text-4xl">
         Minu Dynamic QR-д холбогдлоо
       </h2>
       <p className="mt-4 max-w-xl text-sm leading-6 text-slate-600 sm:text-base">
-        Таны дэлгүүрийн мерчант бүртгэл амжилттай үүслээ. Одоо кассаасаа QR
-        төлбөр хүлээн авч, орлогоо бүртгүүлсэн банкны дансандаа авах боломжтой.
+        {forAssociation
+          ? "Оршин суугчид СӨХ-ийн нэхэмжлэлээ Minu QR-аар төлнө. Орлого бүртгүүлсэн банкны дансанд орно."
+          : "Таны дэлгүүрийн мерчант бүртгэл амжилттай үүслээ. Одоо кассаасаа QR төлбөр хүлээн авч, орлогоо бүртгүүлсэн банкны дансандаа авах боломжтой."}
       </p>
       <div className="mt-8 grid w-full max-w-xl gap-3 rounded-2xl border border-emerald-100 bg-emerald-50/70 p-4 text-left sm:grid-cols-3">
         {benefits.map((label) => (
