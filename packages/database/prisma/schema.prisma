@@ -13,6 +13,7 @@ model User {
   reelReports ReelContentReport[]
 
   sohHouseholds SohHousehold[] @relation("SohResident")
+  sohHouseholdMemberships SohHouseholdMember[]
   sohPayments SohPayment[] @relation("SohPaymentInitiator")
   sohEmailVerification SohEmailVerification?
   receivedSohAgreements SohAgreement[] @relation("SohAgreementRecipient")
@@ -5197,12 +5198,24 @@ model SohHousehold {
   association     SohAssociation @relation(fields: [associationId], references: [id])
   buildingRecord  SohBuilding @relation(fields: [associationId, building], references: [associationId, name])
   resident        User? @relation("SohResident", fields: [residentUserId], references: [id])
+  members         SohHouseholdMember[]
   charges         SohCharge[]
   agreements      SohAgreement[]
 
   @@unique([associationId, building, entrance, unitNumber])
   @@index([residentUserId])
   @@index([associationId, isActive])
+}
+
+model SohHouseholdMember {
+  householdId String
+  userId      String
+  linkedAt    DateTime @default(now())
+  household   SohHousehold @relation(fields: [householdId], references: [id], onDelete: Cascade)
+  user        User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([householdId, userId])
+  @@index([userId])
 }
 
 enum SohAgreementRole {

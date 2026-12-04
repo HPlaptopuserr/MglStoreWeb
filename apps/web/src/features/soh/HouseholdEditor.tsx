@@ -2,10 +2,8 @@
 import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { CheckCircle2, CornerDownLeft, Search } from "lucide-react";
 import { useSohRequest } from "./hooks";
-import { money, type Household } from "./types";
-import { Badge, Field, Status, ghost, primary, secondary } from "./ui";
-
-type ResidentMatch = { id: string; maskedName: string; maskedPhone: string | null };
+import { money, type Household, type MaskedResident } from "./types";
+import { Field, Status, ghost, primary, secondary } from "./ui";
 
 type HouseholdForm = {
   building: string;
@@ -78,7 +76,7 @@ export function HouseholdEditor({
   });
   const [lookupIdentifier, setLookupIdentifier] = useState<string | null>(null);
   const identifier = lookupIdentifier ?? form.phone;
-  const [match, setMatch] = useState<ResidentMatch | null>(null);
+  const [match, setMatch] = useState<MaskedResident | null>(null);
   const [selected, setSelected] = useState<{ id: string; identifier: string } | null>(null);
   const [lookingUp, setLookingUp] = useState(false);
   const [lookupError, setLookupError] = useState("");
@@ -94,7 +92,7 @@ export function HouseholdEditor({
     setSelected(null);
     setLookingUp(true);
     try {
-      const result = await request<{ user: ResidentMatch }>(
+      const result = await request<{ user: MaskedResident }>(
         `/associations/${associationId}/users/lookup`,
         { method: "POST", body: JSON.stringify({ identifier: identifier.trim() }) },
       );
@@ -130,6 +128,10 @@ export function HouseholdEditor({
           }),
         },
       );
+      setLookupIdentifier(null);
+      setMatch(null);
+      setSelected(null);
+      setLookupError("");
       if (next && onSavedNext) {
         setAdded((current) => [
           ...current,
@@ -142,10 +144,6 @@ export function HouseholdEditor({
           residentName: "",
           phone: "",
         }));
-        setLookupIdentifier(null);
-        setMatch(null);
-        setSelected(null);
-        setLookupError("");
         onSavedNext(result.inviteCode);
         requestAnimationFrame(() =>
           formRef.current
@@ -264,9 +262,7 @@ export function HouseholdEditor({
             onChange={(event) => setForm({ ...form, phone: event.target.value })}
           />
           <div className="col-span-2 space-y-2 border-t border-slate-100 pt-3">
-            {household?.residentUserId ? (
-              <Badge tone="success">MGL Store бүртгэл холбогдсон</Badge>
-            ) : (
+            {!household?.archivedAt && (
               <>
                 <div className="flex flex-wrap items-end gap-2">
                   <div className="min-w-0 flex-1">

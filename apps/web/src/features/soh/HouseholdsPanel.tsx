@@ -15,6 +15,7 @@ import {
 import { useSohLoad, useSohRequest } from "./hooks";
 import { RecordsAudit } from "./RecordsAudit";
 import { HouseholdEditor } from "./HouseholdEditor";
+import { HouseholdResidents } from "./HouseholdResidents";
 import {
   money,
   type Building,
@@ -80,6 +81,7 @@ export function HouseholdsPanel({
   const [invite, setInvite] = useState("");
   const [copied, setCopied] = useState(false);
   const [query, setQuery] = useState("");
+  const [residentRevision, setResidentRevision] = useState(0);
   const buildings = useSohLoad<{ buildings: Building[] }>(`/associations/${association.id}/buildings`);
   function sendInvite(household: Household) {
     void act(async () => {
@@ -125,26 +127,39 @@ export function HouseholdsPanel({
 
   function openHousehold(household: Household) {
     setInvite("");
+    setMessage("");
     setEditing(household);
     window.scrollTo({ top: 0 });
   }
 
   if (editing && editing !== "new") {
+    const household = list?.find(({ id }) => id === editing.id) ?? editing;
     return (
-      <section className={panel} aria-label={placeLabel(editing)}>
+      <section className={panel} aria-label={placeLabel(household)}>
         <button type="button" className={secondary} onClick={() => setEditing(null)}>
           <ArrowLeft size={16} aria-hidden="true" /> Айлын жагсаалт руу буцах
         </button>
-        <h2 className="mt-4 text-xl font-bold text-soh-ink">{placeLabel(editing)}</h2>
+        <h2 className="mt-4 text-xl font-bold text-soh-ink">{placeLabel(household)}</h2>
+        <div className="mt-4 space-y-3">
+          {message && <Notice tone="success">{message}</Notice>}
+          <HouseholdResidents
+            key={`${household.id}:${residentRevision}`}
+            path={`/associations/${association.id}/households/${household.id}`}
+            onUnlinked={() => {
+              households.refresh();
+              setMessage("Хэрэглэгчийг тоотоос салгалаа.");
+            }}
+          />
+        </div>
         <HouseholdEditor
           key={editing.id}
           associationId={association.id}
-          household={editing}
+          household={household}
           onClose={() => setEditing(null)}
           onSaved={() => {
             households.refresh();
             setMessage("Айлын мэдээлэл хадгалагдлаа.");
-            setEditing(null);
+            setResidentRevision((current) => current + 1);
           }}
         />
       </section>

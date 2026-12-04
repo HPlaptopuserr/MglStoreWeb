@@ -3,6 +3,7 @@ import { Prisma, prisma } from "@mgl/database";
 import { cancelSystemQrInvoice, checkSystemQrPayment, createSystemQrInvoice } from "../systemqr";
 import { bankLinks, decryptCredentials, SohError } from "./policy";
 import { isLocalMinuMerchant, requireLocalMinu } from "./local-minu";
+import { residentAccess } from "./residents";
 
 const paymentCount = { _count: { select: { charges: true } } } as const;
 type Payment = Prisma.SohPaymentGetPayload<{ include: typeof paymentCount }>;
@@ -26,7 +27,7 @@ export function paymentView(payment: Payment) {
 
 function residentScope(userId: string) {
   return {
-    residentUserId: userId,
+    ...residentAccess(userId),
     association: { organization: { deletedAt: null, status: "ACTIVE" } },
   } satisfies Prisma.SohHouseholdWhereInput;
 }

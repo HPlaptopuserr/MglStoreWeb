@@ -3,6 +3,7 @@ import { prisma } from "@mgl/database";
 import { SohError, object, text, validAssociationPhone, inviteHash } from "../../services/soh/policy";
 import { readEmailProfile, sendEmailCode, verifyEmailCode } from "../../services/soh/email";
 import { authOf, privateAssociation, limits, handler } from "./shared";
+import { residentAccess } from "../../services/soh/residents";
 
 const router: ExpressRouter = Router();
 
@@ -68,7 +69,7 @@ router.get(
     const userId = authOf(req).userId;
     const profile = await readEmailProfile(userId);
     const households = await prisma.sohHousehold.findMany({
-      where: { residentUserId: userId, association: privateAssociation },
+      where: { ...residentAccess(userId), association: privateAssociation },
       select: {
         id: true,
         building: true,
@@ -77,6 +78,7 @@ router.get(
         unitNumber: true,
         buildingRecord: { select: { address: true } },
         residentLinkedAt: true,
+        members: { where: { userId }, select: { linkedAt: true } },
         association: {
           select: { organization: { select: { name: true, phone: true } } },
         },
@@ -98,7 +100,7 @@ router.get(
     });
     return res.json({
       profile,
-      households: households.map(({ residentLinkedAt, charges, association, buildingRecord, ...household }) => ({
+      households: households.map(({ residentLinkedAt, members, charges, association, buildingRecord, ...household }) => ({
         ...household,
         address: buildingRecord.address,
         association: { organization: {
@@ -106,7 +108,10 @@ router.get(
           phone: association.organization.phone && validAssociationPhone(association.organization.phone)
             ? association.organization.phone : null,
         } },
-        charges: charges.filter(({ paidAt }) => !paidAt || (residentLinkedAt && paidAt >= residentLinkedAt)),
+        charges: charges.filter(({ paidAt }) => {
+          const linkedAt = members[0]?.linkedAt ?? residentLinkedAt;
+          return !paidAt || (linkedAt && paidAt >= linkedAt);
+        }),
       })),
     });
   }),

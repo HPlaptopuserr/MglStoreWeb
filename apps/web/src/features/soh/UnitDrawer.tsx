@@ -1,8 +1,9 @@
 "use client";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Check, Copy, KeyRound, Pencil, Search, UserMinus, UserRound, X } from "lucide-react";
+import { Check, Copy, KeyRound, Pencil, Search, UserRound, X } from "lucide-react";
 import { useSohLoad, useSohRequest } from "./hooks";
 import { OneOffInvoiceForm } from "./UnitBillingActions";
+import { HouseholdResidents } from "./HouseholdResidents";
 import { UnitAgreements } from "./UnitAgreements";
 import { UnitLocationEditor } from "./LocationEditors";
 import { ChargeActions } from "./ChargeActions";
@@ -53,6 +54,7 @@ export function UnitDrawer({
   const [identifier, setIdentifier] = useState("");
   const [found, setFound] = useState<MaskedResident | null>(null);
   const [showInvoices, setShowInvoices] = useState(false);
+  const [residentRevision, setResidentRevision] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [invite, setInvite] = useState("");
   const [copied, setCopied] = useState(false);
@@ -108,19 +110,7 @@ export function UnitDrawer({
       setMessage(`${unit.unitNumber} тоотод ${found.maskedName} оноогдлоо.`);
       setFound(null);
       setIdentifier("");
-      onChanged();
-    });
-  }
-
-  function unlink() {
-    if (!unit.resident) return;
-    const expectedUserId = unit.resident.id;
-    void run("unlink", async () => {
-      await request(`${base}/households/${unit.householdId}/resident`, {
-        method: "DELETE",
-        body: JSON.stringify({ expectedUserId }),
-      });
-      setMessage("Хэрэглэгчийг тоотоос салгалаа.");
+      setResidentRevision((current) => current + 1);
       onChanged();
     });
   }
@@ -233,28 +223,13 @@ export function UnitDrawer({
           </button>
         )}
 
-        <section>
-          <h3 className="mb-2 text-xs font-bold uppercase tracking-wider text-soh-hint">Оршин суугч</h3>
-          {unit.resident ? (
-            <div className="flex items-center gap-3 rounded-2xl border border-soh-line p-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-full bg-soh-primary-soft text-soh-primary">
-                <UserRound size={20} />
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-bold text-soh-ink">{unit.resident.maskedName}</p>
-                <p className="text-xs text-soh-muted">{unit.resident.maskedPhone ?? "Утасгүй"} · MGL Store</p>
-              </div>
-              <button
-                type="button"
-                className={`${secondary} min-h-9 px-3 text-xs`}
-                disabled={Boolean(pending)}
-                onClick={unlink}
-              >
-                <UserMinus size={14} />
-                Салгах
-              </button>
-            </div>
-          ) : unit.archivedAt ? (
+        <section className="space-y-3">
+          <HouseholdResidents
+            key={`${unit.householdId}:${residentRevision}`}
+            path={`${base}/households/${unit.householdId}`}
+            onUnlinked={onChanged}
+          />
+          {unit.archivedAt ? (
             <p className="text-sm text-soh-muted">Оршин суугч нэмэхдээ тоотыг сэргээнэ үү.</p>
           ) : (
             <div className="space-y-3">
@@ -299,7 +274,7 @@ export function UnitDrawer({
                   </button>
                 </div>
               )}
-              {/* Олдохгүй үед хувилбар зам: урилгын код */}
+              {!unit.resident && (
               <div className="rounded-2xl border border-dashed border-slate-300 p-3">
                 <p className="text-sm font-semibold text-slate-700">MGL Store бүртгэлгүй юу?</p>
                 <p className="mt-0.5 text-xs text-soh-muted">Урилгын код өгөхөд оршин суугч өөрөө холбогдоно.</p>
@@ -329,6 +304,7 @@ export function UnitDrawer({
                   </button>
                 )}
               </div>
+              )}
             </div>
           )}
         </section>

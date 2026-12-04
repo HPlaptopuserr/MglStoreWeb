@@ -4,6 +4,7 @@ import { isLocalMinuMerchant, validateLocalMinu } from "../../services/soh/local
 import { validateSystemQrCredentials } from "../../services/systemqr";
 import { SohError, object, text, encryptCredentials } from "../../services/soh/policy";
 import { createPayment, createBalancePayment, checkPayment } from "../../services/soh/payment";
+import { residentAccess } from "../../services/soh/residents";
 import { authOf, privateAssociation, limits, handler, associationFor } from "./shared";
 
 const router: ExpressRouter = Router();
@@ -82,7 +83,7 @@ router.post(
         OR: [{ paidAt: null }, { initiatedById: authOf(req).userId }],
         charge: {
           household: {
-            residentUserId: authOf(req).userId,
+            ...residentAccess(authOf(req).userId),
             association: privateAssociation,
           },
         },

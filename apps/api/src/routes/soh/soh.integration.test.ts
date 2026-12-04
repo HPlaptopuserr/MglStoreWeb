@@ -905,5 +905,57 @@ test(
       expectedUserId: outsider.id,
     }));
     assert.equal((await call(outsider.id, "/resident/homes/link", "POST", claim)).status, 404);
+
+    const extra = await prisma.user.create({
+      data: { email: `household-member-${key}@example.test`, emailVerified: true },
+    });
+    const assignedPath = `${householdPath}/${assignedHome.id}`;
+    const extraAccount = { id: extra.id, identifier: extra.email };
+    const extraCharge = await prisma.sohCharge.create({
+      data: { householdId: assignedHome.id, period: month, amount: 31000, dueAt: charge.dueAt, remindAt: charge.remindAt },
+    });
+    const oldPaid = await prisma.sohCharge.create({
+      data: { householdId: assignedHome.id, period: priorMonth, amount: 31000, dueAt: charge.dueAt, remindAt: charge.remindAt, paidAt: new Date(0) },
+    });
+    assert.equal((await call(extra.id, `/charges/${extraCharge.id}/pay`, "POST")).status, 404);
+    await ok(await call(owner.id, assignedPath, "PATCH", { ...home, residentAccount: extraAccount }));
+    assert.equal((await call(owner.id, assignedPath, "PATCH", { ...home, residentAccount: extraAccount })).status, 409);
+    const members = await ok<{ accounts: { id: string; primary: boolean }[] }>(await call(owner.id, `${assignedPath}/residents`));
+    assert.deepEqual(members.accounts.map(({ id, primary }) => ({ id, primary })), [
+      { id: outsider.id, primary: true }, { id: extra.id, primary: false },
+    ]);
+    assert.equal((await call(extra.id, `${assignedPath}/residents`)).status, 404);
+    const shared = await ok<{ profile: { verified: boolean }; households: { id: string; charges: { id: string }[] }[] }>(
+      await call(extra.id, "/resident"),
+    );
+    assert.equal(shared.profile.verified, false);
+    assert.deepEqual(shared.households.map(({ id }) => id), [assignedHome.id]);
+    assert.deepEqual(shared.households[0].charges.map(({ id }) => id), [extraCharge.id]);
+    const primaryView = await ok<{ households: { id: string; charges: { id: string }[] }[] }>(await call(outsider.id, "/resident"));
+    assert.ok(primaryView.households.find(({ id }) => id === assignedHome.id)?.charges.some(({ id }) => id === extraCharge.id));
+    assert.ok(!primaryView.households.find(({ id }) => id === assignedHome.id)?.charges.some(({ id }) => id === oldPaid.id));
+
+    const secondaryPath = `${householdPath}/${edited.id}`;
+    await ok(await call(owner.id, `${secondaryPath}/resident`, "POST", { identifier: extra.email, expectedUserId: extra.id }));
+    await ok(await call(owner.id, `${secondaryPath}/resident`, "DELETE", { expectedUserId: outsider.id }));
+    const promoted = await ok<{ accounts: { id: string; primary: boolean }[] }>(await call(owner.id, `${secondaryPath}/residents`));
+    assert.deepEqual(promoted.accounts.map(({ id, primary }) => ({ id, primary })), [{ id: extra.id, primary: true }]);
+    const afterPromotion = await ok<{ households: { id: string }[] }>(await call(outsider.id, "/resident"));
+    assert.ok(!afterPromotion.households.some(({ id }) => id === edited.id));
+
+    const sharedQr = await ok<{ id: string }>(
+      await call(extra.id, `/households/${assignedHome.id}/pay-balance`, "POST", { chargeIds: [extraCharge.id] }),
+    );
+    const sharedQrAgain = await ok<{ id: string }>(await call(outsider.id, `/charges/${extraCharge.id}/pay`, "POST"));
+    assert.equal(sharedQrAgain.id, sharedQr.id);
+    assert.equal((await call(extra.id, `/payments/${sharedQr.id}/check`, "POST")).status, 200);
+    assert.equal((await call(owner.id, `${assignedPath}/resident`, "DELETE", { expectedUserId: extra.id })).status, 409);
+
+    const removablePath = `${householdPath}/${ownHome.id}`;
+    await ok(await call(owner.id, `${removablePath}/resident`, "POST", { identifier: phone, expectedUserId: outsider.id }));
+    await ok(await call(owner.id, `${removablePath}/resident`, "POST", { identifier: extra.email, expectedUserId: extra.id }));
+    await ok(await call(owner.id, `${removablePath}/resident`, "DELETE", { expectedUserId: extra.id }));
+    const remaining = await ok<{ accounts: { id: string }[] }>(await call(owner.id, `${removablePath}/residents`));
+    assert.deepEqual(remaining.accounts.map(({ id }) => id), [outsider.id]);
   },
 );

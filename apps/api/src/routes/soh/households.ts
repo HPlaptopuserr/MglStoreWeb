@@ -1,7 +1,7 @@
 import { Router, type Router as ExpressRouter } from "express";
 import { prisma, type Prisma } from "@mgl/database";
 import { SohError, object, text, parseHousehold, parseUnitLocation, inviteHash, newInvite } from "../../services/soh/policy";
-import { findSohResident, maskedResident } from "../../services/soh/residents";
+import { findSohResident, maskedResident, residentIdentity } from "../../services/soh/residents";
 import { prepareHouseholdImport } from "../../services/soh/household-import";
 import { bulkUpdateUnits, lockUnits } from "../../services/soh/unit-billing";
 import { limits, handler, associationFor } from "./shared";
@@ -26,6 +26,32 @@ function residentLink(userId: string) {
   };
 }
 
+
+// Callers hold the household row lock so primary assignment and membership are serialized.
+async function linkAccount(tx: Prisma.TransactionClient, id: string, userId: string, residentName?: string) {
+  const unit = await tx.sohHousehold.findFirst({
+    where: { id, archivedAt: null },
+    select: { residentUserId: true, residentName: true },
+  });
+  if (!unit) throw new SohError(404, "Идэвхтэй тоот олдсонгүй.");
+  const key = { householdId: id, userId };
+  const member = await tx.sohHouseholdMember.findUnique({ where: { householdId_userId: key } });
+  if (unit.residentUserId === userId || (unit.residentUserId && member))
+    throw new SohError(409, "Энэ хэрэглэгч тухайн тоотод аль хэдийн холбогдсон байна.");
+  if (unit.residentUserId) {
+    await tx.sohHouseholdMember.create({ data: key });
+  } else {
+    if (member) await tx.sohHouseholdMember.delete({ where: { householdId_userId: key } });
+    await tx.sohHousehold.update({
+      where: { id },
+      data: {
+        ...residentLink(userId),
+        residentLinkedAt: member?.linkedAt ?? new Date(),
+        residentName: residentName || unit.residentName,
+      },
+    });
+  }
+}
 
 async function lockUnitForEdit(
   tx: Prisma.TransactionClient,
@@ -233,20 +259,37 @@ router.patch(
         where: {
           id,
           associationId: association.id,
-          ...(residentUserId && { residentUserId: null, archivedAt: null }),
         },
         data: {
           ...data,
           isActive: body.isActive === undefined && data.monthlyFee !== "0" ? undefined : data.isActive,
-          ...(residentUserId && residentLink(residentUserId)),
         },
       });
-      if (!updated.count) {
-        if (residentUserId) throw new SohError(409, "Тоотын холболт өөрчлөгдсөн байна. Дахин нээнэ үү.");
-        throw new SohError(404, "Айл олдсонгүй.");
-      }
+      if (!updated.count) throw new SohError(404, "Айл олдсонгүй.");
+      if (residentUserId) await linkAccount(tx, id, residentUserId);
     });
     return res.json({ updated: true });
+  }),
+);
+
+router.get(
+  "/associations/:id/households/:householdId/residents",
+  handler(async (req, res) => {
+    const association = await associationFor(req);
+    const unit = await prisma.sohHousehold.findFirst({
+      where: { id: String(req.params.householdId), associationId: association.id },
+      select: {
+        resident: { select: residentIdentity },
+        members: {
+          select: { user: { select: residentIdentity } },
+          orderBy: [{ linkedAt: "asc" }, { userId: "asc" }],
+        },
+      },
+    });
+    if (!unit) throw new SohError(404, "Тоот олдсонгүй.");
+    const accounts = unit.members.map(({ user }) => ({ ...maskedResident(user), primary: false }));
+    if (unit.resident) accounts.unshift({ ...maskedResident(unit.resident), primary: true });
+    return res.json({ accounts });
   }),
 );
 
@@ -256,29 +299,16 @@ router.post(
   handler(async (req, res) => {
     const association = await associationFor(req);
     const body = object(req.body);
-    const identifier = text(body, "identifier", 254);
-    const where = { id: String(req.params.householdId), associationId: association.id, archivedAt: null };
-    const household = await prisma.sohHousehold.findFirst({
-      where,
-      select: { residentUserId: true, residentName: true },
-    });
-    if (!household) throw new SohError(404, "Тоот олдсонгүй.");
-    if (household.residentUserId)
-      throw new SohError(409, "Энэ тоотод хэрэглэгч аль хэдийн оноосон байна.");
-
-    const resident = await findSohResident(identifier);
+    const id = String(req.params.householdId);
+    const resident = await findSohResident(text(body, "identifier", 254));
     if (body.expectedUserId !== undefined && body.expectedUserId !== resident.id)
       throw new SohError(409, "Хэрэглэгчийн бүртгэл өөрчлөгдсөн байна. Дахин хайна уу.");
 
-    // A concurrent invitation redemption or assignment must win only once.
-    const linked = await prisma.sohHousehold.updateMany({
-      where: { ...where, residentUserId: null },
-      data: {
-        ...residentLink(resident.id),
-        residentName: resident.profile?.fullName || household.residentName,
-      },
+    await prisma.$transaction(async (tx) => {
+      const [unit] = await lockUnits(tx, association.id, [id]);
+      if (!unit) throw new SohError(404, "Тоот олдсонгүй.");
+      await linkAccount(tx, id, resident.id, resident.profile?.fullName);
     });
-    if (!linked.count) throw new SohError(409, "Энэ тоотод хэрэглэгч аль хэдийн оноосон байна.");
     return res.json({ assigned: true });
   }),
 );
@@ -288,30 +318,51 @@ router.delete(
   limits(),
   handler(async (req, res) => {
     const association = await associationFor(req);
-    const expectedUserId = text(object(req.body), "expectedUserId", 100);
+    const userId = text(object(req.body), "expectedUserId", 100);
     const id = String(req.params.householdId);
     await prisma.$transaction(async (tx) => {
-      const [unit] = await lockUnits(tx, association.id, [id]);
-      if (!unit) throw new SohError(404, "Тоот олдсонгүй.");
-      const unlinked = await tx.sohHousehold.updateMany({
-        where: {
-          id, associationId: association.id, residentUserId: expectedUserId,
-          charges: { none: { paymentLinks: { some: {
-            releasedAt: null,
-            payment: { status: { in: ["CREATING", "PENDING", "REVIEW", "CANCELLING"] } },
-          } } } },
-        },
+      const [locked] = await lockUnits(tx, association.id, [id]);
+      if (!locked) throw new SohError(404, "Тоот олдсонгүй.");
+      const unit = await tx.sohHousehold.findUniqueOrThrow({
+        where: { id },
+        select: { residentUserId: true },
+      });
+      const isPrimary = unit.residentUserId === userId;
+      const active = await tx.sohCharge.count({
+        where: { householdId: id, paymentLinks: { some: {
+          releasedAt: null,
+          payment: {
+            status: { in: ["CREATING", "PENDING", "REVIEW", "CANCELLING"] },
+            ...(isPrimary ? {} : { initiatedById: userId }),
+          },
+        } } },
+      });
+      if (active) throw new SohError(409, "Minu QR идэвхтэй байна. Төлбөрийн төлөвөө шалгана уу.");
+
+      if (!isPrimary) {
+        const removed = await tx.sohHouseholdMember.deleteMany({ where: { householdId: id, userId } });
+        if (!removed.count) throw new SohError(409, "Холбогдсон хэрэглэгч өөрчлөгдсөн байна.");
+        return;
+      }
+      const next = await tx.sohHouseholdMember.findFirst({
+        where: { householdId: id, user: { isActive: true, deletedAt: null } },
+        select: { userId: true, linkedAt: true, user: { select: { profile: { select: { fullName: true } } } } },
+        orderBy: [{ linkedAt: "asc" }, { userId: "asc" }],
+      });
+      if (next) {
+        await tx.sohHouseholdMember.delete({ where: { householdId_userId: { householdId: id, userId: next.userId } } });
+      }
+      await tx.sohHousehold.update({
+        where: { id },
         data: {
-          residentUserId: null,
-          // Keep the link date so an explicitly removed resident cannot self-link again.
-          residentLinkedAt: new Date(),
-          residentName: "",
+          residentUserId: next?.userId ?? null,
+          // Keep a timestamp after unlinking to prevent self-linking with the old contact number.
+          residentLinkedAt: next?.linkedAt ?? new Date(),
+          residentName: next?.user.profile?.fullName || "",
           inviteHash: null,
           inviteExpiresAt: null,
         },
       });
-      if (!unlinked.count)
-        throw new SohError(409, "Хэрэглэгч өөрчлөгдсөн эсвэл Minu QR идэвхтэй байна. Төлбөрийн төлөвөө шалгана уу.");
     });
     return res.json({ unlinked: true });
   }),

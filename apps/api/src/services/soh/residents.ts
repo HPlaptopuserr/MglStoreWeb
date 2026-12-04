@@ -56,3 +56,8 @@ export async function findSohResident(identifier: string) {
     );
   return matches[0];
 }
+
+/** Both primary contacts and added accounts can access their household's invoices. */
+export function residentAccess(userId: string): Prisma.SohHouseholdWhereInput {
+  return { OR: [{ residentUserId: userId }, { members: { some: { userId } } }] };
+}
