@@ -1,5 +1,9 @@
 import { bindPendingRecipeSnapshots } from "../../services/pos-recipe-snapshot.service";
 import { readSupplyPosSources } from "../../services/supply-pos-consumption.service";
+import {
+  ensureSupplyMonth,
+  SupplyCarryConflict,
+} from "../../services/supply-month-carry.service";
 import { Router, type Router as ExpressRouter } from "express";
 import { prisma, Prisma } from "@mgl/database";
 import {
@@ -64,10 +68,14 @@ router.get(
         return res
           .status(400)
           .json({ message: "Сараа YYYY-MM хэлбэрээр сонгоно уу" });
-      const [stored, products, pos] = await Promise.all([
-        prisma.restaurantSupplyMonth.findUnique({
-          where: { organizationId_month: { organizationId, month } },
-        }),
+      const stored = await prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${organizationId} FOR UPDATE`;
+          return ensureSupplyMonth(tx, organizationId, month);
+        },
+        { timeout: 30_000 },
+      );
+      const [products, pos] = await Promise.all([
         prisma.product.findMany({
           where: {
             organizationId,
@@ -109,6 +117,8 @@ router.get(
         }),
       });
     } catch (error) {
+      if (error instanceof SupplyCarryConflict)
+        return res.status(409).json({ message: error.message });
       console.error("Read restaurant supply month failed", error);
       return res
         .status(500)
@@ -144,140 +154,144 @@ router.put(
       const parsed = parseSupplyMonth(month, body.data);
       if (!parsed.ok) return res.status(400).json({ message: parsed.message });
       let data = parsed.value;
-      const result = await prisma.$transaction(async (tx) => {
-        await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${organizationId} FOR UPDATE`;
-        const current = await tx.restaurantSupplyMonth.findUnique({
-          where: { organizationId_month: { organizationId, month } },
-          select: { version: true, data: true },
-        });
-        if ((current?.version ?? 0) !== body.expectedVersion)
-          throw new SupplyConflict(
-            "Энэ сарын мэдээллийг өөр хэрэглэгч шинэчилсэн байна. Өөрчлөлтөө тэмдэглээд дахин ачаална уу.",
-          );
-        if (current) {
-          const old = parseSupplyMonth(month, current.data);
-          if (!old.ok)
+      const result = await prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${organizationId} FOR UPDATE`;
+          await ensureSupplyMonth(tx, organizationId, month);
+          const current = await tx.restaurantSupplyMonth.findUnique({
+            where: { organizationId_month: { organizationId, month } },
+            select: { version: true, data: true },
+          });
+          if ((current?.version ?? 0) !== body.expectedVersion)
             throw new SupplyConflict(
-              "Өмнөх сарын мэдээлэл буруу байна. Дахин ачаална уу.",
+              "Энэ сарын мэдээллийг өөр хэрэглэгч шинэчилсэн байна. Өөрчлөлтөө тэмдэглээд дахин ачаална уу.",
             );
-          const previousMaterials = new Map(
-            old.value.materials.map((material) => [material.id, material]),
-          );
-          for (const material of data.materials) {
-            const previous = previousMaterials.get(material.id);
-            if (
-              material.openingUnitPrice === undefined &&
-              previous?.openingUnitPrice !== undefined
-            )
-              material.openingUnitPrice = previous.openingUnitPrice;
-            if (
-              previous &&
-              (previous.name !== material.name ||
-                previous.unit !== material.unit)
-            )
+          if (current) {
+            const old = parseSupplyMonth(month, current.data);
+            if (!old.ok)
               throw new SupplyConflict(
-                "Хадгалсан материалын нэр, хэмжих нэгжийг өөрчлөх боломжгүй. Өөр материал бол шинэ мөрөөр нэмнэ үү.",
+                "Өмнөх сарын мэдээлэл буруу байна. Дахин ачаална уу.",
               );
-          }
-          const retainedIds = new Set(
-            data.materials.map((material) => material.id),
-          );
-          const removedIds = new Set(
-            old.value.materials
-              .filter((material) => !retainedIds.has(material.id))
-              .map((material) => material.id),
-          );
-          if (removedIds.size) {
-            const recipes = await tx.productRecipe.findMany({
-              where: { product: { organizationId } },
-              select: { data: true },
-            });
-            for (const stored of recipes) {
-              const recipe = parseProductRecipe(stored.data);
+            const previousMaterials = new Map(
+              old.value.materials.map((material) => [material.id, material]),
+            );
+            for (const material of data.materials) {
+              const previous = previousMaterials.get(material.id);
               if (
-                recipe.ok &&
-                recipe.value.ingredients.some(
-                  (ingredient) =>
-                    ingredient.materialId &&
-                    removedIds.has(ingredient.materialId),
-                )
+                material.openingUnitPrice === undefined &&
+                previous?.openingUnitPrice !== undefined
+              )
+                material.openingUnitPrice = previous.openingUnitPrice;
+              if (
+                previous &&
+                (previous.name !== material.name ||
+                  previous.unit !== material.unit)
               )
                 throw new SupplyConflict(
-                  "Хоолны жорт холбосон материалыг устгах боломжгүй. Эхлээд бүтээгдэхүүний жорын холбоосоо өөрчилнө үү.",
+                  "Хадгалсан материалын нэр, хэмжих нэгжийг өөрчлөх боломжгүй. Өөр материал бол шинэ мөрөөр нэмнэ үү.",
+                );
+            }
+            const retainedIds = new Set(
+              data.materials.map((material) => material.id),
+            );
+            const removedIds = new Set(
+              old.value.materials
+                .filter((material) => !retainedIds.has(material.id))
+                .map((material) => material.id),
+            );
+            if (removedIds.size) {
+              const recipes = await tx.productRecipe.findMany({
+                where: { product: { organizationId } },
+                select: { data: true },
+              });
+              for (const stored of recipes) {
+                const recipe = parseProductRecipe(stored.data);
+                if (
+                  recipe.ok &&
+                  recipe.value.ingredients.some(
+                    (ingredient) =>
+                      ingredient.materialId &&
+                      removedIds.has(ingredient.materialId),
+                  )
+                )
+                  throw new SupplyConflict(
+                    "Хоолны жорт холбосон материалыг устгах боломжгүй. Эхлээд бүтээгдэхүүний жорын холбоосоо өөрчилнө үү.",
+                  );
+              }
+            }
+            if (data.posBindings === undefined && old.value.posBindings) {
+              const merged = parseSupplyMonth(month, {
+                ...data,
+                posBindings: old.value.posBindings,
+              });
+              if (!merged.ok) throw new SupplyConflict(merged.message);
+              data = merged.value;
+            }
+          }
+          const productIds = [
+            ...new Set([
+              ...data.materials.flatMap((item) =>
+                item.usages.flatMap((usage) =>
+                  usage.productId ? [usage.productId] : [],
+                ),
+              ),
+              ...(data.posBindings ?? []).map((binding) => binding.productId),
+            ]),
+          ];
+          if (productIds.length) {
+            const owned = await tx.product.count({
+              where: {
+                id: { in: productIds },
+                organizationId,
+                managedByWarehouseId: null,
+              },
+            });
+            if (owned !== productIds.length)
+              throw new SupplyConflict(
+                "Зарим хоол энэ байгууллагын бүтээгдэхүүнд хамаарахгүй байна",
+              );
+          }
+          const json: Prisma.InputJsonObject = {
+            ...(data.posBindings === undefined
+              ? {}
+              : {
+                  posBindings: data.posBindings.map((binding) => ({
+                    ...binding,
+                  })),
+                }),
+            materials: data.materials.map((item) => ({
+              ...item,
+              receipts: item.receipts.map((row) => ({ ...row })),
+              usages: item.usages.map((row) => ({ ...row })),
+            })),
+          };
+          const existingPos = await readSupplyPosSources(
+            tx,
+            organizationId,
+            month,
+          );
+          const materialUnits = new Map(
+            data.materials.map((material) => [material.id, material.unit]),
+          );
+          for (const source of existingPos.posSources) {
+            for (const binding of source.bindings ?? []) {
+              if (materialUnits.get(binding.materialId) !== binding.unit)
+                throw new SupplyConflict(
+                  "Борлуулалтад зарцуулагдсан материалыг устгах эсвэл нэгжийг солих боломжгүй",
                 );
             }
           }
-          if (data.posBindings === undefined && old.value.posBindings) {
-            const merged = parseSupplyMonth(month, {
-              ...data,
-              posBindings: old.value.posBindings,
-            });
-            if (!merged.ok) throw new SupplyConflict(merged.message);
-            data = merged.value;
-          }
-        }
-        const productIds = [
-          ...new Set([
-            ...data.materials.flatMap((item) =>
-              item.usages.flatMap((usage) =>
-                usage.productId ? [usage.productId] : [],
-              ),
-            ),
-            ...(data.posBindings ?? []).map((binding) => binding.productId),
-          ]),
-        ];
-        if (productIds.length) {
-          const owned = await tx.product.count({
-            where: {
-              id: { in: productIds },
-              organizationId,
-              managedByWarehouseId: null,
-            },
+          await bindPendingRecipeSnapshots(tx, organizationId, month, data);
+          const pos = await readSupplyPosSources(tx, organizationId, month);
+          const stored = await tx.restaurantSupplyMonth.upsert({
+            where: { organizationId_month: { organizationId, month } },
+            create: { organizationId, month, data: json },
+            update: { data: json, version: { increment: 1 } },
           });
-          if (owned !== productIds.length)
-            throw new SupplyConflict(
-              "Зарим хоол энэ байгууллагын бүтээгдэхүүнд хамаарахгүй байна",
-            );
-        }
-        const json: Prisma.InputJsonObject = {
-          ...(data.posBindings === undefined
-            ? {}
-            : {
-                posBindings: data.posBindings.map((binding) => ({
-                  ...binding,
-                })),
-              }),
-          materials: data.materials.map((item) => ({
-            ...item,
-            receipts: item.receipts.map((row) => ({ ...row })),
-            usages: item.usages.map((row) => ({ ...row })),
-          })),
-        };
-        const existingPos = await readSupplyPosSources(
-          tx,
-          organizationId,
-          month,
-        );
-        const materialUnits = new Map(
-          data.materials.map((material) => [material.id, material.unit]),
-        );
-        for (const source of existingPos.posSources) {
-          for (const binding of source.bindings ?? []) {
-            if (materialUnits.get(binding.materialId) !== binding.unit)
-              throw new SupplyConflict(
-                "Борлуулалтад зарцуулагдсан материалыг устгах эсвэл нэгжийг солих боломжгүй",
-              );
-          }
-        }
-        await bindPendingRecipeSnapshots(tx, organizationId, month, data);
-        const pos = await readSupplyPosSources(tx, organizationId, month);
-        const stored = await tx.restaurantSupplyMonth.upsert({
-          where: { organizationId_month: { organizationId, month } },
-          create: { organizationId, month, data: json },
-          update: { data: json, version: { increment: 1 } },
-        });
-        return { stored, pos };
-      });
+          return { stored, pos };
+        },
+        { timeout: 30_000 },
+      );
       const { stored, pos } = result;
       res.setHeader("Cache-Control", "no-store");
       return res.json(
@@ -291,7 +305,10 @@ router.put(
         ),
       );
     } catch (error) {
-      if (error instanceof SupplyConflict)
+      if (
+        error instanceof SupplyConflict ||
+        error instanceof SupplyCarryConflict
+      )
         return res.status(409).json({ message: error.message });
       console.error("Save restaurant supply month failed", error);
       return res.status(500).json({ message: "Сарын хангамж хадгалагдсангүй" });

@@ -37,7 +37,6 @@ import {
   localBusinessDate,
   newMaterial,
   parseSupplyDraft,
-  previousSupplyMonth,
   toSupplyDraft,
   type MaterialDraft,
   type ReceiptDraft,
@@ -120,7 +119,6 @@ function MonthlySupplyContent() {
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [copying, setCopying] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [editing, setEditing] = useState(false);
   const [expandedMaterialId, setExpandedMaterialId] = useState<string | null>(
@@ -142,7 +140,7 @@ function MonthlySupplyContent() {
   const saveLatest = useRef<(automatic: boolean) => Promise<void>>(
     async () => {},
   );
-  const busy = loading || saving || copying || autoSaving;
+  const busy = loading || saving || autoSaving;
   const defaultDate = today.startsWith(month) ? today : `${month}-01`;
   const soldByProduct = new Map<string, { name: string; servings: number }>();
   for (const source of posSources) {
@@ -253,7 +251,7 @@ function MonthlySupplyContent() {
   }, [month, reload, user.organizationId, draftKey]);
 
   useEffect(() => {
-    if (!loaded || loading || saving || copying) return;
+    if (!loaded || loading || saving) return;
     const controller = new AbortController();
     let inFlight = false;
     const refresh = async () => {
@@ -300,7 +298,7 @@ function MonthlySupplyContent() {
       controller.abort();
       window.clearInterval(timer);
     };
-  }, [loaded, loading, saving, copying, month, user.organizationId]);
+  }, [loaded, loading, saving, month, user.organizationId]);
 
   const change = (next: MaterialDraft[]) => {
     setMaterials(next);
@@ -349,7 +347,6 @@ function MonthlySupplyContent() {
     if (
       inFlight.current ||
       loading ||
-      copying ||
       !loaded ||
       !editing ||
       !dirty ||
@@ -461,47 +458,6 @@ function MonthlySupplyContent() {
     parsed.ok,
     saveError,
   ]);
-  const copyPrevious = async () => {
-    if (busy || materials.length) return;
-    setCopying(true);
-    setError("");
-    try {
-      const result = await authFetch(endpoint(previousSupplyMonth(month)), {
-        cache: "no-store",
-      }).then(read<ResponseData>);
-      if (!result.summary.length) {
-        setNotice("Өмнөх сарын бүртгэл алга байна.");
-        return;
-      }
-      if (result.summary.some((item) => item.remainingQuantity < 0))
-        throw new Error("Өмнөх сарын сөрөг үлдэгдлийг эхлээд засна уу.");
-      setPosBindings(result.data.posBindings ?? []);
-      change(
-        result.summary.map((item) => ({
-          id: item.id,
-          name: item.name,
-          unit: item.unit,
-          identityLocked: true,
-          openingUnitPrice:
-            item.unitCost === null
-              ? ""
-              : String(Math.round(item.unitCost * 100) / 100),
-          openingQuantity: String(item.remainingQuantity),
-          receipts: [],
-          usages: [],
-        })),
-      );
-      setNotice(
-        "Өмнөх сарын тооцоолсон үлдэгдлийг эхний үлдэгдэлд орууллаа. Шалгаад хадгална уу.",
-      );
-    } catch (cause) {
-      setError(
-        cause instanceof Error ? cause.message : "Өмнөх сар авч чадсангүй",
-      );
-    } finally {
-      setCopying(false);
-    }
-  };
 
   return (
     <section className="space-y-4 text-slate-800">
@@ -512,6 +468,11 @@ function MonthlySupplyContent() {
           </h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
             Түүхий эдийн орлого, зарцуулалт, үлдэгдлийн нэгдсэн бүртгэл
+          </p>
+          <p className="mt-1 max-w-3xl text-xs leading-5 text-slate-500">
+            Шинэ сарын бүртгэлийг нээхэд өмнөх сарын эцсийн үлдэгдэл автоматаар
+            эхний үлдэгдэл болно. Бүртгэлтэй сарын мэдээллийг дарж өөрчлөхгүй.
+            Ирээдүйн сарын үлдэгдэл тухайн сар эхлэхэд шилжинэ.
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
@@ -663,7 +624,7 @@ function MonthlySupplyContent() {
               )}
             </div>
             <fieldset
-              disabled={saving || copying}
+              disabled={saving}
               className="space-y-3 disabled:opacity-60"
             >
               {materials.length === 0 && (
@@ -910,18 +871,6 @@ function MonthlySupplyContent() {
                   <Plus className="size-4" />
                   Түүхий эд нэмэх
                 </button>
-                <button
-                  type="button"
-                  disabled={
-                    !editing ||
-                    materials.length > 0 ||
-                    previousSupplyMonth(month) < "2000-01"
-                  }
-                  onClick={() => void copyPrevious()}
-                  className={button}
-                >
-                  Өмнөх сарын үлдэгдэл татах
-                </button>
               </div>
             </fieldset>
             {(saveError || backupError) && (
@@ -980,10 +929,7 @@ function MonthlySupplyContent() {
                 error={saveError || backupError || error}
                 onClose={() => setExpandedMaterialId(null)}
               >
-                <fieldset
-                  disabled={!editing || saving || copying}
-                  className="min-w-0"
-                >
+                <fieldset disabled={!editing || saving} className="min-w-0">
                   <details
                     open
                     className="group border-t border-slate-100"
@@ -1481,7 +1427,7 @@ function MonthlySupplyContent() {
               products={products}
               sources={posSources}
               bindings={posBindings}
-              disabled={!editing || saving || copying}
+              disabled={!editing || saving}
               onChange={(bindings) => {
                 setPosBindings(bindings);
                 setSaveError("");
