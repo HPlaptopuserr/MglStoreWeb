@@ -105,7 +105,7 @@ export function getOrgNavItems(
         : []),
       { label: "Бүтээгдэхүүн", href: "/dashboard/products", icon: Package },
       {
-        label: "Сарын хангамж",
+        label: "ТҮҮХИЙ ЭД МАТЕРИАЛ",
         href: "/dashboard/monthly-supply",
         icon: Boxes,
         enabled:
@@ -168,7 +168,7 @@ export function getOrgNavItems(
     },
     { label: "Бүтээгдэхүүн", href: "/dashboard/products", icon: Package },
     {
-      label: "Сарын хангамж",
+      label: "ТҮҮХИЙ ЭД МАТЕРИАЛ",
       href: "/dashboard/monthly-supply",
       icon: Boxes,
       enabled:

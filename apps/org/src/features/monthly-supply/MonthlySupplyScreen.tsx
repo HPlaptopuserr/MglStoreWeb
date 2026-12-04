@@ -508,7 +508,7 @@ function MonthlySupplyContent() {
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold tracking-tight">
-            Сарын хангамжийн тайлан
+            ТҮҮХИЙ ЭД МАТЕРИАЛ
           </h1>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-600">
             Түүхий эдийн орлого, зарцуулалт, үлдэгдлийн нэгдсэн бүртгэл

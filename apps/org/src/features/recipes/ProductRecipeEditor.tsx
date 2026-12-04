@@ -453,7 +453,7 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
                       role="status"
                       className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900"
                     >
-                      Энэ сард хангамжийн материал алга. «Сарын хангамж» хэсэгт
+                      Энэ сард хангамжийн материал алга. «ТҮҮХИЙ ЭД МАТЕРИАЛ» хэсэгт
                       материалаа бүртгэж хадгалаад энд дахин ачаална уу.
                     </p>
                   )}
