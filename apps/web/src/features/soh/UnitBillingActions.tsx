@@ -65,10 +65,11 @@ export function OneOffInvoiceForm({ base, ids, onSaved }: {
   );
 }
 
-export function BulkUnitActions({ base, ids, archived, onSaved, onClear }: {
+export function BulkUnitActions({ base, ids, archived, usesAssociationFee, onSaved, onClear }: {
   base: string;
   ids: string[];
   archived: boolean;
+  usesAssociationFee: boolean;
   onSaved: () => void;
   onClear: () => void;
 }) {
@@ -120,7 +121,7 @@ export function BulkUnitActions({ base, ids, archived, onSaved, onClear }: {
             <select value={action} onChange={(event) => setAction(event.target.value)} className="mt-1 block min-h-10 rounded-xl border border-soh-line bg-white px-3">
               <option value="enable">Нэхэмжлэлд хамруулах</option>
               <option value="disable">Сарын нэхэмжлэлийг зогсоох</option>
-              <option value="fee">Сарын тариф өөрчлөх</option>
+              {!usesAssociationFee && <option value="fee">Сарын тариф өөрчлөх</option>}
               <option value="archive">Архивлах</option>
             </select>
           </label>

@@ -31,6 +31,8 @@ export function AssociationWorkspace({
     `/associations/${association.id}/households`,
   );
   const [editing, setEditing] = useState<EditingHousehold>(null);
+  const [savedMonthlyFee, setSavedMonthlyFee] = useState<string>();
+  const defaultMonthlyFee = savedMonthlyFee ?? association.defaultMonthlyFee;
   const list = households.data?.households;
 
   return (
@@ -40,6 +42,7 @@ export function AssociationWorkspace({
           <Status loading={households.loading} error={households.error} retry={households.refresh} />
           <BuildingsWorkspace
             associationId={association.id}
+            defaultMonthlyFee={defaultMonthlyFee}
             households={list}
             refreshHouseholds={households.refresh}
             editHousehold={(household) => {
@@ -52,7 +55,7 @@ export function AssociationWorkspace({
 
       {tab === "households" && (
         <HouseholdsPanel
-          association={association}
+          association={{ ...association, defaultMonthlyFee }}
           households={households}
           editing={editing}
           setEditing={setEditing}
@@ -67,8 +70,12 @@ export function AssociationWorkspace({
       )}
       {tab === "settings" && (
         <AssociationSettings
-          association={association}
+          association={{ ...association, defaultMonthlyFee }}
           onSaved={refreshAssociation}
+          onMonthlyFeeSaved={(fee) => {
+            setSavedMonthlyFee(fee);
+            households.refresh();
+          }}
         />
       )}
     </div>

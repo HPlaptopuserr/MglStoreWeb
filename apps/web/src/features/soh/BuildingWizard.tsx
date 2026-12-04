@@ -59,12 +59,14 @@ export function BuildingWizard({
   associationId,
   existingNames,
   defaultFee,
+  usesAssociationFee,
   onCancel,
   onCreated,
 }: {
   associationId: string;
   existingNames: string[];
   defaultFee?: string;
+  usesAssociationFee: boolean;
   onCancel: () => void;
   onCreated: (buildingId: string, total: number) => void;
 }) {
@@ -573,17 +575,20 @@ export function BuildingWizard({
           <div className="grid gap-5 lg:grid-cols-[minmax(0,360px)_1fr]">
             <div className="space-y-3">
               <Field
-                label="Анхдагч сарын төлбөр ₮ *"
+                label={usesAssociationFee ? "СӨХ-ийн сарын тариф (₮)" : "Анхдагч сарын төлбөр ₮ *"}
                 type="number"
                 inputMode="decimal"
                 min="0"
                 step="0.01"
                 value={monthlyFee}
+                readOnly={usesAssociationFee}
                 onChange={(event) => setMonthlyFee(event.target.value)}
                 placeholder="45000"
                 autoFocus
                 hint={
-                  Number(monthlyFee) > 0
+                  usesAssociationFee
+                    ? "Нэгдсэн тарифыг СӨХ-ийн тохиргооноос өөрчилнө."
+                    : Number(monthlyFee) > 0
                     ? `${money(monthlyFee)} · тоот бүрт дараа нь өөрчилж болно`
                     : "Тоот бүрт дараа нь өөрчилж болно."
                 }

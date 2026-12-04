@@ -2,6 +2,7 @@
 import { useRef, useState, type FormEvent } from "react";
 import { CalendarDays, Lock, ShieldCheck } from "lucide-react";
 import { MerchantSettingsSection } from "../../../../vendor/src/app/(dashboard)/profile/merchant-settings";
+import { MonthlyFeeSettings } from "./MonthlyFeeSettings";
 import { useSohRequest } from "./hooks";
 import type { Association } from "./types";
 import { ServiceTemplates } from "./ServiceTemplates";
@@ -12,9 +13,11 @@ type Kind = "minu" | "schedule";
 export function AssociationSettings({
   association,
   onSaved,
+  onMonthlyFeeSaved,
 }: {
   association: Association;
   onSaved: () => void;
+  onMonthlyFeeSaved: (fee: string) => void;
 }) {
   const request = useSohRequest();
   const busy = useRef(false);
@@ -244,6 +247,11 @@ export function AssociationSettings({
           </form>
         )}
       </section>
+      <MonthlyFeeSettings
+        associationId={association.id}
+        defaultMonthlyFee={association.defaultMonthlyFee}
+        onSaved={onMonthlyFeeSaved}
+      />
       <ServiceTemplates key={association.id} associationId={association.id} />
     </div>
   );

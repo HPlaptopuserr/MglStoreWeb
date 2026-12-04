@@ -18,11 +18,13 @@ export async function lockUnits(tx: Prisma.TransactionClient, associationId: str
   `;
 }
 
-export async function bulkUpdateUnits(associationId: string, value: unknown) {
+export async function bulkUpdateUnits(associationId: string, value: unknown, associationFee: Prisma.Decimal | null) {
   const body = object(value);
   const ids = householdIds(body.ids);
   const set = object(body.set);
   const { archived, isActive } = set;
+  if (associationFee !== null && set.monthlyFee !== undefined)
+    throw new SohError(400, "Сарын нэгдсэн тарифыг СӨХ-ийн тохиргооноос өөрчилнө үү.");
   const monthlyFee = set.monthlyFee === undefined ? undefined : monthlyTariff(set.monthlyFee);
   if ((archived !== undefined && typeof archived !== "boolean") ||
       (isActive !== undefined && typeof isActive !== "boolean") ||
@@ -42,7 +44,7 @@ export async function bulkUpdateUnits(associationId: string, value: unknown) {
     for (const id of ids) {
       const unit = byId.get(id);
       if (!unit) skipped.push({ id, reason: "not_found" });
-      else if (isActive === true && Number(monthlyFee ?? unit.monthlyFee) <= 0)
+      else if (isActive === true && Number(associationFee ?? monthlyFee ?? unit.monthlyFee) <= 0)
         skipped.push({ id, reason: "no_fee" });
       else applicable.push(id);
     }
@@ -67,7 +69,12 @@ export async function bulkUpdateUnits(associationId: string, value: unknown) {
   }, { timeout: 15000 });
 }
 
-async function monthlyCandidates(db: Prisma.TransactionClient, associationId: string, period: string) {
+async function monthlyCandidates(
+  db: Prisma.TransactionClient,
+  associationId: string,
+  period: string,
+  associationFee: Prisma.Decimal | null,
+) {
   const units = await db.sohHousehold.findMany({
     where: { associationId },
     select: {
@@ -84,17 +91,18 @@ async function monthlyCandidates(db: Prisma.TransactionClient, associationId: st
     reason: "inactive" | "archived" | "no_fee" | "already_billed";
   }[] = [];
   for (const unit of units) {
+    const monthlyFee = associationFee ?? unit.monthlyFee;
     if (unit.archivedAt) excluded.push({ householdId: unit.id, reason: "archived" });
-    else if (unit.monthlyFee.lessThanOrEqualTo(0)) excluded.push({ householdId: unit.id, reason: "no_fee" });
+    else if (monthlyFee.lessThanOrEqualTo(0)) excluded.push({ householdId: unit.id, reason: "no_fee" });
     else if (!unit.isActive) excluded.push({ householdId: unit.id, reason: "inactive" });
     else if (unit.charges.length) excluded.push({ householdId: unit.id, reason: "already_billed" });
-    else included.push({ id: unit.id, monthlyFee: unit.monthlyFee });
+    else included.push({ id: unit.id, monthlyFee });
   }
   return { included, excluded };
 }
 
-export async function monthlyPreview(associationId: string, period: string) {
-  const { included, excluded } = await monthlyCandidates(prisma, associationId, period);
+export async function monthlyPreview(associationId: string, period: string, associationFee: Prisma.Decimal | null) {
+  const { included, excluded } = await monthlyCandidates(prisma, associationId, period, associationFee);
   const total = included.reduce((sum, unit) => sum.plus(unit.monthlyFee), new Prisma.Decimal(0));
   return { count: included.length, total: total.toFixed(2), excluded };
 }
@@ -105,12 +113,12 @@ export async function createMonthlyCharges(associationId: string, period: string
 }) {
   return prisma.$transaction(async (tx) => {
     await lockUnits(tx, associationId);
-    const { included } = await monthlyCandidates(tx, associationId, period);
-    if (!included.length) return 0;
     const association = await tx.sohAssociation.findUniqueOrThrow({
       where: { id: associationId },
-      select: { serviceTemplates: true },
+      select: { defaultMonthlyFee: true, serviceTemplates: true },
     });
+    const { included } = await monthlyCandidates(tx, associationId, period, association.defaultMonthlyFee);
+    if (!included.length) return 0;
     const itemsByTariff = serviceItemsByTariff(association.serviceTemplates);
     const result = await tx.sohCharge.createMany({
       data: included.map(({ id, monthlyFee }) => ({

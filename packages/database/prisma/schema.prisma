@@ -5151,6 +5151,7 @@ model SohAssociation {
   merchantCode        String?
   merchantCredentials String?
   autoBilling         Boolean @default(false)
+  defaultMonthlyFee   Decimal? @db.Decimal(14, 2)
   billingDay          Int @default(1)
   dueDay              Int @default(20)
   reminderDay         Int @default(15)

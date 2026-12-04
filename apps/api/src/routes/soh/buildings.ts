@@ -71,7 +71,7 @@ router.post(
     const association = await associationFor(req);
     const { building, units } = planBuilding(req.body);
     const body = object(req.body);
-    const monthlyFee = monthlyTariff(body.monthlyFee);
+    const monthlyFee = monthlyTariff(association.defaultMonthlyFee?.toString() ?? body.monthlyFee);
     const isActive = billingEnabled(body.isActive ?? body.activateAll, monthlyFee);
     const created = await prisma.$transaction(async (tx) => {
       const record = await tx.sohBuilding.create({
@@ -159,6 +159,7 @@ router.get(
         }
         return {
           ...unit,
+          monthlyFee: association.defaultMonthlyFee ?? unit.monthlyFee,
           householdId: id,
           resident: resident ? maskedResident(resident) : null,
           invite: inviteExpiresAt && inviteExpiresAt > now ? { expiresAt: inviteExpiresAt } : null,

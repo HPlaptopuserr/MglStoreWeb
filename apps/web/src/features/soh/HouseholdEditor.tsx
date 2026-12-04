@@ -47,6 +47,7 @@ function Group({
 
 export function HouseholdEditor({
   associationId,
+  associationMonthlyFee,
   household,
   defaults,
   onSaved,
@@ -55,6 +56,7 @@ export function HouseholdEditor({
   onClose,
 }: {
   associationId: string;
+  associationMonthlyFee: string | null;
   household?: Household;
   /** Шинэ айлд урьдчилан бөглөх утга (сүүлд нэмсэн айлын байр, орц, төлбөр). */
   defaults?: Partial<Pick<HouseholdForm, "building" | "entrance" | "monthlyFee">>;
@@ -74,7 +76,7 @@ export function HouseholdEditor({
     unitNumber: household?.unitNumber || "",
     residentName: household?.residentName || "",
     phone: household?.phone || "",
-    monthlyFee: household?.monthlyFee || defaults?.monthlyFee || "",
+    monthlyFee: associationMonthlyFee ?? (household?.monthlyFee || defaults?.monthlyFee || ""),
     isActive: household?.isActive ?? true,
   });
   const [lookupIdentifier, setLookupIdentifier] = useState<string | null>(null);
@@ -331,7 +333,7 @@ export function HouseholdEditor({
         <div className="lg:col-span-2">
           <Group title="Төлбөр" className="items-end sm:grid-cols-2">
             <Field
-              label="Сарын төлбөр ₮ *"
+              label={associationMonthlyFee ? "СӨХ-ийн сарын тариф (₮)" : "Сарын төлбөр ₮ *"}
               name="monthlyFee"
               value={form.monthlyFee}
               type="number"
@@ -340,9 +342,12 @@ export function HouseholdEditor({
               max="999999999.99"
               step="0.01"
               required
+              readOnly={Boolean(associationMonthlyFee)}
               placeholder="45000"
               hint={
-                fee > 0
+                associationMonthlyFee
+                  ? "Нэгдсэн тарифыг СӨХ-ийн тохиргооноос өөрчилнө."
+                  : fee > 0
                   ? `${money(fee)} · өөрчлөлт зөвхөн цаашдын нэхэмжлэлд үйлчилнэ`
                   : "Өөрчлөлт зөвхөн цаашид үүсэх нэхэмжлэлд үйлчилнэ."
               }

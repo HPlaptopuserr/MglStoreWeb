@@ -223,12 +223,12 @@ export function parseUnitLocation(value: unknown) {
   };
 }
 
-export function parseHousehold(value: unknown) {
+export function parseHousehold(value: unknown, defaultMonthlyFee?: string) {
   const body = object(value);
   const phone = text(body, "phone", 20, true);
   if (phone && !/^\+?\d{8,15}$/.test(phone))
     throw new SohError(400, "Утасны дугаараа шалгана уу.");
-  const monthlyFee = monthlyTariff(body.monthlyFee);
+  const monthlyFee = monthlyTariff(defaultMonthlyFee ?? body.monthlyFee);
   return {
     building: text(body, "building", 80),
     ...parseUnitLocation(body),

@@ -16,6 +16,7 @@ router.get(
         address: true,
         merchantCode: true,
         autoBilling: true,
+        defaultMonthlyFee: true,
         billingDay: true,
         dueDay: true,
         reminderDay: true,

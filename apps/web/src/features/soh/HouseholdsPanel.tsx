@@ -142,6 +142,7 @@ export function HouseholdsPanel({
         <HouseholdEditor
           key={editing.id}
           associationId={association.id}
+          associationMonthlyFee={association.defaultMonthlyFee}
           household={household}
           onClose={() => setEditing(null)}
           onUnlinked={() => {
@@ -179,15 +180,12 @@ export function HouseholdsPanel({
           {editing === "new" && (
             <HouseholdEditor
               associationId={association.id}
-              defaults={
-                last
-                  ? {
-                      building: last.building,
-                      entrance: last.entrance,
-                      monthlyFee: last.monthlyFee,
-                    }
-                  : undefined
-              }
+              associationMonthlyFee={association.defaultMonthlyFee}
+              defaults={{
+                building: last?.building,
+                entrance: last?.entrance,
+                monthlyFee: last?.monthlyFee,
+              }}
               onClose={() => setEditing(null)}
               onSaved={(code) => {
                 setEditing(null);

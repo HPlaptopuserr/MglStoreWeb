@@ -1025,5 +1025,73 @@ test(
       username: "new-soh-login", password: registrationPassword,
     });
 
+    await t.test("one association fee applies to future invoices without repricing existing charges", async () => {
+      const tariffPath = `/associations/${qrAssociation.id}`;
+      const feePath = `${tariffPath}/monthly-fee`;
+      const createUnit = async (unitNumber: string, monthlyFee?: string) =>
+        ok<{ id: string }>(await call(owner.id, `${tariffPath}/households`, "POST", {
+          building: "Тарифын тест", unitNumber, monthlyFee,
+        }));
+      const [existing, inactive, archivedUnit] = await Promise.all([
+        createUnit("1", "34000"), createUnit("2", "0"), createUnit("3", "32000"),
+      ]);
+      await ok(await call(owner.id, `${tariffPath}/households/${archivedUnit.id}/archive`, "POST"));
+      const bill = async (period: string) => ok<{ created: number }>(await call(
+        owner.id, `${tariffPath}/billing`, "POST",
+        { period, dueDate: `${period}-20`, reminderDate: `${period}-15` },
+      ));
+      assert.equal((await bill(month)).created, 1);
+      const proposed = { monthlyFee: "31000.50" };
+      assert.equal((await call(outsider.id, feePath, "PUT", proposed)).status, 404);
+      assert.equal((await call(owner.id, feePath, "PUT", { ...proposed, monthlyFee: "0" })).status, 400);
+      assert.deepEqual(await ok(await call(owner.id, feePath, "PUT", proposed)), {
+        defaultMonthlyFee: "31000.5",
+      });
+      const associations = await ok<{ associations: { id: string; defaultMonthlyFee: string | null }[] }>(
+        await call(owner.id, "/associations"),
+      );
+      assert.equal(associations.associations.find(({ id }) => id === qrAssociation.id)?.defaultMonthlyFee, "31000.5");
+
+      const newUnit = await createUnit("4");
+      const building = await ok<{ id: string }>(await call(owner.id, `${tariffPath}/buildings`, "POST", {
+        ...layout, name: "Үндсэн тарифтай байр",
+      }));
+      const units = await ok<{ units: { monthlyFee: string }[] }>(
+        await call(owner.id, `${tariffPath}/buildings/${building.id}/units`),
+      );
+      assert.deepEqual(units.units.map(({ monthlyFee }) => monthlyFee), Array(4).fill("31000.5"));
+      const unitFee = async (id: string) => (await prisma.sohHousehold.findUniqueOrThrow({
+        where: { id },
+      })).monthlyFee.toFixed(2);
+      assert.equal(await unitFee(existing.id), "34000.00");
+      assert.equal(await unitFee(newUnit.id), "31000.50");
+      assert.equal((await bill(nextMonth)).created, 6);
+
+      assert.deepEqual(await ok(await call(owner.id, feePath, "PUT", { monthlyFee: "35000" })), {
+        defaultMonthlyFee: "35000",
+      });
+      const households = await ok<{ households: { id: string; monthlyFee: string }[] }>(
+        await call(owner.id, `${tariffPath}/households`),
+      );
+      assert.equal(households.households.find(({ id }) => id === existing.id)?.monthlyFee, "35000");
+      assert.equal((await call(owner.id, `${tariffPath}/households/bulk`, "PATCH", {
+        ids: [existing.id], set: { monthlyFee: "25000" },
+      })).status, 400);
+      assert.equal(await unitFee(inactive.id), "0.00");
+      assert.equal(await unitFee(archivedUnit.id), "32000.00");
+      const preview = await ok<{ count: number; total: string }>(
+        await call(owner.id, `${tariffPath}/billing/preview?period=${futureMonth}`),
+      );
+      assert.equal(preview.count, 6);
+      assert.equal(preview.total, "210000.00");
+      await ok(await call(owner.id, `${tariffPath}/schedule`, "PUT", {
+        autoBilling: true, billingDay: 1, reminderDay: 15, dueDay: 20,
+      }));
+      await processSohSchedules(new Date(`${futureMonth}-01T00:30:00Z`));
+      const charges = await prisma.sohCharge.findMany({
+        where: { householdId: existing.id, kind: "monthly" }, orderBy: { period: "asc" },
+      });
+      assert.deepEqual(charges.map(({ amount }) => amount.toFixed(2)), ["34000.00", "31000.50", "35000.00"]);
+    });
   },
 );

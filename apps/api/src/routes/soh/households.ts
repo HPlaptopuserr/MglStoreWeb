@@ -112,7 +112,12 @@ router.get(
       },
       orderBy: [{ building: "asc" }, { unitNumber: "asc" }],
     });
-    return res.json({ households });
+    return res.json({
+      households: households.map((unit) => ({
+        ...unit,
+        monthlyFee: association.defaultMonthlyFee ?? unit.monthlyFee,
+      })),
+    });
   }),
 );
 
@@ -138,7 +143,7 @@ router.post(
   handler(async (req, res) => {
     const association = await associationFor(req);
     const body = object(req.body);
-    const data = parseHousehold(body);
+    const data = parseHousehold(body, association.defaultMonthlyFee?.toString());
     const residentUserId = await selectedResident(body);
     const invite = residentUserId ? null : newInvite();
     const household = await prisma.$transaction(async (tx) => {
@@ -171,7 +176,7 @@ router.patch(
   limits(),
   handler(async (req, res) => {
     const association = await associationFor(req);
-    return res.json(await bulkUpdateUnits(association.id, req.body));
+    return res.json(await bulkUpdateUnits(association.id, req.body, association.defaultMonthlyFee));
   }),
 );
 
@@ -246,7 +251,7 @@ router.patch(
   handler(async (req, res) => {
     const association = await associationFor(req);
     const body = object(req.body);
-    const data = parseHousehold(body);
+    const data = parseHousehold(body, association.defaultMonthlyFee?.toString());
     const residentUserId = await selectedResident(body);
     const id = String(req.params.householdId);
     await prisma.$transaction(async (tx) => {
@@ -262,6 +267,7 @@ router.patch(
         },
         data: {
           ...data,
+          monthlyFee: association.defaultMonthlyFee === null ? data.monthlyFee : undefined,
           isActive: body.isActive === undefined && data.monthlyFee !== "0" ? undefined : data.isActive,
         },
       });

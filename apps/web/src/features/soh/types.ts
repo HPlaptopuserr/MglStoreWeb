@@ -7,6 +7,7 @@ export interface Association {
   address: string;
   merchantCode: string | null;
   autoBilling: boolean;
+  defaultMonthlyFee: string | null;
   billingDay: number;
   dueDay: number;
   reminderDay: number;

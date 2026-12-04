@@ -49,11 +49,13 @@ function StatBar({ building }: { building: Building }) {
 
 export function BuildingsWorkspace({
   associationId,
+  defaultMonthlyFee,
   households,
   refreshHouseholds,
   editHousehold,
 }: {
   associationId: string;
+  defaultMonthlyFee: string | null;
   households: Household[] | undefined;
   refreshHouseholds: () => void;
   editHousehold: (household: Household) => void;
@@ -132,7 +134,8 @@ export function BuildingsWorkspace({
       <BuildingWizard
         associationId={associationId}
         existingNames={buildings?.map((building) => building.name) ?? []}
-        defaultFee={lastFee}
+        defaultFee={defaultMonthlyFee ?? lastFee}
+        usesAssociationFee={Boolean(defaultMonthlyFee)}
         onCancel={() => setWizard(false)}
         onCreated={(id, total) => {
           setWizard(false);
@@ -292,6 +295,7 @@ export function BuildingsWorkspace({
           </div>
           {selecting && checked.length > 0 && (
             <BulkUnitActions key={String(archived)} base={base} ids={checked} archived={archived}
+              usesAssociationFee={Boolean(defaultMonthlyFee)}
               onSaved={refreshAll} onClear={() => setChecked([])} />
           )}
 

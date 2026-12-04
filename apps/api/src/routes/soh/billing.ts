@@ -1,6 +1,6 @@
 import { Router, type Router as ExpressRouter } from "express";
 import { prisma, Prisma } from "@mgl/database";
-import { SohError, object, text, billingPeriod, dueDate } from "../../services/soh/policy";
+import { SohError, object, text, billingPeriod, dueDate, money } from "../../services/soh/policy";
 import { parseServiceTemplates } from "../../services/soh/service-templates";
 import { outstandingBalances } from "../../services/soh/outstanding";
 import { createMonthlyCharges, monthlyPreview } from "../../services/soh/unit-billing";
@@ -14,7 +14,9 @@ router.get(
   "/associations/:id/billing/preview",
   handler(async (req, res) => {
     const association = await associationFor(req);
-    return res.json(await monthlyPreview(association.id, billingPeriod(req.query.period)));
+    return res.json(await monthlyPreview(
+      association.id, billingPeriod(req.query.period), association.defaultMonthlyFee,
+    ));
   }),
 );
 
@@ -203,6 +205,20 @@ router.put(
       data: { serviceTemplates: templates },
     });
     return res.json({ templates });
+  }),
+);
+
+router.put(
+  "/associations/:id/monthly-fee",
+  limits(),
+  handler(async (req, res) => {
+    const association = await associationFor(req);
+    const saved = await prisma.sohAssociation.update({
+      where: { id: association.id },
+      data: { defaultMonthlyFee: money(object(req.body).monthlyFee) },
+      select: { defaultMonthlyFee: true },
+    });
+    return res.json(saved);
   }),
 );
 
