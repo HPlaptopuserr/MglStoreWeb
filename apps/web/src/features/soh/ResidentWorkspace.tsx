@@ -245,6 +245,7 @@ export function ResidentWorkspace({
         showJoinedNotice={justJoined}
         onToggleInvite={() => inviteOpen ? setInviteOpen(false) : openInvite()}
         onOpenPayments={openHouseholdPayments}
+        onVerifyEmail={() => setEditEmail(true)}
       />
     );
   }
@@ -273,7 +274,7 @@ export function ResidentWorkspace({
           </div>
         ))}
 
-        {!historyMode && <ResidentAgreements />}
+        {!historyMode && <ResidentAgreements onVerifyEmail={() => setEditEmail(true)} />}
         <Status error={error} />
 
         <div className="space-y-4">
@@ -446,7 +447,7 @@ export function ResidentWorkspace({
       </section>
       )}
 
-      {showSummary && <ResidentAgreements />}
+      {showSummary && <ResidentAgreements onVerifyEmail={() => setEditEmail(true)} />}
 
       {showCharges && data.households.length > 0 && (
         <div className="space-y-4">

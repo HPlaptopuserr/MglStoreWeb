@@ -102,6 +102,16 @@ test("SOH agreement shares a unit without sharing billing access and preserves e
   await expectOnly(stranger.id);
   await expectOnly(owner.id, first.agreement.id);
   await expectOnly(tenant.id, renter.agreement.id);
+
+  await prisma.sohEmailVerification.update({ where: { userId: tenant.id }, data: { verifiedAt: null } });
+  const unverified = await json<{ agreements: Agreement[]; emailVerified: boolean }>(
+    await call(tenant.id, "/agreements"),
+  );
+  assert.equal(unverified.emailVerified, false);
+  assert.deepEqual(unverified.agreements.map(({ id }) => id), [renter.agreement.id]);
+  const renterConsent = { accepted: true, contentHash: renter.agreement.contentHash };
+  assert.equal((await call(tenant.id, `/agreements/${renter.agreement.id}/accept`, "POST", renterConsent)).status, 403);
+  await prisma.sohEmailVerification.update({ where: { userId: tenant.id }, data: { verifiedAt: new Date() } });
   const resident = await json<{ households: unknown[] }>(await call(tenant.id, "/resident"));
   assert.deepEqual(resident.households, []);
   const session = await prisma.userSession.create({ data: { userId: owner.id, refreshHash: randomUUID(), expiresAt: new Date(Date.now() + 60_000) } });

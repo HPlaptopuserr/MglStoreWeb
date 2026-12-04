@@ -57,7 +57,7 @@ export function EmailSetup({
         <div>
           <h2 className="text-xl font-bold text-slate-900">Имэйлээ холбоё</h2>
           <p className="mt-1 text-sm leading-6 text-slate-500">
-            Сар бүрийн төлбөрийн сануулга авах имэйл хаягаа баталгаажуулна уу.
+            Баталгаажсан хаягаар төлбөрийн сануулга авч, цахим гэрээгээ зөвшөөрөх боломжтой.
           </p>
         </div>
       </div>

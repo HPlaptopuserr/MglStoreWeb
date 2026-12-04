@@ -145,13 +145,12 @@ router.post(`${buildingAgreements}/:agreementId/revoke`, limits(), handler(async
 router.get("/agreements", handler(async (req, res) => {
   const userId = authOf(req).userId;
   const profile = await readEmailProfile(userId);
-  if (!profile.verified) throw new SohError(403, "Эхлээд имэйл хаягаа холбож баталгаажуулна уу.");
   const agreements = await prisma.sohAgreement.findMany({
     where: { residentUserId: userId },
     select: agreementFields,
     orderBy: [{ issuedAt: "desc" }, { id: "desc" }],
   });
-  return res.json({ agreements: agreements.map(agreementResponse) });
+  return res.json({ agreements: agreements.map(agreementResponse), emailVerified: profile.verified });
 }));
 
 router.post("/agreements/:agreementId/accept", limits(), handler(async (req, res) => {

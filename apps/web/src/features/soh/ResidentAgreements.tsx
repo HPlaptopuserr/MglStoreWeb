@@ -4,22 +4,33 @@ import { useRef, useState, type FormEvent } from "react";
 import { ChevronDown, FileCheck2 } from "lucide-react";
 import { AgreementDocument, AgreementStatus, agreementRoleLabels, type Agreement } from "./AgreementDocument";
 import { useSohLoad, useSohRequest } from "./hooks";
-import { Notice, SectionHeader, Status, panel, placeLabel, primary } from "./ui";
+import { Notice, SectionHeader, Status, panel, placeLabel, primary, secondary } from "./ui";
 
-export function ResidentAgreements({ compact = false }: { compact?: boolean }) {
-  const state = useSohLoad<{ agreements: Agreement[] }>("/agreements");
+export function ResidentAgreements({
+  compact = false,
+  onVerifyEmail,
+}: {
+  compact?: boolean;
+  onVerifyEmail: () => void;
+}) {
+  const state = useSohLoad<{ agreements: Agreement[]; emailVerified: boolean }>("/agreements");
+  const data = state.data;
 
   const contents = (
     <>
       <Status error={state.error} loading={state.loading} retry={state.refresh} />
-      {state.data?.agreements.length === 0 && (
+      {data?.agreements.length === 0 && (
         <p className="text-sm text-soh-muted">Танд илгээсэн гэрээ одоогоор алга.</p>
       )}
-      {Boolean(state.data?.agreements.length) && (
+      {data && data.agreements.length > 0 && (
         <ul className="space-y-2">
-          {state.data?.agreements.map((agreement) => (
+          {data.agreements.map((agreement) => (
             <li key={agreement.id}>
-              <ResidentAgreement agreement={agreement} />
+              <ResidentAgreement
+                agreement={agreement}
+                emailVerified={data.emailVerified}
+                onVerifyEmail={onVerifyEmail}
+              />
             </li>
           ))}
         </ul>
@@ -34,8 +45,8 @@ export function ResidentAgreements({ compact = false }: { compact?: boolean }) {
           <FileCheck2 size={19} aria-hidden="true" />
         </span>
         <span className="flex-1 font-extrabold text-soh-ink">Миний гэрээнүүд</span>
-        {Boolean(state.data?.agreements.length) && (
-          <span className="shrink-0 text-xs font-semibold text-soh-muted">{state.data?.agreements.length} гэрээ</span>
+        {Boolean(data?.agreements.length) && (
+          <span className="shrink-0 text-xs font-semibold text-soh-muted">{data?.agreements.length} гэрээ</span>
         )}
         <ChevronDown size={18} className="shrink-0 text-soh-muted motion-safe:transition-transform group-open/agreements:rotate-180" aria-hidden="true" />
       </summary>
@@ -51,7 +62,15 @@ export function ResidentAgreements({ compact = false }: { compact?: boolean }) {
   );
 }
 
-function ResidentAgreement({ agreement: initial }: { agreement: Agreement }) {
+function ResidentAgreement({
+  agreement: initial,
+  emailVerified,
+  onVerifyEmail,
+}: {
+  agreement: Agreement;
+  emailVerified: boolean;
+  onVerifyEmail: () => void;
+}) {
   const request = useSohRequest();
   const [saved, setSaved] = useState<Agreement | null>(null);
   const [checked, setChecked] = useState(false);
@@ -94,7 +113,13 @@ function ResidentAgreement({ agreement: initial }: { agreement: Agreement }) {
       <div className="space-y-3 border-t border-soh-line p-4">
         <AgreementDocument agreement={agreement} />
         {saved && <Notice tone="success">Таны зөвшөөрлийг хадгаллаа.</Notice>}
-        {agreement.status === "PENDING" && (
+        {agreement.status === "PENDING" && !emailVerified && (
+          <div className="space-y-2">
+            <p className="text-sm text-soh-muted">Гэрээг зөвшөөрөхийн тулд имэйл хаягаа баталгаажуулна уу.</p>
+            <button type="button" className={secondary} onClick={onVerifyEmail}>Имэйл баталгаажуулах</button>
+          </div>
+        )}
+        {agreement.status === "PENDING" && emailVerified && (
           <form className="space-y-3" onSubmit={(event) => void accept(event)}>
             <label className="flex items-start gap-3 rounded-xl border border-soh-line p-3 text-sm leading-5 text-soh-ink">
               <input

@@ -74,7 +74,7 @@ function HomeCard({ home, openPayments }: {
 }
 
 export function ResidentHomes({
-  households, invitationForm, inviteOpen, showJoinedNotice, onToggleInvite, onOpenPayments,
+  households, invitationForm, inviteOpen, showJoinedNotice, onToggleInvite, onOpenPayments, onVerifyEmail,
 }: {
   households: ResidentHousehold[];
   invitationForm: ReactNode;
@@ -82,6 +82,7 @@ export function ResidentHomes({
   showJoinedNotice: boolean;
   onToggleInvite: () => void;
   onOpenPayments: (householdId: string) => void;
+  onVerifyEmail: () => void;
 }) {
   const hasHomes = households.length > 0;
   return (
@@ -114,7 +115,7 @@ export function ResidentHomes({
           ))}
         </ul>
       )}
-      <ResidentAgreements compact />
+      <ResidentAgreements compact onVerifyEmail={onVerifyEmail} />
     </div>
   );
 }

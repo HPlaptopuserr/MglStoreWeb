@@ -206,7 +206,7 @@ export function ResidentProfile({
         />
       </Group>
 
-      <ResidentAgreements />
+      <ResidentAgreements onVerifyEmail={onEditEmail} />
 
       {(!embedded || phones.size > 0) && (
         <Group title="СӨХ">
