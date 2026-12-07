@@ -161,6 +161,7 @@ export function FormDialog({
   onSubmit,
   submitLabel = "Хадгалах",
   submitDisabled = false,
+  closeOnSuccess = true,
   className = "",
 }: {
   title: string;
@@ -169,6 +170,7 @@ export function FormDialog({
   onSubmit: (form: FormData) => Promise<void>;
   submitLabel?: string;
   submitDisabled?: boolean;
+  closeOnSuccess?: boolean;
   className?: string;
 }) {
   const [pending, setPending] = useState(false);
@@ -181,7 +183,7 @@ export function FormDialog({
     setError("");
     try {
       await onSubmit(form);
-      onClose();
+      if (closeOnSuccess) onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Үйлдэл амжилтгүй");
     } finally {

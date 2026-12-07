@@ -120,7 +120,13 @@ export function ReportsView({
                 timeZone={data.policy.timeZone}
                 onManual={
                   data.session.canManage
-                    ? (row) => setManual({ userId: row.userId, day: row.date })
+                    ? (row) =>
+                        setManual({
+                          userId: row.userId,
+                          day: row.date,
+                          mode:
+                            row.clockIn && !row.clockOut ? "out" : undefined,
+                        })
                     : undefined
                 }
               />
@@ -162,6 +168,11 @@ export function ReportsView({
           controller={controller}
           selection={manual}
           onClose={() => setManual(null)}
+          onViewRecord={(userId, recordRange) => {
+            state.openEmployee(userId);
+            controller.setRange(recordRange);
+            setManual(null);
+          }}
         />
       )}
     </>

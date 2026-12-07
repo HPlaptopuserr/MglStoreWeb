@@ -1,57 +1,166 @@
 "use client";
 import { useState } from "react";
+import { CheckCircle2 } from "lucide-react";
 import type { WorkforceController } from "../hooks/useWorkforce";
 import { FormDialog, Field, EmployeeSelect } from "../components/shared";
+import { WorkforceDialog } from "../components/WorkforceDialog";
+import {
+  manualAttendancePayload,
+  manualAttendanceReportRange,
+  type ManualAttendanceMode,
+} from "./manual-attendance";
+import "./manual-attendance.css";
 export interface ManualAttendanceSelection {
   userId?: string;
   day?: string;
+  mode?: ManualAttendanceMode;
 }
 export function ManualAttendanceDialog({
   controller,
   selection,
   onClose,
+  onViewRecord,
 }: {
   controller: WorkforceController;
   selection: ManualAttendanceSelection;
   onClose: () => void;
+  onViewRecord: (userId: string, range: { from: string; to: string }) => void;
 }) {
-  const [mode, setMode] = useState("in");
+  const [day, setDay] = useState(selection.day ?? controller.data?.today ?? "");
+  const [mode, setMode] = useState<ManualAttendanceMode>(
+    selection.mode ?? (day < (controller.data?.today ?? "") ? "both" : "in"),
+  );
+  const [saved, setSaved] = useState<{
+    id: string;
+    employeeName: string;
+    payload: ReturnType<typeof manualAttendancePayload>;
+  } | null>(null);
   const data = controller.data;
   if (!data) return null;
   const zones = data.zones.filter((zone) => zone.isActive);
+  if (saved) {
+    const { payload } = saved;
+    return (
+      <WorkforceDialog
+        title="Цаг амжилттай бүртгэгдлээ"
+        onClose={onClose}
+        footer={
+          <>
+            <button type="button" onClick={onClose}>
+              Хаах
+            </button>
+            <button
+              type="button"
+              className="wf-primary"
+              onClick={() =>
+                onViewRecord(
+                  payload.userId,
+                  manualAttendanceReportRange(payload),
+                )
+              }
+            >
+              Тайлангаас харах
+            </button>
+          </>
+        }
+      >
+        <div className="wf-manual-success" role="status">
+          <CheckCircle2 size={28} aria-hidden="true" />
+          <div>
+            <strong>{saved.employeeName}</strong>
+            <p>
+              {payload.clockOut
+                ? "Явсан цаг хадгалагдаж, бүртгэл хаагдлаа."
+                : "Ирсэн цаг хадгалагдлаа. Явсан цагийг дараа нь бүртгэнэ."}
+            </p>
+          </div>
+        </div>
+        <dl className="wf-manual-receipt">
+          {payload.clockIn && (
+            <div>
+              <dt>Ирсэн</dt>
+              <dd>
+                {payload.clockIn.slice(0, 10)} · {payload.clockIn.slice(11, 16)}
+              </dd>
+            </div>
+          )}
+          {payload.clockOut && (
+            <div>
+              <dt>Явсан</dt>
+              <dd>
+                {payload.clockOut.slice(0, 10)} ·{" "}
+                {payload.clockOut.slice(11, 16)}
+              </dd>
+            </div>
+          )}
+          <div>
+            <dt>Цагийн бүс</dt>
+            <dd>{data.policy.timeZone}</dd>
+          </div>
+          <div>
+            <dt>Шалтгаан</dt>
+            <dd>{payload.reason}</dd>
+          </div>
+          <div>
+            <dt>Бүртгэлийн дугаар</dt>
+            <dd>{saved.id}</dd>
+          </div>
+        </dl>
+        <p className="wf-muted">
+          Бүртгэл хадгалагдсан. Дахин оруулах шаардлагагүй. «Тайлангаас харах»
+          товчоор тухайн ажилтны бүртгэлийн тайланг нээнэ.
+        </p>
+      </WorkforceDialog>
+    );
+  }
   return (
     <FormDialog
-      title="Гараар цаг бүртгэх"
+      title="Цаг нөхөж бүртгэх"
       onClose={onClose}
+      closeOnSuccess={false}
+      submitLabel="Цаг бүртгэх"
       onSubmit={async (form) => {
-        const day = String(form.get("day"));
-        const nextDay = new Date(`${day}T00:00:00Z`);
-        nextDay.setUTCDate(nextDay.getUTCDate() + 1);
-        await controller.run("manual-attendance", "POST", {
-          userId: form.get("userId"),
-          zoneId: form.get("zoneId") || null,
-          reason: form.get("reason"),
-          clockIn:
-            mode === "out" ? null : `${day}T${String(form.get("clockIn"))}:00`,
-          clockOut:
-            mode === "in"
-              ? null
-              : `${form.get("overnight") ? nextDay.toISOString().slice(0, 10) : day}T${String(form.get("clockOut"))}:00`,
+        const payload = manualAttendancePayload(form, mode);
+        const result = await controller.run<{ id: string }>(
+          "manual-attendance",
+          "POST",
+          payload,
+        );
+        setSaved({
+          id: result.id,
+          employeeName:
+            data.employees.find(
+              (employee) => employee.userId === payload.userId,
+            )?.name ?? "Ажилтан",
+          payload,
         });
-        controller.setToast("Гараар оруулсан цаг хадгалагдлаа");
       }}
     >
       <p>
         Байгууллагын цагийн бүс: <strong>{data.policy.timeZone}</strong>. Гараар
         нэмсэн бүртгэл өөрчлөлтийн түүхэд хадгалагдана.
       </p>
-      <Field label="Бүртгэлийн төрөл">
-        <select value={mode} onChange={(event) => setMode(event.target.value)}>
+      <Field
+        label="Бүртгэлийн төрөл"
+        hint="Өмнөх өдөр бол ирсэн, явсан цагийг хамт; өнөөдөр бол зөвхөн ирсэн цагийг анхдагчаар сонгоно. Шаардлагатай бол төрлийг өөрчилж болно."
+      >
+        <select
+          value={mode}
+          onChange={(event) =>
+            setMode(event.target.value as ManualAttendanceMode)
+          }
+        >
+          <option value="both">Ирсэн ба явсан — бүтэн өдрийн нөхөлт</option>
           <option value="in">Зөвхөн ирсэн — одоо ажиллаж байгаа</option>
           <option value="out">Зөвхөн явсан — нээлттэй бүртгэл хаах</option>
-          <option value="both">Ирсэн ба явсан</option>
         </select>
       </Field>
+      {mode === "in" && (
+        <p className="wf-muted">
+          Зөвхөн ирсэн цаг хадгалагдана. Өмнөх өдрийн ирсэн, явсан цагийг хамт
+          нөхөх бол «Ирсэн ба явсан» төрлийг сонгоно уу.
+        </p>
+      )}
       {mode === "out" && (
         <p className="wf-muted">
           Сонгосон ажилтны хаагдаагүй ирсэн бүртгэлд явсан цагийг нэмнэ. Өдрийг
@@ -70,7 +179,12 @@ export function ManualAttendanceDialog({
             name="day"
             type="date"
             required
-            defaultValue={selection.day ?? data.today}
+            value={day}
+            onChange={(event) => {
+              const nextDay = event.target.value;
+              setDay(nextDay);
+              if (nextDay) setMode(nextDay < data.today ? "both" : "in");
+            }}
             max={data.today}
           />
         </Field>
@@ -88,12 +202,12 @@ export function ManualAttendanceDialog({
       <div className="wf-form-grid">
         {mode !== "out" && (
           <Field label="Ирсэн цаг">
-            <input name="clockIn" type="time" required defaultValue="09:00" />
+            <input name="clockIn" type="time" required />
           </Field>
         )}
         {mode !== "in" && (
           <Field label="Явсан цаг">
-            <input name="clockOut" type="time" required defaultValue="18:00" />
+            <input name="clockOut" type="time" required />
           </Field>
         )}
       </div>

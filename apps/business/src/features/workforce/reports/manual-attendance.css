@@ -1,0 +1,35 @@
+.wf-manual-success {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid #497f6d;
+  border-radius: 9px;
+  background: #19372e;
+  color: #b5f1d6;
+}
+.wf-manual-success svg {
+  flex-shrink: 0;
+}
+.wf-manual-success p {
+  margin: 6px 0 0;
+  line-height: 1.6;
+}
+.wf-manual-receipt {
+  margin: 0;
+}
+.wf-manual-receipt > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+  gap: 12px;
+  padding: 12px 0;
+  border-bottom: 1px solid #2b3148;
+}
+.wf-manual-receipt dt {
+  color: #a9b0c7;
+}
+.wf-manual-receipt dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
