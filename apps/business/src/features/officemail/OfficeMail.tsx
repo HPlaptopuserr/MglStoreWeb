@@ -392,6 +392,7 @@ export default function OfficeMail() {
         { method: "POST" },
       );
       await loadUsers();
+      await loadSession();
       setNotice("Шуудангийн хайрцаг үүслээ.");
     } catch (error) {
       setAdminError(
@@ -668,13 +669,17 @@ export default function OfficeMail() {
             />
             <div>
               <b>
-                {session.mailConfigured
+                {session.mailReady
+                  ? "Шуудангийн хайрцаг бэлэн"
+                  : session.mailConfigured
                   ? "Тохиргоо бүртгэгдсэн"
                   : "Шуудан холбогдоогүй"}
               </b>
               <small>
-                {session.mailConfigured
-                  ? "Холболтыг шалгана уу"
+                {session.mailReady
+                  ? "Захидал илгээж, хүлээн авах"
+                  : session.mailConfigured
+                  ? "Хайрцгийг идэвхжүүлнэ үү"
                   : "Админтай холбогдоно уу"}
               </small>
             </div>
