@@ -10,11 +10,19 @@ import type {
 } from "@mgl/types";
 import { EBARIMT_RESTAURANT_SELF_SERVICE_CLASSIFICATION_CODE } from "@mgl/types";
 import { API, authFetch } from "@/lib/api";
-import type { DeferredCardCheckout } from "@mgl/types";
+import type { DeferredCardCheckout, MinuTerminalBlock } from "@mgl/types";
 
 export async function getDeferredRestaurantCards(registerId: string) {
-  return readApiResponse<{ checkouts: DeferredCardCheckout[] }>(await authFetch(
+  return readApiResponse<{ checkouts: DeferredCardCheckout[]; terminalBlock?: MinuTerminalBlock | null }>(await authFetch(
     `${API}/pos/payments/card/deferred?${new URLSearchParams({ registerId })}`, { cache: "no-store" }));
+}
+
+export async function releaseRestaurantCardTerminal(registerId: string, attemptId: string, credential: string) {
+  return readApiResponse<{ attemptId: string }>(await authFetch(
+    `${API}/pos/payments/card/terminal-block/${encodeURIComponent(attemptId)}/release`, {
+      method: "POST", body: JSON.stringify({ registerId, credential, confirmedTerminalClosedAndUnpaid: true }),
+    },
+  ));
 }
 export async function deferRestaurantCard(registerId: string, attemptId: string, clientSaleId: string, snapshot: string) {
   return readApiResponse<DeferredCardCheckout>(await authFetch(`${API}/pos/payments/card/deferred/${encodeURIComponent(attemptId)}`, {

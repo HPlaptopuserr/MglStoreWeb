@@ -66,6 +66,7 @@ export type MinuTxnEntity = {
   cardNo?: string;
   status?: string | number | null;
   rrn?: string | number | null;
+  payerRrn?: string | number | null;
 };
 
 export type MinuTxnResult = {

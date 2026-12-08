@@ -6,6 +6,7 @@ import { createServer, type Server } from "node:http";
 import { once } from "node:events";
 import express from "express";
 import jwt from "jsonwebtoken";
+import bcrypt from "bcryptjs";
 import { prisma } from "@mgl/database";
 import recoveryRoutes from "./card-recovery.routes";
 import deferredRoutes from "./deferred-card.routes";
@@ -138,8 +139,9 @@ test(
           minuAgentBranchId: "1",
         },
       });
+      const cashierPassword = "fixture-cashier-password";
       const user = await prisma.user.create({
-        data: { email: "cashier@recovery.invalid", role: "USER" },
+        data: { email: "cashier@recovery.invalid", role: "USER", passwordHash: await bcrypt.hash(cashierPassword, 4) },
       });
       await prisma.organizationMember.create({
         data: {
@@ -767,6 +769,52 @@ test(
         assert.equal((await prisma.product.findUniqueOrThrow({ where: { id: f.product.id } })).stock, 0);
         assert.equal((await (await list()).json() as { checkouts: unknown[] }).checkouts.length, 0);
         assert.equal(invoiceCalls, before, "settlement and repeat confirmation do not send another bank invoice");
+      });
+
+      await t.test("cashier release opens the terminal for a different order and retains the original payment", async () => {
+        const f = await fixture();
+        const other = await fixture();
+        paid = false;
+        await prisma.product.update({ where: { id: f.product.id }, data: { stock: 2 } });
+        assert.equal((await f.authorize()).status, 201);
+        const id = f.body.attemptId;
+        const path = `${base}/pos/payments/card/terminal-block/${id}/release`;
+        const release = (registerId = f.register.id, confirmedTerminalClosedAndUnpaid = true, credential = cashierPassword) =>
+          fetch(path, { method: "POST", headers, body: JSON.stringify({ registerId, confirmedTerminalClosedAndUnpaid, credential }) });
+        const list = async () => (await fetch(`${base}/pos/payments/card/deferred?registerId=${f.register.id}`, { headers })).json() as Promise<{
+          terminalBlock: { attemptId: string } | null; checkouts: { attemptId: string; status: string }[];
+        }>;
+        assert.equal((await list()).terminalBlock?.attemptId, id, "guards without a saved cart are visible");
+        assert.equal((await release(other.register.id)).status, 409);
+        assert.equal((await release(f.register.id, false)).status, 400);
+        assert.equal((await release()).status, 409, "do not interrupt an active card wait");
+        await prisma.cardPaymentAttempt.update({ where: { id }, data: { createdAt: new Date(Date.now() - 60_000) } });
+        const snapshot = JSON.stringify({ registerId: f.register.id, clientSaleId: f.body.checkout.clientSaleId,
+          cart: f.body.checkout.lines, paymentEntries: [{ attemptId: id, method: "CARD", status: "pending", amount: f.body.amount }] });
+        const saved = await fetch(`${base}/pos/payments/card/deferred/${id}`, {
+          method: "POST", headers, body: JSON.stringify({ registerId: f.register.id, kind: "RETAIL", clientSaleId: f.body.checkout.clientSaleId, snapshot }),
+        });
+        assert.equal(saved.status, 200, await saved.clone().text());
+        assert.equal((await release(f.register.id, true, "")).status, 403, "the kiosk session alone cannot unlock the terminal");
+        const before = invoiceCalls;
+        const released = await release();
+        assert.equal(released.status, 200, await released.clone().text());
+        const after = await list();
+        assert.equal(after.terminalBlock, null);
+        assert.deepEqual(after.checkouts.map(item => [item.attemptId, item.status]), [[id, "PENDING"]]);
+        const persisted = await prisma.cardPaymentAttempt.findUniqueOrThrow({ where: { id } });
+        const audit = (persisted.providerPayload as { manualRelease: { auditId: string } }).manualRelease;
+        assert.equal((await prisma.auditLog.findUniqueOrThrow({ where: { id: audit.auditId } })).userId, user.id);
+        assert.equal((await f.authorize({ ...f.body, attemptId: crypto.randomUUID() })).status, 409,
+          "the original checkout remains blocked");
+        assert.equal(invoiceCalls, before, "release never sends a new card charge");
+        const newOrder = { ...f.body, attemptId: crypto.randomUUID(),
+          checkout: { ...f.body.checkout, clientSaleId: crypto.randomUUID() } };
+        const next = await f.authorize(newOrder);
+        assert.equal(next.status, 201, await next.clone().text());
+        assert.equal((await fetch(`${base}/pos/payments/card/status/${newOrder.attemptId}`, { headers })).status, 200);
+        assert.equal(invoiceCalls, before + 1);
+        paid = true;
       });
 
       await t.test("deferred snapshots enforce register ownership and cannot fabricate cancellation", async () => {

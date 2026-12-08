@@ -1,11 +1,22 @@
 import { Router, type Router as ExpressRouter } from "express";
-import { prisma, Prisma } from "@mgl/database";
+import bcrypt from "bcryptjs";
+import rateLimit from "express-rate-limit";
+import { isValidAccessPin } from "../../business/org-access-pin";
+import { AuditAction, prisma, Prisma } from "@mgl/database";
 import type { CardPaymentAttempt } from "@prisma/client";
-import type { DeferredCardCheckout } from "@mgl/types";
+import { MINU_CARD_WAIT_MS, type DeferredCardCheckout, type MinuTerminalBlock } from "@mgl/types";
 import { canAccessPosOrganization, requirePosUser, type AuthUser } from "./_shared";
 import { CardRecoveryError } from "../../../services/card-payment-recovery";
+import { minuCardInvoice, reconcileMinuCardAttempt } from "../../../services/minu-card-reconciliation";
+import { isPaymentRequestId } from "../../../services/payment-request-identity";
+import { randomUUID } from "node:crypto";
 
 const router: ExpressRouter = Router();
+const releaseAttemptLimiter = rateLimit({
+  windowMs: 15 * 60_000, max: 10, skipSuccessfulRequests: true,
+  standardHeaders: true, legacyHeaders: false,
+  message: { message: "Олон удаа оролдлоо. 15 минутын дараа дахин оролдоно уу." },
+});
 const object = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
 
@@ -26,6 +37,17 @@ async function registerFor(value: unknown, actor: AuthUser) {
   return register;
 }
 
+function terminalBlockFilter(register: Awaited<ReturnType<typeof registerFor>>): Prisma.CardPaymentAttemptWhereInput {
+  return {
+    organizationId: register.organizationId, terminalId: register.cardTerminalId ?? "",
+    consumedAt: null, saleReference: null, status: { in: ["PENDING", "FAILED"] },
+    AND: [
+      { providerPayload: { path: ["provider"], equals: "MINU_AGENT" } },
+      { providerPayload: { path: ["terminalGuardVersion"], equals: 1 } },
+    ],
+  };
+}
+
 router.get("/pos/payments/card/deferred", async (req, res) => {
   const actor = await requirePosUser(req, res);
   if (!actor) return;
@@ -36,10 +58,92 @@ router.get("/pos/payments/card/deferred", async (req, res) => {
       registerId: register.id, organizationId: register.organizationId, consumedAt: null, saleReference: null,
       providerPayload: { path: ["deferredCheckout", "active"], equals: true },
     }, orderBy: { createdAt: "asc" }, take: 100 });
-    return res.json({ checkouts: attempts.map(deferred).filter(item => item !== null) });
+    const terminalBlock: MinuTerminalBlock | null = register.cardEnabled && register.cardTerminalId && register.cardProviderType === "MINU_AGENT"
+      ? await prisma.cardPaymentAttempt.findFirst({
+          where: terminalBlockFilter(register), orderBy: { createdAt: "asc" },
+          select: { id: true, amount: true },
+        }).then(async row => {
+          if (!row) return null;
+          const organization = await prisma.organization.findUnique({
+            where: { id: register.organizationId }, select: { accessPinHash: true },
+          });
+          return { attemptId: row.id, amount: Number(row.amount), requiresPin: Boolean(organization?.accessPinHash) };
+        })
+      : null;
+    return res.json({ checkouts: attempts.map(deferred).filter(item => item !== null), terminalBlock });
   } catch (error: unknown) {
     return res.status(error instanceof CardRecoveryError ? error.status : 500).json({
       message: error instanceof CardRecoveryError ? error.message : "Хүлээгдэж буй сагсыг авч чадсангүй.",
+    });
+  }
+});
+
+router.post("/pos/payments/card/terminal-block/:attemptId/release", releaseAttemptLimiter, async (req, res) => {
+  const actor = await requirePosUser(req, res);
+  if (!actor) return;
+  try {
+    const register = await registerFor(req.body?.registerId, actor);
+    const id = String(req.params.attemptId);
+    if (!isPaymentRequestId(id) || req.body?.confirmedTerminalClosedAndUnpaid !== true)
+      throw new CardRecoveryError(400, "Терминал дээр өмнөх хүсэлт хаагдсан, суутгал хийгдээгүйг баталгаажуулна уу.");
+    if (!register.cardEnabled || register.cardProviderType !== "MINU_AGENT" || !register.cardTerminalId)
+      throw new CardRecoveryError(409, "Minu картын терминалаа шалгана уу.");
+    const filter = { ...terminalBlockFilter(register), id };
+    const original = await prisma.cardPaymentAttempt.findFirst({ where: filter });
+    if (!original) throw new CardRecoveryError(409, "Өмнөх хүсэлтийн төлөв өөрчлөгдсөн. Дахин шалгана уу.");
+    if (Date.now() - original.createdAt.getTime() < MINU_CARD_WAIT_MS)
+      throw new CardRecoveryError(409, "Картын хүсэлт ажиллаж байна. Терминал дээр шалгаад түр хүлээнэ үү.");
+    const credential: unknown = req.body?.credential;
+    const organization = await prisma.organization.findUnique({
+      where: { id: register.organizationId }, select: { accessPinHash: true },
+    });
+    const pinHash = organization?.accessPinHash;
+    const passwordHash = pinHash ? null : (await prisma.user.findUnique({
+      where: { id: actor.id }, select: { passwordHash: true },
+    }))?.passwordHash;
+    const hash = pinHash || passwordHash;
+    if (!hash) throw new CardRecoveryError(403, "Байгууллагын хамгаалалтын PIN тохируулна уу.");
+    if (typeof credential !== "string" || !credential || credential.length > 256 ||
+        (pinHash && !isValidAccessPin(credential)) || !(await bcrypt.compare(credential, hash)))
+      throw new CardRecoveryError(403, pinHash ? "PIN код буруу байна." : "Кассын нэвтрэх нууц үг буруу байна.");
+    const observation = await reconcileMinuCardAttempt(original).catch(() => null);
+    if (!observation?.result) throw new CardRecoveryError(409, "Өмнөх төлбөрийг шалгаж чадсангүй. Дахин оролдоно уу.");
+    if (observation.attempt.status === "DECLINED") return res.json({ attemptId: id });
+    if (observation.attempt.status === "APPROVED")
+      throw new CardRecoveryError(409, "Өмнөх төлбөр баталгаажсан. Тэр захиалгыг дуусгана уу.");
+    const invoice = minuCardInvoice(original);
+    const entity = observation.result.entity;
+    if (!invoice || observation.result.apiStatus !== "000" || entity?.invoice !== invoice ||
+        String(entity.rrn ?? "").trim() || String(entity.payerRrn ?? "").trim())
+      throw new CardRecoveryError(409, "Өмнөх төлбөрийг тулгаж чадсангүй. Терминалын гүйлгээг шалгана уу.");
+
+    await prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${register.organizationId}:${register.cardTerminalId}`}, 0))`;
+      const current = await tx.cardPaymentAttempt.findFirst({ where: filter });
+      const payload = object(current?.providerPayload);
+      if (!current || !payload || current.updatedAt.getTime() !== observation.attempt.updatedAt.getTime() ||
+          current.transactionId || current.traceno || minuCardInvoice(current) !== invoice)
+        throw new CardRecoveryError(409, "Өмнөх хүсэлтийн төлөв өөрчлөгдсөн. Дахин шалгана уу.");
+      const auditId = randomUUID();
+      const releasedAt = new Date().toISOString();
+      const changed = await tx.cardPaymentAttempt.updateMany({
+        where: { ...filter, updatedAt: current.updatedAt },
+        data: { providerPayload: {
+          ...payload, terminalGuardVersion: 0, requiresPaymentReconciliation: true,
+          manualRelease: { auditId, releasedAt, actorId: actor.id, reason: "TERMINAL_CLOSED_AND_UNPAID_CONFIRMED", financialOutcome: "UNRESOLVED" },
+        } as Prisma.InputJsonObject },
+      });
+      if (changed.count !== 1) throw new CardRecoveryError(409, "Төлбөрийн төлөв өөрчлөгдсөн. Дахин шалгана уу.");
+      await tx.auditLog.create({ data: { id: auditId, userId: actor.id, action: AuditAction.POS_REGISTER_UPDATED,
+        meta: { event: "POS_CARD_TERMINAL_GUARD_MANUALLY_RELEASED", organizationId: register.organizationId,
+          registerId: current.registerId, releasedFromRegisterId: register.id, terminalId: current.terminalId, attemptId: id, invoice, amount: Number(current.amount),
+          paymentStatus: current.status, releasedAt },
+      } });
+    });
+    return res.json({ attemptId: id });
+  } catch (error: unknown) {
+    return res.status(error instanceof CardRecoveryError ? error.status : 500).json({
+      message: error instanceof CardRecoveryError ? error.message : "Терминалыг чөлөөлж чадсангүй. Дахин оролдоно уу.",
     });
   }
 });

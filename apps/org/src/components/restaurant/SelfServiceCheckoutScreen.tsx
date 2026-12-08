@@ -1,7 +1,7 @@
 "use client";
 
-import type { DeferredCardCheckout } from "@mgl/types";
-import { getDeferredRestaurantCards, deferRestaurantCard, acknowledgeDeferredRestaurantCard, RestaurantPosApiError } from "@/lib/restaurant-pos-api";
+import type { DeferredCardCheckout, MinuTerminalBlock } from "@mgl/types";
+import { getDeferredRestaurantCards, deferRestaurantCard, acknowledgeDeferredRestaurantCard, releaseRestaurantCardTerminal, RestaurantPosApiError } from "@/lib/restaurant-pos-api";
 import { getSelfServiceCardConfirmation } from "@/lib/self-service-card-confirmation";
 import { parseSelfServicePendingPayment } from "@/lib/self-service-payment-recovery";
 import Link from "next/link";
@@ -735,6 +735,11 @@ function SelfServiceCheckoutContent() {
     cartSubtotal - regularCustomerDiscount + packagingFee,
   );
   const [deferredCards, setDeferredCards] = useState<DeferredCardCheckout[]>([]);
+  const [terminalState, setTerminalState] = useState<{ registerId: string; block: MinuTerminalBlock | null } | null>(null);
+  const [terminalReleaseAttemptId, setTerminalReleaseAttemptId] = useState<string | null>(null);
+  const [terminalReleaseCredential, setTerminalReleaseCredential] = useState("");
+  const [releasingTerminal, setReleasingTerminal] = useState(false);
+  const [terminalReleaseNotice, setTerminalReleaseNotice] = useState("");
   const [deferredVersion, setDeferredVersion] = useState(0);
   const [checkingDeferredId, setCheckingDeferredId] = useState<string | null>(null);
   const [deferredCheckError, setDeferredCheckError] = useState("");
@@ -742,6 +747,9 @@ function SelfServiceCheckoutContent() {
   useEffect(() => {
     setCheckingDeferredId(null);
     setDeferredCheckError("");
+    setTerminalReleaseNotice("");
+    setTerminalReleaseAttemptId(null);
+    setTerminalReleaseCredential("");
     return () => {
       deferredCheckController.current?.abort();
       deferredCheckController.current = null;
@@ -764,7 +772,10 @@ function SelfServiceCheckoutContent() {
       loading = true;
       try {
         const result = await getDeferredRestaurantCards(register.id);
-        if (!disposed) setDeferredCards(result.checkouts.filter(item => item.kind === "SELF_SERVICE"));
+        if (!disposed) {
+          setDeferredCards(result.checkouts.filter(item => item.kind === "SELF_SERVICE"));
+          if (result.terminalBlock !== undefined) setTerminalState({ registerId: register.id, block: result.terminalBlock });
+        }
       } catch { /* Preserve the queue across temporary network failures. */ }
       finally { loading = false; }
     };
@@ -773,10 +784,15 @@ function SelfServiceCheckoutContent() {
     return () => { disposed = true; window.clearInterval(timer); };
   }, [register?.id, deferredVersion]);
   const cardProvider = getEffectiveCardProvider(register);
-  const deferredTerminalBusy = deferredCards.some(item => item.terminalId === register?.cardTerminalId && ["PENDING", "FAILED"].includes(item.status));
+  const terminalStateKnown = Boolean(terminalState && terminalState.registerId === register?.id);
+  const terminalBlock = terminalStateKnown ? terminalState?.block : null;
+  const deferredTerminalBusy = cardProvider === "MINU_AGENT" && terminalStateKnown
+    ? Boolean(terminalBlock)
+    : deferredCards.some(item => item.terminalId === register?.cardTerminalId && ["PENDING", "FAILED"].includes(item.status));
   const cardTerminalReady = Boolean(
     register?.cardEnabled &&
     !deferredTerminalBusy &&
+    !releasingTerminal &&
     cardProvider &&
     (cardProvider === "ANDROID_PGW"
       ? register.terminalBridgeUrl
@@ -785,6 +801,26 @@ function SelfServiceCheckoutContent() {
   const ebarimtReady = Boolean(
     DEMO_CASH_PAYMENT_ENABLED || register?.ebarimtEnabled,
   );
+
+  const releasePreviousCardRequest = async () => {
+    if (!register || !terminalBlock || releasingTerminal || submitting || pendingCardCheckout) return;
+    if (terminalReleaseAttemptId !== terminalBlock.attemptId || !terminalReleaseCredential) return;
+    setReleasingTerminal(true);
+    setTerminalReleaseNotice("");
+    setActionError("");
+    try {
+      await releaseRestaurantCardTerminal(register.id, terminalBlock.attemptId, terminalReleaseCredential);
+      setTerminalReleaseAttemptId(null);
+      setDeferredVersion(version => version + 1);
+      setTerminalReleaseNotice("Терминал чөлөөлөгдлөө. Шинэ захиалгаар картаа ашиглаж болно.");
+    } catch (error: unknown) {
+      setActionError(error instanceof Error ? error.message : "Терминалыг чөлөөлж чадсангүй.");
+      setDeferredVersion(version => version + 1);
+    } finally {
+      setTerminalReleaseCredential("");
+      setReleasingTerminal(false);
+    }
+  };
 
   const persistPendingQPayCheckout = useCallback(
     (checkout: PendingCheckout, resolvedOrderMode = orderMode) => {
@@ -2063,6 +2099,7 @@ function SelfServiceCheckoutContent() {
         recoverableCardCheckout?.cardAttempt.status === "PENDING";
       setActionError(cardPaymentCancelled ? "" : errorMessage);
       if (paymentMethod === "CARD") {
+        if (error instanceof RestaurantPosApiError && error.status === 409) setDeferredVersion(version => version + 1);
         if (keepCardRecovery && recoverableCardCheckout) {
           persistPendingCardCheckout(recoverableCardCheckout);
           setPendingCardCheckout(recoverableCardCheckout);
@@ -3428,11 +3465,57 @@ function SelfServiceCheckoutContent() {
                 ) : null}
               </div>
             ) : null}
-            {paymentMethod === "CARD" && !cardTerminalReady ? (
+            {terminalBlock && !pendingCardCheckout ? (
+              <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
+                <p>Өмнөх {formatMoney(terminalBlock.amount)}-ийн картын хариу хүлээгдэж байна.</p>
+                {terminalReleaseAttemptId === terminalBlock.attemptId ? (
+                  <div className="mt-2 space-y-2">
+                    <p>Терминал дээр өмнөх хүсэлт хаагдсан, мөнгө суутгагдаагүйг шалгана уу.</p>
+                    <label className="block text-sm font-semibold">
+                      {terminalBlock.requiresPin ? "Ажилтны баталгаажуулах PIN" : "Кассын нэвтрэх нууц үг"}
+                      <input
+                        type="password"
+                        autoComplete="off"
+                        inputMode={terminalBlock.requiresPin ? "numeric" : undefined}
+                        maxLength={terminalBlock.requiresPin ? 4 : 256}
+                        value={terminalReleaseCredential}
+                        onChange={event => setTerminalReleaseCredential(event.target.value)}
+                        disabled={releasingTerminal}
+                        className="mt-1 block w-full rounded-lg border border-amber-300 bg-white px-3 py-2"
+                      />
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      <button
+                        type="button" onClick={() => void releasePreviousCardRequest()}
+                        disabled={!terminalReleaseCredential || releasingTerminal || submitting}
+                        aria-busy={releasingTerminal}
+                        className="rounded-lg border border-amber-300 bg-white px-3 py-2 font-bold disabled:opacity-60"
+                      >
+                        {releasingTerminal ? "Шалгаж байна…" : "Шалгасан · Кассыг чөлөөлөх"}
+                      </button>
+                      <button type="button" disabled={releasingTerminal} className="px-3 py-2"
+                        onClick={() => { setTerminalReleaseAttemptId(null); setTerminalReleaseCredential(""); }}>
+                        Буцах
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => { setTerminalReleaseAttemptId(terminalBlock.attemptId); setTerminalReleaseCredential(""); }}
+                    disabled={releasingTerminal || submitting}
+                    className="mt-2 rounded-lg border border-amber-300 bg-white px-3 py-2 font-bold disabled:opacity-60"
+                  >
+                    Өмнөх хүсэлт цуцлах
+                  </button>
+                )}
+              </div>
+            ) : paymentMethod === "CARD" && !cardTerminalReady && !releasingTerminal ? (
               <p className="mt-2 text-[11px] font-semibold leading-4 text-amber-700">
                 Карт ашиглахын тулд POS терминалаа тохируулна уу.
               </p>
             ) : null}
+            {terminalReleaseNotice ? <p role="status" className="mt-3 text-sm font-semibold text-emerald-800">{terminalReleaseNotice}</p> : null}
 
             {actionError ? (
               <div className="mt-5 rounded-2xl bg-rose-50 px-4 py-3 text-sm font-bold leading-5 text-rose-700">
