@@ -1455,6 +1455,9 @@ export type RestaurantPublicQPayInvoice = {
 export type RestaurantPublicQPayStatus = RestaurantPublicQPayInvoice & {
   paidAt: string | null;
   ticket: RestaurantTicket | null;
+  receiptNo: string | null;
+  ebarimtPending: boolean;
+  ebarimt: { qrData: string; lottery: string | null } | null;
   message: string;
 };
 

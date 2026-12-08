@@ -3,6 +3,7 @@ import { calculatePosLineAmounts } from "@mgl/types";
 import { cancelVerifiedUnpaidExpiredQr } from "./pos-expired-qr-cancellation";
 import { checkoutFromPayload } from "./pos-card-checkout";
 import { reconcilePosQrPayment } from "./pos-qpay-reconciliation";
+import { completeRestaurantQrMenuInvoice } from "../routes/operations/pos/restaurant.routes";
 import { executePosSale } from "../routes/operations/pos/sales.routes";
 import { canOperatePos, type AuthUser } from "../routes/operations/pos/_shared";
 
@@ -137,6 +138,15 @@ export function processPosQrInvoiceLifecycle(invoiceId: string): Promise<void> {
     // A separate authenticated callback may still prove a genuinely late payment.
     if (invoice.status !== PosQPayStatus.PAID &&
         jsonObject(invoice.webhookPayload).providerCancellationConfirmed === true) return;
+    if (jsonObject(invoice.webhookPayload).source === "RESTAURANT_QR_MENU") {
+      const result = await reconcilePosQrPayment({ ...invoice, register: null });
+      if (result.state === "PAID") {
+        await completeRestaurantQrMenuInvoice(invoice.id);
+      } else {
+        await recordLifecycleCheck(invoice.id, { lastLifecycleCheckAt: new Date().toISOString() });
+      }
+      return;
+    }
     if (!checkoutFromPayload(invoice.webhookPayload)) {
       await recordLifecycleCheck(invoice.id, { autoFinalizeReviewRequired: "FROZEN_CHECKOUT_REQUIRED",
         lastLifecycleCheckAt: new Date().toISOString() });
@@ -171,7 +181,11 @@ export async function reconcilePendingPosQrPayments(): Promise<void> {
     WHERE "status" = ${status}::"PosQPayStatus"
       AND "consumedAt" IS NULL AND "saleReference" IS NULL
       AND "organizationId" IS NOT NULL AND "registerId" IS NOT NULL
-      AND "webhookPayload" #>> '{checkout,shiftId}' IS NOT NULL
+      AND (
+        "webhookPayload" #>> '{checkout,shiftId}' IS NOT NULL OR
+        ("webhookPayload" ->> 'source' = 'RESTAURANT_QR_MENU'
+          AND ("status" = 'PAID' OR "expiresAt" > ${new Date(now - 24 * 60 * 60_000)}))
+      )
       AND ("status" = 'PAID' OR COALESCE("webhookPayload" ->> 'providerCancellationConfirmed', 'false') <> 'true')
       AND "updatedAt" < ${new Date(now - cooldown)}
     ORDER BY "updatedAt" ASC, "id" ASC LIMIT 8

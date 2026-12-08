@@ -680,8 +680,10 @@ export async function executePosSale(
   body: CreateSaleBody,
   actor: AuthUser,
   ip?: string,
-  recovery?: { verifiedQrInvoiceId: string },
+  recovery?: { verifiedQrInvoiceId: string; restaurantQrMenuTransaction?: Prisma.TransactionClient },
 ): Promise<PosSaleExecutionResult> {
+  const restaurantQrMenuTransaction = recovery?.restaurantQrMenuTransaction;
+  const database = restaurantQrMenuTransaction ?? prisma;
   try {
     const isSelfServiceSale =
       String(body.source || "")
@@ -723,7 +725,7 @@ export async function executePosSale(
 
     let idempotencyOrganizationId: string | null = null;
     if (registerId) {
-      const registerForScope = await prisma.posRegister.findUnique({
+      const registerForScope = await database.posRegister.findUnique({
         where: { id: registerId },
         select: { id: true, organizationId: true },
       });
@@ -744,7 +746,7 @@ export async function executePosSale(
       return saleResult(400, { message: "clientSaleId шаардлагатай" });
     }
 
-    const existingSale = await prisma.posSaleIdempotency.findFirst({
+    const existingSale = await database.posSaleIdempotency.findFirst({
       where: {
         organizationId: idempotencyOrganizationId,
         clientSaleId,
@@ -778,7 +780,7 @@ export async function executePosSale(
       discountPercent: number;
     } | null = null;
     if (regularCustomerPhone) {
-      const discountSettings = await prisma.siteSetting.findMany({
+      const discountSettings = await database.siteSetting.findMany({
         where: {
           key: {
             in: [
@@ -805,7 +807,7 @@ export async function executePosSale(
           message: "Өөртөө үйлчлэх кассын хөнгөлөлтийн горим идэвхгүй байна",
         });
       }
-      const customer = await prisma.cafeRegularCustomer.findUnique({
+      const customer = await database.cafeRegularCustomer.findUnique({
         where: {
           organizationId_normalizedPhone_profileType: {
             organizationId: idempotencyOrganizationId,
@@ -855,7 +857,7 @@ export async function executePosSale(
     }
 
     if (restaurantTicketId && !isSelfServiceSale) {
-      const pricingTicket = await prisma.restaurantTicket.findFirst({
+      const pricingTicket = await database.restaurantTicket.findFirst({
         where: { id: restaurantTicketId, organizationId: idempotencyOrganizationId },
         select: { items: { select: { productId: true, unitPrice: true, discountPercent: true } } },
       });
@@ -986,14 +988,14 @@ export async function executePosSale(
 
     if (restaurantTicketId) {
       const [ticketForPackaging, productsForPackaging] = await Promise.all([
-        prisma.restaurantTicket.findFirst({
+        database.restaurantTicket.findFirst({
           where: {
             id: restaurantTicketId,
             organizationId: idempotencyOrganizationId,
           },
           select: { orderMode: true },
         }),
-        prisma.product.findMany({
+        database.product.findMany({
           where: {
             id: { in: productIds },
             organizationId: idempotencyOrganizationId,
@@ -1134,8 +1136,7 @@ export async function executePosSale(
       });
     }
 
-    const result = await prisma.$transaction(
-      async (tx: Prisma.TransactionClient) => {
+    const recordSale = async (tx: Prisma.TransactionClient) => {
         let register: {
           id: string;
           branchId: string;
@@ -1311,7 +1312,7 @@ export async function executePosSale(
             sameCheckout(frozen, { clientSaleId, branchId: body.branchId!, shiftId: activeShift.id, lines: effectiveLines }));
         }
         if (activeShift.status !== ShiftStatus.OPEN &&
-            !(activeShift.status === ShiftStatus.CLOSED && closedShiftQrRecovery)) {
+            !(activeShift.status === ShiftStatus.CLOSED && (closedShiftQrRecovery || restaurantQrMenuTransaction))) {
           throw toApiError(409, "Энэ ээлж хаагдсан байна. Шинэ ээлж нээнэ үү");
         }
         if (!isSelfServiceSale && activeShift.cashierId !== actor.id) {
@@ -1717,6 +1718,15 @@ export async function executePosSale(
           if (invoice.status !== PosQPayStatus.PAID) {
             throw toApiError(409, `Minu invoice ${invoiceId} paid биш байна`);
           }
+          const invoicePayload =
+            invoice.webhookPayload && typeof invoice.webhookPayload === "object" && !Array.isArray(invoice.webhookPayload)
+              ? invoice.webhookPayload
+              : {};
+          if (invoicePayload.source === "RESTAURANT_QR_MENU" &&
+              (!restaurantQrMenuTransaction || invoiceId !== recovery?.verifiedQrInvoiceId ||
+                invoicePayload.shiftId !== activeShift.id || invoice.initiatedById !== actor.id)) {
+            throw toApiError(409, "QR менюгийн төлбөрийг анхны захиалгаар нь бүртгэнэ.");
+          }
           const frozen = checkoutFromPayload(invoice.webhookPayload);
           if (frozen) {
             const submitted = { clientSaleId, branchId: body.branchId!, shiftId: activeShift.id, lines: effectiveLines };
@@ -1890,7 +1900,9 @@ export async function executePosSale(
               "Олон төрлийн борлуулалтын үнэ энэ байгууллагад идэвхгүй байна",
             );
           }
-          const frozenPrice = cardCheckout?.lines.find(item => item.productId === line.productId)?.unitPrice;
+          const frozenPrice = restaurantQrMenuTransaction
+            ? Number(line.unitPrice)
+            : cardCheckout?.lines.find(item => item.productId === line.productId)?.unitPrice;
           const configuredPrice = frozenPrice ?? (
             priceType === "WHOLESALE"
               ? product?.wholesalePrice
@@ -2479,7 +2491,7 @@ export async function executePosSale(
             !Array.isArray(current.webhookPayload) ? current.webhookPayload : {};
           const frozen = checkoutFromPayload(current.webhookPayload);
           const completedSale = { saleId: fullSale.id, receiptNo: fullSale.receiptNo, clientSaleId,
-            fiscalPending: register?.ebarimtEnabled === true && frozen?.autoFinalizeEligible === true };
+            fiscalPending: register?.ebarimtEnabled === true && (frozen?.autoFinalizeEligible === true || Boolean(restaurantQrMenuTransaction)) };
           await tx.qPayInvoice.update({ where: { id: current.id }, data: {
             webhookPayload: { ...payload, completedSale,
               ...(recovery ? { autoFinalizedSale: completedSale } : {}) },
@@ -2511,12 +2523,10 @@ export async function executePosSale(
           grandTotal,
           loyalty: loyaltyResponse,
         };
-      },
-      // Stock allocation runs for every basket product. Production sales have
-      // exceeded Prisma's default 5s deadline after the bank already approved.
-      // Keep stock, payment consumption and the receipt in one atomic commit.
-      { timeout: 30_000 },
-    );
+    };
+    // Keep stock, payment consumption and the receipt in one atomic commit.
+    const result = restaurantQrMenuTransaction ? await recordSale(restaurantQrMenuTransaction)
+      : await prisma.$transaction(recordSale, { timeout: 30_000 });
 
     if (!recovery) void prisma.auditLog.create({
       data: {
@@ -2540,11 +2550,11 @@ export async function executePosSale(
     return saleResult(201, result.saleResponse);
   } catch (error) {
     const maybeKnownError = error as { code?: string };
-    if (maybeKnownError?.code === "P2002") {
+    if (!restaurantQrMenuTransaction && maybeKnownError?.code === "P2002") {
       const clientSaleId = String(body.clientSaleId || "").trim();
       const organizationId = String(body.organizationId || "").trim() || null;
       if (clientSaleId) {
-        const existingSale = await prisma.posSaleIdempotency.findFirst({
+        const existingSale = await database.posSaleIdempotency.findFirst({
           where: {
             organizationId: organizationId || undefined,
             clientSaleId,

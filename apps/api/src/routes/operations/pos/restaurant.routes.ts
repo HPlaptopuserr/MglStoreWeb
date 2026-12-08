@@ -2,6 +2,7 @@ import {
   KITCHEN_QUEUE_STATUSES,
   isRestaurantLineDiscountPercent,
   calculateRestaurantSelectedUnitDiscount,
+  calculatePosLineAmounts,
 } from "@mgl/types";
 import crypto from "crypto";
 import { Router, type Router as ExpressRouter } from "express";
@@ -17,17 +18,17 @@ import {
 import type { Prisma } from "@mgl/database";
 import { EBARIMT_RESTAURANT_SELF_SERVICE_CLASSIFICATION_CODE } from "@mgl/types";
 import { hasOrgMembership } from "../../../services/permission.service";
-import { checkQPayPayment, createQPayInvoice } from "../../../services/qpay";
+import { createQPayInvoice } from "../../../services/qpay";
 import type { QPayMerchantContext } from "../../../services/qpay.types";
 import {
   getVendorMerchantConfig,
   getVendorSystemQrConfig,
 } from "../../../services/vendor-merchant.service";
 import {
-  checkSystemQrPayment,
   createSystemQrInvoice,
 } from "../../../services/systemqr";
 import {
+  canOperatePos,
   requirePosUser,
   SELF_SERVICE_SHIFT_NOTE,
   type AuthUser,
@@ -43,6 +44,8 @@ import {
   RESTAURANT_DISCOUNT_TIME_ZONE,
 } from "./restaurant-discount";
 import { canUsePosRegisterForMode } from "./pos-register-mode";
+import { executePosSale } from "./sales.routes";
+import { reconcilePosQrPayment } from "../../../services/pos-qpay-reconciliation";
 
 const router: ExpressRouter = Router();
 
@@ -105,7 +108,7 @@ type RestaurantQrOrderPayload = {
   cashierId: string;
   note: string | null;
   amount: number;
-  lines: NormalizedTicketLine[];
+  lines: (NormalizedTicketLine & { unitPrice?: number })[];
   provider?: "QPAY" | "SYSTEMQR";
   providerInvoiceId?: string;
   merchantCode?: string | null;
@@ -242,9 +245,12 @@ function readRestaurantQrOrderPayload(
           const qty = Math.floor(Number(record.qty || 0));
           const note = normalizeNote(record.note);
           if (!productId || !Number.isFinite(qty) || qty <= 0) return null;
-          return { productId, qty, note } satisfies NormalizedTicketLine;
+          const unitPrice = record.unitPrice;
+          return { productId, qty, note,
+            ...(typeof unitPrice === "number" && Number.isFinite(unitPrice) && unitPrice >= 0 ? { unitPrice } : {}),
+          };
         })
-        .filter((line): line is NormalizedTicketLine => Boolean(line))
+        .filter(line => line !== null)
     : [];
 
   const qrToken = String(payload.qrToken || "").trim();
@@ -692,238 +698,91 @@ async function finalizePaidRestaurantQrInvoice(
       mode: "RESTAURANT",
       register: { is: { mode: { in: ["RESTAURANT", "SELF_SERVICE"] } } },
     },
-    select: { id: true, cashierId: true },
+    select: { id: true, cashierId: true, registerId: true },
   });
-  if (!shift) {
-    throw Object.assign(
-      new Error("Захиалгын кассын ээлж олдсонгүй. Ажилтанд хандана уу."),
-      { status: 409 },
-    );
+  if (!shift?.registerId || shift.registerId !== invoice.registerId ||
+      shift.cashierId !== invoice.initiatedById || invoice.organizationId !== table.organizationId) {
+    throw Object.assign(new Error("QR захиалгын анхны кассын ээлж таарахгүй байна."), { status: 409 });
   }
 
-  let ticket = await tx.restaurantTicket.findFirst({
-    where: {
-      tableId: table.id,
-      status: { in: QR_APPENDABLE_TICKET_STATUSES },
-    },
-    orderBy: { updatedAt: "desc" },
-    include: { items: true, kitchenTickets: { select: { id: true } } },
-  });
-
-  if (!ticket) {
-    const paidOccupiedTicket = await tx.restaurantTicket.findFirst({
+  const [cashier, membership, products] = await Promise.all([
+    tx.user.findUnique({ where: { id: shift.cashierId }, select: { id: true, role: true, isActive: true, deletedAt: true } }),
+    tx.organizationMember.findFirst({
+      where: { userId: shift.cashierId, organizationId: payload.organizationId, isActive: true, deletedAt: null },
+      select: { role: true, capabilities: true },
+    }),
+    tx.product.findMany({
       where: {
-        tableId: table.id,
-        status: RestaurantTicketStatus.PAID,
+        id: { in: payload.lines.map(line => line.productId) },
+        organizationId: payload.organizationId, deletedAt: null, isActive: true,
       },
-      orderBy: { updatedAt: "desc" },
-      select: { ticketNo: true },
-    });
-    if (paidOccupiedTicket) {
-      throw Object.assign(
-        new Error(
-          `Ширээ төлбөр төлсөн ticket-тэй (${paidOccupiedTicket.ticketNo}) хэвээр байна. Ажилтанд хандана уу.`,
-        ),
-        { status: 409 },
-      );
-    }
+      select: { id: true, name: true, price: true, kitchenStation: true, preparationMinutes: true },
+    }),
+  ]);
+  if (!cashier?.isActive || cashier.deletedAt || !membership) {
+    throw Object.assign(new Error("QR захиалгын кассчны эрхийг баталгаажуулна уу."), { status: 409 });
+  }
+  const actor: AuthUser = { ...cashier, organizationId: payload.organizationId,
+    orgRole: membership.role, capabilities: membership.capabilities };
+  if (!canOperatePos(actor)) {
+    throw Object.assign(new Error("QR захиалгын кассчны эрх хүрэлцэхгүй байна."), { status: 409 });
   }
 
-  if (ticket && ticket.shiftId !== shift.id) {
-    throw Object.assign(
-      new Error(
-        "Энэ ширээний ticket өөр ээлж дээр нээлттэй байна. Ажилтанд хандана уу.",
-      ),
-      { status: 409 },
-    );
-  }
-
-  const productIds = payload.lines.map((line) => line.productId);
-  const products = await tx.product.findMany({
-    where: {
-      id: { in: productIds },
-      organizationId: payload.organizationId,
-      deletedAt: null,
-      isActive: true,
-    },
-    select: {
-      id: true,
-      name: true,
-      price: true,
-      stock: true,
-      isRestaurantMenuItem: true,
-      kitchenStation: true,
-      preparationMinutes: true,
-    },
+  const productsById = new Map(products.map(product => [product.id, product]));
+  const items = payload.lines.map(line => {
+    const product = productsById.get(line.productId);
+    if (!product) throw Object.assign(new Error("Захиалгын бараа олдсонгүй."), { status: 409 });
+    return {
+      productId: product.id, productName: product.name, qty: line.qty,
+      unitPrice: line.unitPrice ?? Number(product.price), note: line.note, kitchenStation: product.kitchenStation,
+      preparationMinutes: product.preparationMinutes,
+    };
   });
-  if (products.length !== productIds.length) {
-    throw Object.assign(
-      new Error("Зарим хоол идэвхгүй эсвэл менюд байхгүй байна"),
-      { status: 400 },
-    );
-  }
-
-  const qrOrderNote = payload.note
-    ? `QR/Minu: ${payload.note}`
-    : "QR/Minu self-order";
-  if (!ticket) {
-    ticket = await tx.restaurantTicket.create({
-      data: {
-        ticketNo: generateNumber("RT"),
-        organizationId: payload.organizationId,
-        branchId: payload.branchId,
-        shiftId: shift.id,
-        tableId: table.id,
-        openedById: shift.cashierId,
-        orderMode: RestaurantOrderMode.DINE_IN,
-        note: qrOrderNote,
-      },
-      include: { items: true, kitchenTickets: { select: { id: true } } },
-    });
-  } else if (payload.note) {
-    const nextNote = [ticket.note, qrOrderNote]
-      .filter(Boolean)
-      .join(" | ")
-      .slice(0, 500);
-    await tx.restaurantTicket.update({
-      where: { id: ticket.id },
-      data: { note: nextNote || null },
-    });
-  }
-
-  const existingByProduct = new Map(
-    ticket.items.map((item) => [item.productId, item]),
-  );
-  const orderedKitchenItems: Array<{
-    ticketItemId: string;
-    productId: string;
-    productName: string;
-    qty: number;
-    note: string | null;
-    kitchenStation: string | null;
-    preparationMinutes: number | null;
-  }> = [];
-
-  for (const line of payload.lines) {
-    const product = products.find((item) => item.id === line.productId)!;
-    const existing = existingByProduct.get(line.productId);
-    const nextQty = (existing?.qty || 0) + line.qty;
-    const nextSentQty = Math.min(nextQty, (existing?.sentQty || 0) + line.qty);
-    if (!product.isRestaurantMenuItem && nextQty > product.stock) {
-      throw Object.assign(
-        new Error(
-          `"${product.name}" хоолны үлдэгдэл хүрэлцэхгүй (${product.stock})`,
-        ),
-        { status: 409 },
-      );
-    }
-
-    const savedItem = await tx.restaurantTicketItem.upsert({
-      where: {
-        ticketId_productId: {
-          ticketId: ticket.id,
-          productId: line.productId,
-        },
-      },
-      create: {
-        ticketId: ticket.id,
-        productId: product.id,
-        productName: product.name,
-        unitPrice: product.price,
-        qty: line.qty,
-        sentQty: line.qty,
-        note: line.note,
-        kitchenStation: product.kitchenStation,
-        preparationMinutes: product.preparationMinutes,
-      },
-      update: {
-        productName: product.name,
-        qty: nextQty,
-        sentQty: nextSentQty,
-        note: line.note || existing?.note || null,
-        kitchenStation: product.kitchenStation,
-        preparationMinutes: product.preparationMinutes,
-      },
-      select: {
-        id: true,
-        productId: true,
-        productName: true,
-        note: true,
-        kitchenStation: true,
-        preparationMinutes: true,
-      },
-    });
-
-    orderedKitchenItems.push({
-      ticketItemId: savedItem.id,
-      productId: savedItem.productId,
-      productName: savedItem.productName,
-      qty: line.qty,
-      note: savedItem.note,
-      kitchenStation: savedItem.kitchenStation,
-      preparationMinutes: savedItem.preparationMinutes,
-    });
-  }
-
-  const itemsByStation = new Map<string, typeof orderedKitchenItems>();
-  for (const kitchenItem of orderedKitchenItems) {
-    const station = kitchenItem.kitchenStation || "HOT_KITCHEN";
-    const stationItems = itemsByStation.get(station) || [];
-    stationItems.push(kitchenItem);
-    itemsByStation.set(station, stationItems);
-  }
-
-  await Promise.all(
-    [...itemsByStation.values()].map((stationItems) =>
-      tx.kitchenTicket.create({
-        data: {
-          kitchenTicketNo: generateNumber("KT"),
-          organizationId: payload.organizationId,
-          branchId: payload.branchId,
-          restaurantTicketId: ticket!.id,
-          sentById: shift.cashierId,
-          status: KitchenTicketStatus.NEW,
-          items: {
-            create: stationItems.map((item) => ({
-              restaurantTicketItemId: item.ticketItemId,
-              productId: item.productId,
-              productName: item.productName,
-              qty: item.qty,
-              note: item.note,
-              kitchenStation: item.kitchenStation || "HOT_KITCHEN",
-              preparationMinutes: item.preparationMinutes,
-            })),
-          },
-        },
-      }),
-    ),
-  );
-
-  await tx.restaurantTicket.update({
-    where: { id: ticket.id },
+  const ticket = await tx.restaurantTicket.create({
     data: {
-      status: RestaurantTicketStatus.PAID,
-      sentAt: ticket.sentAt || new Date(),
-      closedAt: new Date(),
+      ticketNo: generateNumber("RT"),
+      organizationId: payload.organizationId,
+      branchId: payload.branchId,
+      shiftId: shift.id,
+      tableId: table.id,
+      openedById: shift.cashierId,
+      orderMode: RestaurantOrderMode.DINE_IN,
+      note: payload.note ? `QR/Minu: ${payload.note}` : "QR/Minu self-order",
+      items: { create: items },
     },
   });
+  const result = await executePosSale({
+    organizationId: payload.organizationId, branchId: payload.branchId, shiftId: shift.id, registerId: shift.registerId,
+    restaurantTicketId: ticket.id, clientSaleId: `restaurant-qr:${invoice.id}`,
+    lines: items.map(({ productId, unitPrice, qty }) => ({ productId, unitPrice, qty })),
+    paymentMethod: "QPAY", paymentBreakdown: [{ method: "QPAY", amount: Number(invoice.amount), invoiceId: invoice.id }],
+    note: ticket.note || undefined,
+  }, actor, undefined, { verifiedQrInvoiceId: invoice.id, restaurantQrMenuTransaction: tx });
+  if (result.status !== 201) {
+    const message = "message" in result.body && typeof result.body.message === "string"
+      ? result.body.message : "QR борлуулалт үүсгэж чадсангүй.";
+    throw Object.assign(new Error(message), { status: result.status >= 400 ? result.status : 409 });
+  }
 
-  const now = new Date();
+  const completed = await tx.qPayInvoice.findUniqueOrThrow({ where: { id: invoice.id }, select: { webhookPayload: true } });
+  const completedPayload = completed.webhookPayload;
   await tx.qPayInvoice.update({
     where: { id: invoice.id },
     data: {
-      saleReference: `RESTAURANT:${ticket.id}`,
-      consumedAt: now,
       webhookPayload: {
-        ...payload,
+        ...(completedPayload && typeof completedPayload === "object" && !Array.isArray(completedPayload)
+          ? completedPayload : {}),
         finalizedRestaurantTicketId: ticket.id,
         finalizedTicketNo: ticket.ticketNo,
-        finalizedAt: now.toISOString(),
-      } as unknown as Prisma.JsonObject,
+        finalizedAt: new Date().toISOString(),
+      },
     },
   });
-
   return loadTicket(tx, ticket.id);
+}
+
+export function completeRestaurantQrMenuInvoice(invoiceId: string) {
+  return prisma.$transaction(tx => finalizePaidRestaurantQrInvoice(tx, invoiceId), { timeout: 30_000 });
 }
 
 router.get("/restaurant/menu/:token", async (req, res) => {
@@ -1424,21 +1283,16 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
         .json({ message: "Зарим хоол идэвхгүй эсвэл менюд байхгүй байна" });
     }
 
-    const amount =
-      Math.round(
-        normalizedLines.reduce((sum, line) => {
-          const product = products.find((item) => item.id === line.productId)!;
-          if (!product.isRestaurantMenuItem && line.qty > product.stock) {
-            throw Object.assign(
-              new Error(
-                `"${product.name}" хоолны үлдэгдэл хүрэлцэхгүй (${product.stock})`,
-              ),
-              { status: 409 },
-            );
-          }
-          return sum + Number(product.price) * line.qty;
-        }, 0) * 100,
-      ) / 100;
+    const productsById = new Map(products.map(product => [product.id, product]));
+    const pricedLines = normalizedLines.map(line => {
+      const product = productsById.get(line.productId)!;
+      if (!product.isRestaurantMenuItem && line.qty > product.stock) {
+        throw Object.assign(new Error(`"${product.name}" хоолны үлдэгдэл хүрэлцэхгүй (${product.stock})`), { status: 409 });
+      }
+      return { ...line, unitPrice: Number(product.price) };
+    });
+    const amount = pricedLines.reduce((cents, line) =>
+      cents + Math.round(calculatePosLineAmounts(line).lineTotal * 100), 0) / 100;
     if (!Number.isFinite(amount) || amount <= 0) {
       return res.status(400).json({ message: "Minu amount буруу байна" });
     }
@@ -1463,7 +1317,7 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
       cashierId: activeShift.cashierId,
       note: normalizeNote(req.body?.note),
       amount,
-      lines: normalizedLines,
+      lines: pricedLines,
     };
     const invoice = await prisma.$transaction(async (tx) => {
       // Coordinate QR invoice creation with table removal before contacting the provider.
@@ -1620,103 +1474,36 @@ router.get(
       }
 
       let current = invoice;
-      if (
-        invoice.status === PosQPayStatus.PENDING &&
-        invoice.expiresAt <= new Date()
-      ) {
-        current = await prisma.qPayInvoice.update({
-          where: { id: invoiceId },
-          data: { status: PosQPayStatus.EXPIRED },
-        });
-      } else if (invoice.status === PosQPayStatus.PENDING) {
-        const existingPayload = (invoice.webhookPayload || {}) as Record<
-          string,
-          unknown
-        >;
-        const providerInvoiceId = String(
-          payload.providerInvoiceId || "",
-        ).trim();
-        if (providerInvoiceId && payload.provider === "SYSTEMQR") {
-          const resolved = await resolveRestaurantSystemQrConfig(
-            invoice.organizationId || payload.organizationId,
-          );
-          const merchantCode = String(
-            payload.merchantCode || resolved?.merchantCode || "",
-          ).trim();
-          if (merchantCode) {
-            const check = await checkSystemQrPayment(
-              { merchantCode, invoiceNumber: providerInvoiceId },
-              resolved?.username,
-              resolved?.password,
-            );
-            if (check.paid) {
-              current = await prisma.qPayInvoice.update({
-                where: { id: invoiceId },
-                data: {
-                  status: PosQPayStatus.PAID,
-                  paymentId: `systemqr-${providerInvoiceId}`,
-                  paidAt: new Date(),
-                  webhookPayload: {
-                    ...existingPayload,
-                    lastPaymentCheck: check,
-                  } as unknown as Prisma.JsonObject,
-                },
-              });
-            }
-          }
-        } else if (providerInvoiceId) {
-          let statusMerchantContext: QPayMerchantContext | null = null;
-          if (invoice.organizationId) {
-            const orgRes = await getVendorMerchantConfig(
-              invoice.organizationId,
-            );
-            statusMerchantContext = orgRes.config ?? null;
-          }
-          if (
-            statusMerchantContext &&
-            !statusMerchantContext.bankAccounts?.length &&
-            invoice.organizationId
-          ) {
-            const orgRes = await getVendorMerchantConfig(
-              invoice.organizationId,
-            );
-            if (orgRes.config?.bankAccounts?.length) {
-              statusMerchantContext = {
-                ...statusMerchantContext,
-                bankAccounts: orgRes.config.bankAccounts,
-              };
-            }
-          }
-
-          const check = await checkQPayPayment(
-            providerInvoiceId,
-            statusMerchantContext || undefined,
-          );
-          const paidRow = Array.isArray(check.rows) ? check.rows[0] : null;
-          if (check.count > 0 && paidRow?.payment_id) {
-            current = await prisma.qPayInvoice.update({
-              where: { id: invoiceId },
-              data: {
-                status: PosQPayStatus.PAID,
-                paymentId: paidRow.payment_id,
-                paidAt: new Date(),
-                webhookPayload: {
-                  ...existingPayload,
-                  lastPaymentCheck: check,
-                } as unknown as Prisma.JsonObject,
-              },
-            });
-          }
+      if (invoice.status !== PosQPayStatus.PAID) {
+        const result = await reconcilePosQrPayment({ ...invoice, register: null });
+        if (result.state === "PAID") {
+          current = await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: invoice.id } });
+        } else if (invoice.status === PosQPayStatus.PENDING && invoice.expiresAt <= new Date()) {
+          await prisma.qPayInvoice.updateMany({
+            where: { id: invoice.id, status: PosQPayStatus.PENDING },
+            data: { status: PosQPayStatus.EXPIRED },
+          });
+          current = await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: invoice.id } });
         }
       }
 
-      let ticket: TicketWithDetails | null = null;
-      if (current.status === PosQPayStatus.PAID) {
-        ticket = await prisma.$transaction(
-          (tx) => finalizePaidRestaurantQrInvoice(tx, current.id),
-          { isolationLevel: "Serializable" },
-        );
-      }
+      const ticket = current.status === PosQPayStatus.PAID
+        ? await completeRestaurantQrMenuInvoice(current.id).catch(() => {
+            console.warn("[restaurant qr] Paid order awaits sale completion", { invoiceId: current.id });
+            return null;
+          })
+        : null;
+      const saleReference = ticket?.posSaleId ? (await prisma.qPayInvoice.findUnique({
+        where: { id: current.id }, select: { saleReference: true },
+      }))?.saleReference : null;
+      const sale = ticket?.posSaleId && saleReference ? await prisma.posSale.findFirst({
+        where: { id: ticket.posSaleId, receiptNo: saleReference, organizationId: payload.organizationId, status: "COMPLETED" },
+        select: {
+          receiptNo: true, ebarimtStatus: true, ebarimtQrData: true, ebarimtLottery: true,
+          register: { select: { ebarimtEnabled: true } },
+        },
+      }) : null;
+      res.setHeader("Cache-Control", "no-store");
 
       const currentPayload =
         readRestaurantQrOrderPayload(current.webhookPayload) || payload;
@@ -1734,12 +1521,19 @@ router.get(
         paidAt: current.paidAt?.toISOString() ?? null,
         createdAt: current.createdAt.toISOString(),
         ticket: ticket ? mapTicket(ticket) : null,
+        receiptNo: sale?.receiptNo ?? null,
+        ebarimtPending: Boolean(sale?.register?.ebarimtEnabled && sale.ebarimtStatus !== "SUCCESS"),
+        ebarimt: sale?.ebarimtStatus === "SUCCESS" && sale.ebarimtQrData
+          ? { qrData: sale.ebarimtQrData, lottery: sale.ebarimtLottery }
+          : null,
         message:
           current.status === PosQPayStatus.PAID && ticket
             ? "Төлбөр амжилттай. Захиалга касс болон гал тогоо руу илгээгдлээ."
-            : current.status === PosQPayStatus.EXPIRED
-              ? "Minu invoice хугацаа дууссан байна."
-              : "Төлбөр хүлээгдэж байна.",
+            : current.status === PosQPayStatus.PAID
+              ? "Төлбөр амжилттай. Захиалгыг бүртгэж байна."
+              : current.status === PosQPayStatus.EXPIRED
+                ? "Minu invoice хугацаа дууссан байна."
+                : "Төлбөр хүлээгдэж байна.",
       });
     } catch (error) {
       const known = error as Error & { status?: number };
@@ -2331,7 +2125,7 @@ router.get("/restaurant/pos/tables", async (req, res) => {
             status: { in: OCCUPIED_TICKET_STATUSES },
             items: { some: {} },
           },
-          orderBy: { updatedAt: "desc" },
+          orderBy: [{ status: "asc" }, { updatedAt: "desc" }],
           take: 1,
           include: ticketInclude,
         },

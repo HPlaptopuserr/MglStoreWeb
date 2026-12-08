@@ -198,11 +198,14 @@ async function fetchPosApi<T>(
   init?: RequestInit,
   register?: EbarimtRegisterConfig | null,
   timeoutMs = 10_000,
+  onResolvedEndpoint?: (index: number) => void,
 ) {
   let lastError: unknown;
-  for (const url of getPosApiFetchUrls(path, register)) {
+  for (const [index, url] of getPosApiFetchUrls(path, register).entries()) {
     try {
-      return await fetchPosApiUrl<T>(url, init, timeoutMs);
+      const result = await fetchPosApiUrl<T>(url, init, timeoutMs);
+      onResolvedEndpoint?.(index);
+      return result;
     } catch (error) {
       lastError = error;
       if (error instanceof PosApiHttpError) break;
@@ -486,8 +489,12 @@ export async function issueLocalEbarimtReceipt(
   payments: Array<{ method: string; amount: number }>,
   register?: EbarimtRegisterConfig | null,
   buyer: EbarimtBuyer = { type: "B2C" },
+  beforeDispatch?: () => Promise<void>,
 ): Promise<AttachEbarimtPayload> {
-  const info = await fetchPosApi<EbarimtInfo>("/rest/info", undefined, register);
+  const receiptEndpoints = getPosApiFetchUrls("/rest/receipt", register);
+  let preparedEndpoint = 0;
+  const info = await fetchPosApi<EbarimtInfo>("/rest/info", undefined, register, 10_000,
+    index => { preparedEndpoint = index; });
   const { merchant, merchantTin } = selectMerchant(info, register);
   const posNo = pickText(register?.ebarimtPosNo, info.posNo);
   if (!merchantTin || !posNo) {
@@ -578,13 +585,19 @@ export async function issueLocalEbarimtReceipt(
     })),
   };
 
-  const raw = await fetchPosApi<
-    EbarimtWrapperResponse | EbarimtReceiptContent
-  >(
-    "/rest/receipt",
-    { method: "POST", body: JSON.stringify(payload) },
-    register,
-  );
+  const request = { method: "POST", body: JSON.stringify(payload) };
+  type PosApiReceipt = EbarimtWrapperResponse | EbarimtReceiptContent;
+  // A claimed receipt may have reached PosAPI even if its response was lost.
+  // Use the endpoint that answered preparation, without a second POST fallback.
+  let raw: PosApiReceipt;
+  if (beforeDispatch) {
+    const receiptUrl = receiptEndpoints[preparedEndpoint];
+    if (!receiptUrl) throw new Error("eBarimt PosAPI холболт олдсонгүй.");
+    await beforeDispatch();
+    raw = await fetchPosApiUrl<PosApiReceipt>(receiptUrl, request);
+  } else {
+    raw = await fetchPosApi<PosApiReceipt>("/rest/receipt", request, register);
+  }
   const content = parseReceiptResponse(raw);
   if (String(content.status || "").toUpperCase() !== "SUCCESS") {
     throw new Error(content.message || "eBarimt баримт амжилтгүй буцлаа");

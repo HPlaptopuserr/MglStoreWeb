@@ -10,6 +10,15 @@ const canAccess = (actor: AuthUser, organizationId: string) =>
 const asObject = (value: Prisma.JsonValue | null): Prisma.JsonObject =>
   value && typeof value === "object" && !Array.isArray(value) ? value : {};
 
+function fiscalClientSaleId(payload: Prisma.JsonValue | null) {
+  const checkout = checkoutFromPayload(payload);
+  if (checkout) return checkout.clientSaleId;
+  const marker = asObject(payload);
+  if (marker.source !== "RESTAURANT_QR_MENU") return null;
+  const completed = asObject(marker.completedSale ?? null);
+  return completed.fiscalPending === true && typeof completed.clientSaleId === "string" ? completed.clientSaleId : null;
+}
+
 /** The sale, consumption and completedSale marker are committed atomically. */
 router.get("/pos/payments/qpay/pending-receipts", async (req, res) => {
   const actor = await requirePosUser(req, res);
@@ -20,6 +29,7 @@ router.get("/pos/payments/qpay/pending-receipts", async (req, res) => {
     const register = await prisma.posRegister.findUnique({ where: { id: registerId }, select: { organizationId: true } });
     if (!register) return res.sendStatus(404);
     if (!canAccess(actor, register.organizationId)) return res.sendStatus(403);
+    const restaurantMenuOnly = req.query.source === "RESTAURANT_QR_MENU";
     const pending = await prisma.$queryRaw<{ invoiceId: string; saleId: string }[]>`
       SELECT DISTINCT ON (s."id") q."id" AS "invoiceId", s."id" AS "saleId"
       FROM "QPayInvoice" q JOIN "PosSale" s
@@ -27,6 +37,7 @@ router.get("/pos/payments/qpay/pending-receipts", async (req, res) => {
       WHERE q."organizationId" = ${register.organizationId} AND q."registerId" = ${registerId}
         AND q."status" = 'PAID' AND q."consumedAt" IS NOT NULL
         AND q."webhookPayload" #>> '{completedSale,fiscalPending}' = 'true'
+        AND (NOT ${restaurantMenuOnly} OR q."webhookPayload" ->> 'source' = 'RESTAURANT_QR_MENU')
         AND s."status" = 'COMPLETED'
         AND s."ebarimtStatus" IS DISTINCT FROM 'SUCCESS'
       ORDER BY s."id", q."consumedAt" ASC LIMIT 25
@@ -35,14 +46,14 @@ router.get("/pos/payments/qpay/pending-receipts", async (req, res) => {
     for (const pendingReceipt of pending) {
       const invoice = await prisma.qPayInvoice.findUnique({ where: { id: pendingReceipt.invoiceId } });
       if (!invoice) continue;
-      const checkout = checkoutFromPayload(invoice.webhookPayload);
-      if (!checkout) continue;
+      const clientSaleId = fiscalClientSaleId(invoice.webhookPayload);
+      if (!clientSaleId) continue;
       const saved = await prisma.posSaleIdempotency.findUnique({ where: {
-        organizationId_clientSaleId: { organizationId: register.organizationId, clientSaleId: checkout.clientSaleId },
+        organizationId_clientSaleId: { organizationId: register.organizationId, clientSaleId },
       }, select: { response: true } });
       const response = saved ? asObject(saved.response) : {};
       if (response.id !== pendingReceipt.saleId || response.pending === true) continue;
-      receipts.push({ invoiceId: invoice.id, clientSaleId: checkout.clientSaleId,
+      receipts.push({ invoiceId: invoice.id, clientSaleId,
         receipt: saved!.response, fiscalPending: true });
     }
     res.setHeader("Cache-Control", "no-store");
@@ -80,9 +91,9 @@ router.post("/pos/payments/qpay/pending-receipts/:invoiceId/claim", async (req, 
       if (sale.status !== "COMPLETED")
         return { status: 409, body: { message: "Цуцлагдсан эсвэл буцаагдсан борлуулалтад шинэ eBarimt үүсгэхгүй." } };
       if (sale.ebarimtStatus === "SUCCESS") {
-        const checkout = checkoutFromPayload(invoice.webhookPayload);
-        const saved = checkout ? await tx.posSaleIdempotency.findUnique({ where: {
-          organizationId_clientSaleId: { organizationId: sale.organizationId, clientSaleId: checkout.clientSaleId },
+        const clientSaleId = fiscalClientSaleId(invoice.webhookPayload);
+        const saved = clientSaleId ? await tx.posSaleIdempotency.findUnique({ where: {
+          organizationId_clientSaleId: { organizationId: sale.organizationId, clientSaleId },
         }, select: { response: true } }) : null;
         return { status: 200, body: { alreadyIssued: true,
           receipt: saved ? { ...asObject(saved.response), ebarimt: mapEbarimtReceipt(sale) } : null } };

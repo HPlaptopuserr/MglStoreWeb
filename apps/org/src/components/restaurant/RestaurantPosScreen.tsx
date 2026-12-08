@@ -1,4 +1,5 @@
 "use client";
+import { useRestaurantQrFiscalReceipts } from "@/hooks/useRestaurantQrFiscalReceipts";
 import { formatPaymentBranding } from "@mgl/ui";
 
 import Link from "next/link";
@@ -816,6 +817,7 @@ function RestaurantPosContent() {
     [registers, selectedRegisterId],
   );
   const ebarimtReady = Boolean(selectedRegister?.ebarimtEnabled);
+  useRestaurantQrFiscalReceipts(selectedRegister);
   const lookupCompanyBuyer =
     useCallback(async (): Promise<EbarimtTinLookupResult> => {
       const normalizedRegNo = companyRegNo.replace(/\D/g, "");

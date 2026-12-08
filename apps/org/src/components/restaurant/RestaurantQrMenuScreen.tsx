@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
   CreditCard,
@@ -23,7 +23,7 @@ import {
   type RestaurantPublicMenu,
   type RestaurantPublicMenuProduct,
   type RestaurantPublicQPayInvoice,
-  type RestaurantTicket,
+  type RestaurantPublicQPayStatus,
 } from "@/lib/restaurant-pos-api";
 
 type CartLine = {
@@ -249,19 +249,18 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
   >("ALL");
   const [cart, setCart] = useState<CartLine[]>([]);
   const [orderNote, setOrderNote] = useState("");
-  const [activeSheet, setActiveSheet] = useState<"cart" | "payment" | null>(
+  const [activeSheet, setActiveSheet] = useState<"cart" | "payment" | "receipt" | null>(
     null,
   );
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [checkingPayment, setCheckingPayment] = useState(false);
+  const pendingPaymentCheck = useRef(false);
   const [error, setError] = useState("");
   const [paymentMessage, setPaymentMessage] = useState("");
   const [paymentInvoice, setPaymentInvoice] =
     useState<RestaurantPublicQPayInvoice | null>(null);
-  const [successTicket, setSuccessTicket] = useState<RestaurantTicket | null>(
-    null,
-  );
+  const [completedOrder, setCompletedOrder] = useState<RestaurantPublicQPayStatus | null>(null);
 
   const loadMenu = useCallback(async () => {
     setLoading(true);
@@ -323,7 +322,7 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
       : "Энэ ангиллын хоол, уух зүйлс";
   const cartTotal = cart.reduce((sum, line) => sum + line.price * line.qty, 0);
   const cartQty = cart.reduce((sum, line) => sum + line.qty, 0);
-  const paymentPending = paymentInvoice?.status === "PENDING";
+  const paymentPending = paymentInvoice?.status === "PENDING" || paymentInvoice?.status === "PAID";
   const canSubmit =
     Boolean(menu?.orderingAvailable) &&
     cart.length > 0 &&
@@ -333,7 +332,7 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
 
   const addToCart = (product: RestaurantPublicMenuProduct) => {
     if (paymentPending || submitting) return;
-    setSuccessTicket(null);
+    setCompletedOrder(null);
     setError("");
     setCart((current) => {
       const existing = current.find((line) => line.id === product.id);
@@ -392,7 +391,7 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
     if (!canSubmit) return;
     setSubmitting(true);
     setError("");
-    setSuccessTicket(null);
+    setCompletedOrder(null);
     setPaymentMessage("");
     try {
       const result = await createPublicRestaurantQPayInvoice(token, {
@@ -429,7 +428,8 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
 
   const checkPaymentStatus = useCallback(
     async (silent = false) => {
-      if (!paymentInvoiceId || paymentInvoiceStatus !== "PENDING") return;
+      if (!paymentInvoiceId || paymentInvoiceStatus === "EXPIRED" || pendingPaymentCheck.current) return;
+      pendingPaymentCheck.current = true;
       if (!silent) setCheckingPayment(true);
       try {
         const result = await getPublicRestaurantQPayStatus(
@@ -439,12 +439,12 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
         setPaymentInvoice(result);
         setPaymentMessage(result.message);
         if (result.status === "PAID" && result.ticket) {
-          setSuccessTicket(result.ticket);
+          setCompletedOrder(result);
           setCart([]);
           setOrderNote("");
           setPaymentInvoice(null);
           setPaymentMessage("");
-          setActiveSheet(null);
+          setActiveSheet(result.ebarimt || result.ebarimtPending ? "receipt" : null);
           await loadMenu();
         } else if (result.status === "EXPIRED") {
           setError(result.message);
@@ -456,6 +456,7 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
             : "Minu төлбөр шалгахад алдаа гарлаа",
         );
       } finally {
+        pendingPaymentCheck.current = false;
         if (!silent) setCheckingPayment(false);
       }
     },
@@ -463,13 +464,34 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
   );
 
   useEffect(() => {
-    if (!paymentInvoiceId || paymentInvoiceStatus !== "PENDING") return;
+    if (!paymentInvoiceId || paymentInvoiceStatus === "EXPIRED") return;
     void checkPaymentStatus(true);
     const timer = window.setInterval(() => {
       void checkPaymentStatus(true);
     }, 3000);
     return () => window.clearInterval(timer);
   }, [checkPaymentStatus, paymentInvoiceId, paymentInvoiceStatus]);
+
+  const receiptInvoiceId = completedOrder?.ebarimtPending ? completedOrder.invoiceId : null;
+  useEffect(() => {
+    if (!receiptInvoiceId) return;
+    let active = true;
+    let checking = false;
+    const refreshReceipt = async () => {
+      if (checking) return;
+      checking = true;
+      try {
+        const latest = await getPublicRestaurantQPayStatus(token, receiptInvoiceId);
+        if (active && latest.ticket) setCompletedOrder(latest);
+      } catch {
+        // Keep the completed payment visible while eBarimt becomes available.
+      } finally {
+        checking = false;
+      }
+    };
+    const timer = window.setInterval(() => void refreshReceipt(), 3_000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [receiptInvoiceId, token]);
 
   if (loading) {
     return (
@@ -527,13 +549,18 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
             </div>
           ) : null}
 
-          {successTicket ? (
-            <div className="mt-3 flex items-start gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold leading-5 text-emerald-800">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>
-                Захиалга касс болон гал тогоо руу илгээгдлээ. Захиалгын №:{" "}
-                {successTicket.ticketNo}
-              </span>
+          {completedOrder?.ticket ? (
+            <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm font-semibold leading-5 text-emerald-800">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0" />
+                <span>Төлбөр амжилттай · {completedOrder.ticket.ticketNo}</span>
+              </div>
+              {completedOrder.ebarimt || completedOrder.ebarimtPending ? (
+                <button type="button" onClick={() => setActiveSheet("receipt")}
+                  className="shrink-0 rounded-md px-2 py-1 underline underline-offset-2">
+                  eBarimt харах
+                </button>
+              ) : null}
             </div>
           ) : null}
 
@@ -817,9 +844,38 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
           </label>
         </QrMenuDialog>
       )}
+      {activeSheet === "receipt" && completedOrder ? (
+        <QrMenuDialog
+          title="Төлбөр амжилттай"
+          subtitle={completedOrder.receiptNo ? `Баримт № ${completedOrder.receiptNo}` : menu.table.label}
+          onClose={() => setActiveSheet(null)}
+          footer={
+            <button type="button" onClick={() => setActiveSheet(null)}
+              className="min-h-12 w-full rounded-xl bg-slate-950 px-4 text-sm font-bold text-white">
+              Хаах
+            </button>
+          }
+        >
+          {completedOrder.ebarimt?.qrData ? (
+            <div className="flex flex-col items-center gap-3 py-4 text-center">
+              <p className="text-sm font-semibold text-slate-800">eBarimt апп-аараа QR кодыг уншуулна уу</p>
+              <div className="rounded-xl bg-white p-3" aria-label="eBarimt баримтын QR код">
+                <QrGenerator value={completedOrder.ebarimt.qrData} size={200} level="M" />
+              </div>
+              {completedOrder.ebarimt.lottery ? (
+                <p className="text-xs text-slate-600">Сугалааны дугаар {completedOrder.ebarimt.lottery}</p>
+              ) : null}
+            </div>
+          ) : (
+            <p role="status" className="py-5 text-center text-sm text-slate-600">
+              {completedOrder.ebarimtPending ? "eBarimt бэлтгэж байна…" : "eBarimt-ын QR код одоогоор бэлэн биш байна."}
+            </p>
+          )}
+        </QrMenuDialog>
+      ) : null}
       {activeSheet === "payment" && paymentInvoice && (
         <QrMenuDialog
-          title="Төлөх"
+          title={paymentInvoice.status === "PAID" ? "Төлбөр амжилттай" : "Төлөх"}
           subtitle={`Ширээ ${menu.table.label}`}
           onClose={() => setActiveSheet(null)}
           footer={
@@ -839,9 +895,7 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
               <button
                 type="button"
                 onClick={() => void checkPaymentStatus(false)}
-                disabled={
-                  checkingPayment || paymentInvoice.status !== "PENDING"
-                }
+                disabled={checkingPayment}
                 className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-slate-950 px-4 text-sm font-bold text-white disabled:opacity-50"
               >
                 {checkingPayment ? (
@@ -873,7 +927,7 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
               {error}
             </p>
           )}
-          {hasBankDeepLinks ? (
+          {paymentInvoice.status !== "PENDING" ? null : hasBankDeepLinks ? (
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
               {bankDeepLinks.map((link, index) => (
                 <a

@@ -1,4 +1,5 @@
 "use client";
+import { useRestaurantQrFiscalReceipts } from "@/hooks/useRestaurantQrFiscalReceipts";
 
 import type { DeferredCardCheckout, MinuTerminalBlock } from "@mgl/types";
 import { getDeferredRestaurantCards, deferRestaurantCard, acknowledgeDeferredRestaurantCard, releaseRestaurantCardTerminal, RestaurantPosApiError } from "@/lib/restaurant-pos-api";
@@ -343,6 +344,7 @@ function SelfServiceCheckoutContent() {
   const [screen, setScreen] = useState<Screen>("welcome");
   const [orderMode, setOrderMode] = useState<OrderMode | null>(null);
   const [register, setRegister] = useState<RestaurantPosRegister | null>(null);
+  useRestaurantQrFiscalReceipts(register);
   const [shift, setShift] = useState<PosShift | null>(null);
   const [products, setProducts] = useState<RestaurantPosProduct[]>([]);
   const [menuCategories, setMenuCategories] = useState<
