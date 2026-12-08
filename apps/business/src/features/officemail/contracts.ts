@@ -1,0 +1,87 @@
+export const mailDomains = ["mglbusiness.mn", "mglstore.mn"] as const;
+export const userRoles = ["user", "admin"] as const;
+export const userStatuses = ["pending", "active", "disabled"] as const;
+export const mailFolders = ["inbox", "sent", "drafts", "trash"] as const;
+export const mailboxStatuses = [
+  "unprovisioned",
+  "provisioning",
+  "ready",
+  "error",
+] as const;
+
+export type MailDomain = (typeof mailDomains)[number];
+export type UserRole = (typeof userRoles)[number];
+export type UserStatus = (typeof userStatuses)[number];
+export type MailFolder = (typeof mailFolders)[number];
+export type MailboxStatus = (typeof mailboxStatuses)[number];
+
+export interface User {
+  id: string;
+  phone: string;
+  name: string;
+  role: UserRole;
+  status: UserStatus;
+  email: string | null;
+  mailboxStatus: MailboxStatus;
+}
+
+export interface SessionResponse {
+  user: User | null;
+  mailConfigured: boolean;
+  mailReady: boolean;
+}
+
+export interface LoginRequest {
+  phone: string;
+  password: string;
+}
+
+export interface AdminUserFields {
+  name: string;
+  role: UserRole;
+  status: UserStatus;
+  localPart: string | null;
+  domain: MailDomain | null;
+}
+
+export type AdminUpdateUserRequest = Partial<AdminUserFields> & { id: string };
+
+export interface MailAddress {
+  name: string;
+  address: string;
+}
+
+export interface MailMessage {
+  id: string;
+  subject: string;
+  preview: string;
+  from: MailAddress | null;
+  to: MailAddress[];
+  date: string | null;
+  isRead: boolean;
+  hasAttachments: boolean;
+}
+
+export interface MailMessageDetail extends MailMessage {
+  body: string;
+}
+
+export interface MailMessagesResponse {
+  messages: MailMessage[];
+  nextCursor: string | null;
+}
+
+export interface SendMailRequest {
+  to: string[];
+  subject: string;
+  body: string;
+}
+
+export interface SendMailResponse {
+  accepted: true;
+}
+
+export interface ApiErrorResponse {
+  error: string;
+  code: string;
+}

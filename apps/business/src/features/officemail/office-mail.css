@@ -1,0 +1,1633 @@
+.office-mail-root { min-height: 100dvh; background: #f6f8fc; color: #193342; }
+.office-mail-root {
+  --navy: #102c3c;
+  --deep: #0b2535;
+  --teal: #2563eb;
+  --ink: #193342;
+  --muted: #8596a0;
+  --line: #e8eef0;
+  --paper: #fff;
+  --bg: #f6f9f9;
+}
+.office-mail-root * {
+  box-sizing: border-box;
+}
+.office-mail-root {
+  margin: 0;
+  color: var(--ink);
+  font-family: "DM Sans", Arial, sans-serif;
+  font-size: 14px;
+}
+.office-mail-root button,
+.office-mail-root input,
+.office-mail-root textarea,
+.office-mail-root select {
+  font: inherit;
+}
+.office-mail-root button {
+  cursor: pointer;
+}
+.office-mail-root button:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.office-mail-root button:focus-visible,
+.office-mail-root input:focus-visible,
+.office-mail-root textarea:focus-visible,
+.office-mail-root select:focus-visible {
+  outline: 3px solid #8bacf7;
+  outline-offset: 2px;
+}
+.office-mail-root button {
+  border: 0;
+  background: none;
+}
+.office-mail-root .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #16394a;
+}
+.office-mail-root .brand-mark {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: #2563eb;
+  color: #fff;
+}
+.office-mail-root .brand b {
+  display: block;
+  font-family: Manrope, sans-serif;
+  font-weight: 800;
+  font-size: 17px;
+  line-height: 1;
+  letter-spacing: 0.04em;
+}
+.office-mail-root .brand small {
+  display: block;
+  font-size: 8px;
+  letter-spacing: 0.2em;
+  font-weight: 700;
+  margin-top: 5px;
+}
+.office-mail-root .brand-light {
+  color: white;
+}
+.office-mail-root .brand-light .brand-mark {
+  background: #2563eb;
+}
+.office-mail-root .auth-shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 47% 53%;
+  background: #fff;
+}
+.office-mail-root .auth-visual {
+  min-height: 100vh;
+  background: #102c42;
+  color: #fff;
+  position: relative;
+  overflow: hidden;
+  padding: 42px 9%;
+  display: flex;
+  flex-direction: column;
+}
+.office-mail-root .visual-content {
+  margin: auto 0;
+  position: relative;
+  z-index: 1;
+  padding-top: 45px;
+}
+.office-mail-root .eyebrow,
+.office-mail-root .section-kicker,
+.office-mail-root .form-kicker {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.15em;
+}
+.office-mail-root .eyebrow {
+  color: #9fb5d8;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.office-mail-root .eyebrow span {
+  width: 25px;
+  height: 1px;
+  background: #7195cc;
+}
+.office-mail-root .visual-content h1 {
+  font-family: Manrope, sans-serif;
+  font-size: clamp(35px, 4vw, 57px);
+  letter-spacing: -0.055em;
+  line-height: 1.18;
+  margin: 24px 0 18px;
+}
+.office-mail-root .visual-content h1 em {
+  font-style: normal;
+  color: #c7d8ff;
+}
+.office-mail-root .visual-content > p {
+  color: #aabbd0;
+  font-size: 15px;
+  line-height: 1.8;
+  max-width: 350px;
+}
+.office-mail-root .visual-bottom {
+  display: flex;
+  justify-content: space-between;
+  color: #78969f;
+  font-size: 9px;
+  letter-spacing: 0.15em;
+  font-weight: 700;
+}
+.office-mail-root .visual-art {
+  position: relative;
+  height: 260px;
+  width: 360px;
+  max-width: 100%;
+  margin: 20px auto 4px;
+}
+.office-mail-root .art-orbit {
+  position: absolute;
+  border: 1px solid #ffffff10;
+  border-radius: 50%;
+  left: 50%;
+  top: 49%;
+  transform: translate(-50%, -50%);
+}
+.office-mail-root .orbit-one {
+  width: 290px;
+  height: 290px;
+}
+.office-mail-root .orbit-two {
+  width: 230px;
+  height: 230px;
+}
+.office-mail-root .art-card {
+  position: absolute;
+  border-radius: 15px;
+}
+.office-mail-root .art-back {
+  width: 215px;
+  height: 140px;
+  background: #7187a9;
+  opacity: 0.25;
+  transform: rotate(-12deg);
+  left: 55px;
+  top: 51px;
+}
+.office-mail-root .art-front {
+  width: 235px;
+  height: 160px;
+  background: #fff;
+  left: 76px;
+  top: 53px;
+  padding: 20px;
+  box-shadow: 0 25px 60px #03192370;
+  transform: rotate(3deg);
+}
+.office-mail-root .art-card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.office-mail-root .art-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: #e7efff;
+  color: #2563eb;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 11px;
+}
+.office-mail-root .art-card-top i {
+  display: block;
+  width: 70px;
+  height: 5px;
+  border-radius: 4px;
+  background: #c0d1d2;
+  margin: 5px 0;
+}
+.office-mail-root .art-card-top i + i {
+  width: 45px;
+  background: #e7eeee;
+}
+.office-mail-root .art-check {
+  margin-left: auto;
+  background: #e7efff;
+  color: #2563eb;
+  border-radius: 50%;
+  padding: 4px;
+  height: 22px;
+}
+.office-mail-root .art-line {
+  height: 5px;
+  width: 75%;
+  background: #edf2f2;
+  border-radius: 5px;
+  margin-top: 10px;
+}
+.office-mail-root .art-line.long {
+  width: 100%;
+  margin-top: 20px;
+}
+.office-mail-root .art-line.short {
+  width: 50%;
+}
+.office-mail-root .art-footer {
+  display: flex;
+  gap: 6px;
+  margin-top: 18px;
+}
+.office-mail-root .art-footer span {
+  width: 38px;
+  height: 12px;
+  border-radius: 4px;
+  background: #e7efff;
+}
+.office-mail-root .art-footer span + span {
+  background: #f1f4f4;
+}
+.office-mail-root .art-mail,
+.office-mail-root .art-spark {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 10px 30px #061f2c55;
+}
+.office-mail-root .art-mail {
+  right: 25px;
+  top: 32px;
+  width: 55px;
+  height: 55px;
+  background: #2563eb;
+  border-radius: 17px;
+  transform: rotate(9deg);
+}
+.office-mail-root .art-spark {
+  left: 38px;
+  bottom: 36px;
+  width: 37px;
+  height: 37px;
+  border-radius: 12px;
+  background: #fff;
+  color: #2563eb;
+}
+.office-mail-root .auth-main {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 70px 12%;
+}
+.office-mail-root .auth-content {
+  width: 100%;
+  max-width: 400px;
+}
+.office-mail-root .auth-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+  background: #edf3ff;
+  color: #2563eb;
+  display: grid;
+  place-items: center;
+  margin-bottom: 30px;
+}
+.office-mail-root .form-kicker,
+.office-mail-root .section-kicker {
+  color: #2563eb;
+}
+.office-mail-root .auth-content h2,
+.office-mail-root .section-heading h1,
+.office-mail-root .list-title h1 {
+  font-family: Manrope, sans-serif;
+  letter-spacing: -0.045em;
+  color: #183747;
+}
+.office-mail-root .auth-content h2 {
+  font-size: 30px;
+  line-height: 1.25;
+  margin: 13px 0 9px;
+}
+.office-mail-root .form-subtitle {
+  color: #8a9ba3;
+  line-height: 1.7;
+  margin: 0 0 32px;
+}
+.office-mail-root .auth-form,
+.office-mail-root .modal form {
+  display: grid;
+  gap: 20px;
+}
+.office-mail-root label {
+  display: grid;
+  gap: 9px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #304c59;
+}
+.office-mail-root input,
+.office-mail-root textarea,
+.office-mail-root select {
+  width: 100%;
+  border: 1px solid #dfe8e9;
+  border-radius: 8px;
+  padding: 14px;
+  color: #24414e;
+  background: #fff;
+  outline: none;
+}
+.office-mail-root input::placeholder,
+.office-mail-root textarea::placeholder {
+  color: #a9b7bc;
+}
+.office-mail-root input:focus,
+.office-mail-root textarea:focus,
+.office-mail-root select:focus {
+  border-color: #729af2;
+}
+.office-mail-root .primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: #2563eb;
+  color: #fff;
+  border-radius: 8px;
+  padding: 13px 18px;
+  font-weight: 700;
+}
+.office-mail-root .primary:hover,
+.office-mail-root .compose-button:hover {
+  background: #1d4ed8;
+}
+.office-mail-root .full {
+  width: 100%;
+  min-height: 49px;
+}
+.office-mail-root .auth-switch {
+  text-align: center;
+  color: #91a0a6;
+  font-size: 12px;
+  margin-top: 25px;
+}
+.office-mail-root .auth-switch button,
+.office-mail-root .text-button {
+  color: #2563eb;
+  font-weight: 700;
+  padding: 4px;
+}
+.office-mail-root .auth-help {
+  border-top: 1px solid #edf1f1;
+  margin-top: 38px;
+  padding-top: 24px;
+  color: #a4b2b6;
+  font-size: 11px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.office-mail-root .auth-help svg {
+  color: #94aad2;
+}
+.office-mail-root .auth-footer {
+  position: absolute;
+  bottom: 32px;
+  left: 9%;
+  right: 9%;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 10px;
+  color: #a6b2b7;
+}
+.office-mail-root .mobile-brand {
+  display: none;
+}
+.office-mail-root .error {
+  color: #b34c4c;
+  background: #fff3f2;
+  border-radius: 8px;
+  padding: 11px 13px;
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 0;
+}
+.office-mail-root .loading-page {
+  min-height: 100vh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 10px;
+  color: #80949b;
+}
+.office-mail-root .workspace {
+  height: 100vh;
+  min-height: 600px;
+  display: flex;
+  background: #fff;
+  overflow: hidden;
+}
+.office-mail-root .sidebar {
+  width: 238px;
+  flex: none;
+  background: #102f40;
+  color: #b1c5ca;
+  display: flex;
+  flex-direction: column;
+  padding: 29px 16px 17px;
+}
+.office-mail-root .sidebar-brand {
+  padding: 0 9px 37px;
+  display: flex;
+  justify-content: space-between;
+}
+.office-mail-root .sidebar .brand-mark {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+}
+.office-mail-root .compose-button {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  background: #2563eb;
+  color: #fff;
+  border-radius: 8px;
+  padding: 14px;
+  font-weight: 700;
+  margin-bottom: 39px;
+}
+.office-mail-root .nav-label {
+  font-size: 9px;
+  letter-spacing: 0.13em;
+  color: #78959e;
+  font-weight: 700;
+  padding: 0 12px;
+  margin-bottom: 13px;
+}
+.office-mail-root .nav-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  color: #acc1c6;
+  border-radius: 7px;
+  padding: 12px;
+  font-size: 13px;
+}
+.office-mail-root .nav-item.active {
+  background: #243f58;
+  color: #fff;
+  font-weight: 700;
+}
+.office-mail-root .nav-item.active svg {
+  color: #a9c5ff;
+}
+.office-mail-root .nav-item:hover {
+  background: #243f58;
+}
+.office-mail-root .nav-chevron {
+  margin-left: auto;
+}
+.office-mail-root .manage-label {
+  margin-top: 36px;
+}
+.office-mail-root .sidebar-bottom {
+  margin-top: auto;
+}
+.office-mail-root .sidebar-status {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  background: #1a374d;
+  border: 1px solid #304d65;
+  border-radius: 8px;
+  padding: 13px 10px;
+  margin-bottom: 18px;
+}
+.office-mail-root .sidebar-status b,
+.office-mail-root .sidebar-status small,
+.office-mail-root .sidebar-profile b,
+.office-mail-root .sidebar-profile small {
+  display: block;
+}
+.office-mail-root .sidebar-status b {
+  color: #e4eafa;
+  font-size: 10px;
+}
+.office-mail-root .sidebar-status small {
+  font-size: 10px;
+  margin-top: 5px;
+  color: #9baec2;
+}
+.office-mail-root .status-dot {
+  height: 7px;
+  width: 7px;
+  border-radius: 50%;
+  background: #8cb1ff;
+  margin-top: 3px;
+  flex: none;
+}
+.office-mail-root .status-dot.muted {
+  background: #e2bd70;
+}
+.office-mail-root .sidebar-profile {
+  border-top: 1px solid #30475b;
+  padding: 17px 2px 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.office-mail-root .avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  display: grid;
+  place-items: center;
+  background: #e7efff;
+  color: #2563eb;
+  font-weight: 700;
+  flex: none;
+}
+.office-mail-root .sidebar-profile > div {
+  min-width: 0;
+  flex: 1;
+}
+.office-mail-root .sidebar-profile b {
+  font-size: 12px;
+  color: #fff;
+}
+.office-mail-root .sidebar-profile small {
+  font-size: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin-top: 4px;
+  color: #9baec2;
+}
+.office-mail-root .icon-button {
+  color: inherit;
+  display: inline-grid;
+  place-items: center;
+  padding: 7px;
+  border-radius: 7px;
+}
+.office-mail-root .icon-button:hover {
+  background: #eef3fb;
+  color: #2563eb;
+}
+.office-mail-root .sidebar .icon-button:hover {
+  background: #243f58;
+  color: white;
+}
+.office-mail-root .workspace-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.office-mail-root .topbar {
+  height: 76px;
+  flex: none;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 32px;
+}
+.office-mail-root .top-title span {
+  color: #a3b1b5;
+  font-size: 11px;
+  display: block;
+  margin-bottom: 5px;
+}
+.office-mail-root .top-title b {
+  font-family: Manrope, sans-serif;
+  font-size: 14px;
+}
+.office-mail-root .top-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.office-mail-root .top-date {
+  font-size: 9px;
+  letter-spacing: 0.14em;
+  color: #a3b1b5;
+  font-weight: 700;
+}
+.office-mail-root .top-divider {
+  height: 23px;
+  width: 1px;
+  background: #e6eded;
+  margin: 0 8px;
+}
+.office-mail-root .avatar.small {
+  height: 32px;
+  width: 32px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+.office-mail-root .top-name {
+  font-size: 12px;
+  font-weight: 700;
+}
+.office-mail-root .mail-layout {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+.office-mail-root .mail-list {
+  width: 355px;
+  flex: none;
+  border-right: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+}
+.office-mail-root .list-heading {
+  padding: 33px 25px 23px;
+}
+.office-mail-root .list-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.office-mail-root .list-title h1 {
+  font-size: 24px;
+  margin: 12px 0 21px;
+}
+.office-mail-root .list-title .icon-button {
+  border: 1px solid #e8eeee;
+  color: #6f898f;
+}
+.office-mail-root .search {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: #f5f8f8;
+  border: 1px solid #edf2f2;
+  border-radius: 8px;
+  padding: 0 12px;
+  color: #9baeb1;
+}
+.office-mail-root .search input {
+  padding: 12px 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+}
+.office-mail-root .list-meta {
+  border-top: 1px solid #f0f4f4;
+  border-bottom: 1px solid #f0f4f4;
+  padding: 15px 25px;
+  display: flex;
+  justify-content: space-between;
+  color: #9aabb0;
+  font-size: 9px;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+.office-mail-root .messages {
+  overflow: auto;
+  flex: 1;
+}
+.office-mail-root .list-empty {
+  text-align: center;
+  padding: 65px 30px;
+  color: #879ba1;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.office-mail-root .list-empty b {
+  display: block;
+  color: #4a6872;
+  margin-top: 15px;
+}
+.office-mail-root .list-empty p {
+  margin: 7px 0;
+}
+.office-mail-root .empty-icon {
+  margin: auto;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: #eef3fb;
+  color: #8ba7da;
+}
+.office-mail-root .list-footer {
+  border-top: 1px solid var(--line);
+  padding: 18px 25px;
+  color: #a1b2b4;
+  font-size: 10px;
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.office-mail-root .message-row {
+  width: 100%;
+  padding: 20px 22px;
+  display: flex;
+  gap: 12px;
+  text-align: left;
+  border-bottom: 1px solid #f0f4f4;
+  color: #34515d;
+}
+.office-mail-root .message-row:hover,
+.office-mail-root .message-row.selected {
+  background: #f2f6fd;
+}
+.office-mail-root .message-copy {
+  min-width: 0;
+  display: grid;
+  gap: 7px;
+  flex: 1;
+}
+.office-mail-root .message-copy > span:last-child {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: #91a3a8;
+  font-size: 11px;
+}
+.office-mail-root .message-copy strong {
+  font-size: 12px;
+}
+.office-mail-root .message-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 5px;
+  font-size: 12px;
+}
+.office-mail-root .message-top small {
+  font-size: 9px;
+  color: #a0afb3;
+}
+.office-mail-root .reading {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+  background: #fcfdfd;
+  display: flex;
+  flex-direction: column;
+}
+.office-mail-root .reading-empty {
+  margin: auto;
+  text-align: center;
+  padding: 30px;
+}
+.office-mail-root .reading-empty h2 {
+  font-family: Manrope, sans-serif;
+  font-size: 19px;
+  letter-spacing: -0.03em;
+  margin: 25px 0 10px;
+}
+.office-mail-root .reading-empty p {
+  color: #9aadb1;
+  line-height: 1.8;
+  font-size: 12px;
+}
+.office-mail-root .empty-illustration {
+  width: 200px;
+  height: 170px;
+  position: relative;
+  margin: auto;
+}
+.office-mail-root .illustration-ring {
+  position: absolute;
+  border-radius: 50%;
+  border: 1px solid #e5ebf5;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}
+.office-mail-root .ring-one {
+  width: 164px;
+  height: 164px;
+}
+.office-mail-root .ring-two {
+  width: 124px;
+  height: 124px;
+  background: #f3f6fb;
+}
+.office-mail-root .illustration-envelope {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) rotate(-7deg);
+  width: 75px;
+  height: 75px;
+  border-radius: 23px;
+  background: #e2ebfb;
+  color: #6992d7;
+  display: grid;
+  place-items: center;
+  box-shadow: 0 10px 30px #b9cbed66;
+}
+.office-mail-root .illustration-spark {
+  position: absolute;
+  right: 23px;
+  top: 32px;
+  color: #7199db;
+}
+.office-mail-root .reading-hint {
+  margin-top: 26px;
+  font-size: 9px;
+  color: #acbdbf;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+.office-mail-root .reading-hint span {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: #8ba9df;
+  border-radius: 50%;
+  margin-right: 5px;
+}
+.office-mail-root .reading-footer {
+  padding: 20px;
+  text-align: center;
+  color: #c2cecf;
+  letter-spacing: 0.12em;
+  font-size: 9px;
+}
+.office-mail-root .reading-footer span {
+  margin: 0 7px;
+}
+.office-mail-root .reading-toolbar {
+  padding: 25px 36px;
+  border-bottom: 1px solid var(--line);
+  font-size: 10px;
+  color: #a0b1b4;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+.office-mail-root .message-detail {
+  padding: 38px;
+  overflow: auto;
+}
+.office-mail-root .message-detail h2 {
+  font-family: Manrope, sans-serif;
+  font-size: 24px;
+}
+.office-mail-root .detail-sender {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin: 30px 0;
+}
+.office-mail-root .detail-sender b,
+.office-mail-root .detail-sender small {
+  display: block;
+}
+.office-mail-root .detail-sender small {
+  color: #95a7aa;
+  margin-top: 5px;
+}
+.office-mail-root .message-body {
+  white-space: pre-wrap;
+  line-height: 1.8;
+}
+.office-mail-root .notice {
+  background: #edf3ff;
+  color: #315da9;
+  padding: 12px 25px;
+  display: flex;
+  justify-content: space-between;
+}
+.office-mail-root .notice button {
+  color: inherit;
+}
+.office-mail-root .admin-content {
+  padding: 38px;
+  overflow: auto;
+  background: #fafcfc;
+  flex: 1;
+}
+.office-mail-root .section-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 30px;
+}
+.office-mail-root .section-heading h1 {
+  font-size: 27px;
+  margin: 10px 0;
+}
+.office-mail-root .section-heading p {
+  color: #90a2a7;
+}
+.office-mail-root .count-badge {
+  border: 1px solid #e1ecea;
+  border-radius: 20px;
+  padding: 8px 13px;
+  font-size: 11px;
+  color: #6e898b;
+}
+.office-mail-root .admin-table {
+  background: #fff;
+  border: 1px solid #eaf0f0;
+  border-radius: 10px;
+  overflow: auto;
+}
+.office-mail-root .table-head,
+.office-mail-root .table-row {
+  min-width: 700px;
+  display: grid;
+  grid-template-columns: 1.4fr 1.5fr 0.8fr 1fr 55px;
+  align-items: center;
+  gap: 15px;
+  padding: 17px 22px;
+}
+.office-mail-root .table-head {
+  font-size: 9px;
+  letter-spacing: 0.1em;
+  color: #9aadb0;
+  border-bottom: 1px solid #edf2f2;
+  font-weight: 700;
+}
+.office-mail-root .table-row {
+  font-size: 12px;
+  border-bottom: 1px solid #f1f4f4;
+}
+.office-mail-root .person {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.office-mail-root .person b,
+.office-mail-root .person small {
+  display: block;
+}
+.office-mail-root .person small {
+  color: #98aaad;
+  margin-top: 5px;
+}
+.office-mail-root .pill {
+  display: inline-block;
+  border-radius: 20px;
+  padding: 6px 9px;
+  background: #fff5e4;
+  color: #b98b3a;
+  font-style: normal;
+  font-size: 10px;
+}
+.office-mail-root .pill-active {
+  background: #eaf1ff;
+  color: #315da9;
+}
+.office-mail-root .table-empty {
+  text-align: center;
+  padding: 50px;
+  color: #9aabad;
+}
+.office-mail-root .modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: #0a2636a8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 20;
+}
+.office-mail-root .modal {
+  width: 100%;
+  max-width: 560px;
+  max-height: 90vh;
+  overflow: auto;
+  background: #fff;
+  border-radius: 14px;
+  padding: 27px;
+  box-shadow: 0 30px 100px #061e2d55;
+}
+.office-mail-root .small-modal {
+  max-width: 460px;
+}
+.office-mail-root .modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  margin-bottom: 25px;
+}
+.office-mail-root .modal-head h2 {
+  font-family: Manrope, sans-serif;
+  font-size: 21px;
+  margin: 8px 0 0;
+}
+.office-mail-root .modal textarea {
+  resize: vertical;
+}
+.office-mail-root .modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.office-mail-root .secondary {
+  border: 1px solid #e1eaea;
+  border-radius: 8px;
+  padding: 12px 18px;
+  color: #718b91;
+}
+.office-mail-root .modal-note {
+  font-size: 11px;
+  color: #93a6aa;
+  margin: 0;
+}
+.office-mail-root .mobile-menu,
+.office-mail-root .mobile-close,
+.office-mail-root .back-list,
+.office-mail-root .menu-overlay {
+  display: none;
+}
+.office-mail-root .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+@media (max-width: 900px) {
+  .office-mail-root .auth-shell {
+    grid-template-columns: 42% 58%;
+  }
+  .office-mail-root .auth-visual {
+    padding-left: 8%;
+    padding-right: 8%;
+  }
+  .office-mail-root .visual-content h1 {
+    font-size: 34px;
+  }
+  .office-mail-root .visual-art {
+    transform: scale(0.8);
+    transform-origin: left center;
+  }
+  .office-mail-root .mail-list {
+    width: 310px;
+  }
+  .office-mail-root .topbar {
+    padding: 0 22px;
+  }
+}
+@media (max-width: 700px) {
+  .office-mail-root .auth-shell {
+    display: block;
+  }
+  .office-mail-root .auth-visual {
+    display: none;
+  }
+  .office-mail-root .auth-main {
+    min-height: 100vh;
+    padding: 100px 25px 90px;
+  }
+  .office-mail-root .mobile-brand {
+    display: block;
+    position: absolute;
+    top: 30px;
+    left: 25px;
+  }
+  .office-mail-root .auth-footer {
+    bottom: 22px;
+    left: 25px;
+    right: 25px;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .office-mail-root .workspace {
+    min-height: 0;
+  }
+  .office-mail-root .sidebar {
+    position: fixed;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    z-index: 12;
+    transform: translateX(-100%);
+    transition: transform 0.2s;
+    width: 260px;
+  }
+  .office-mail-root .sidebar-open {
+    transform: translateX(0);
+  }
+  .office-mail-root .mobile-close,
+  .office-mail-root .mobile-menu {
+    display: inline-grid;
+  }
+  .office-mail-root .menu-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: #0a263690;
+    z-index: 11;
+  }
+  .office-mail-root .topbar {
+    height: 65px;
+    justify-content: flex-start;
+    gap: 12px;
+    padding: 0 15px;
+  }
+  .office-mail-root .top-actions {
+    margin-left: auto;
+  }
+  .office-mail-root .top-date,
+  .office-mail-root .top-divider,
+  .office-mail-root .top-name {
+    display: none;
+  }
+  .office-mail-root .mail-list {
+    width: 100%;
+    border: 0;
+  }
+  .office-mail-root .reading {
+    display: none;
+  }
+  .office-mail-root .has-selected .mail-list {
+    display: none;
+  }
+  .office-mail-root .has-selected .reading {
+    display: flex;
+  }
+  .office-mail-root .back-list {
+    display: inline-grid;
+    margin-right: 10px;
+  }
+  .office-mail-root .reading-toolbar {
+    display: flex;
+    align-items: center;
+    padding: 15px;
+  }
+  .office-mail-root .message-detail {
+    padding: 25px;
+  }
+  .office-mail-root .list-heading {
+    padding-top: 27px;
+  }
+  .office-mail-root .admin-content {
+    padding: 25px 16px;
+  }
+  .office-mail-root .section-heading {
+    align-items: start;
+    gap: 10px;
+  }
+  .office-mail-root .section-heading h1 {
+    font-size: 23px;
+  }
+  .office-mail-root .count-badge {
+    white-space: nowrap;
+  }
+  .office-mail-root .auth-content h2 {
+    font-size: 27px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .office-mail-root * {
+    scroll-behavior: auto !important;
+    transition: none !important;
+  }
+}
+
+/* Mail workspace */
+.office-mail-root .workspace {
+  background: #f6f8fc;
+  min-height: 0;
+}
+.office-mail-root .sidebar {
+  width: 240px;
+  background: #f6f8fc;
+  color: #444746;
+  padding: 16px 0 14px;
+}
+.office-mail-root .sidebar-brand {
+  padding: 0 20px 17px;
+  min-height: 58px;
+}
+.office-mail-root .sidebar .brand-light {
+  color: #444746;
+}
+.office-mail-root .sidebar .brand-light .brand-mark {
+  background: #2563eb;
+}
+.office-mail-root .compose-button {
+  width: auto;
+  align-self: flex-start;
+  margin: 0 0 22px 12px;
+  padding: 17px 22px;
+  border-radius: 16px;
+  background: #c2e7ff;
+  color: #17304b;
+  box-shadow: 0 1px 2px #00000012;
+}
+.office-mail-root .compose-button:hover {
+  background: #b5ddf8;
+  box-shadow: 0 2px 6px #00000020;
+}
+.office-mail-root .nav-label {
+  color: #747775;
+  padding-left: 26px;
+}
+.office-mail-root .nav-item {
+  color: #444746;
+  border-radius: 0 22px 22px 0;
+  padding: 10px 26px;
+  width: 95%;
+}
+.office-mail-root .nav-item.active {
+  background: #d3e3fd;
+  color: #001d35;
+}
+.office-mail-root .nav-item.active svg {
+  color: #001d35;
+}
+.office-mail-root .nav-item:hover {
+  background: #e8edf5;
+}
+.office-mail-root .sidebar-status {
+  margin: 0 12px 12px;
+  background: #eef2f8;
+  border: 0;
+}
+.office-mail-root .sidebar-status b {
+  color: #445566;
+}
+.office-mail-root .sidebar-status small {
+  color: #728297;
+}
+.office-mail-root .sidebar-profile {
+  border-color: #e2e7ee;
+  padding: 14px 16px 0;
+}
+.office-mail-root .sidebar-profile b {
+  color: #303d4b;
+}
+.office-mail-root .sidebar-profile small {
+  color: #788b99;
+}
+.office-mail-root .sidebar .icon-button:hover {
+  background: #e5ebf4;
+  color: #243b53;
+}
+.office-mail-root .workspace-main {
+  padding-right: 16px;
+}
+.office-mail-root .topbar {
+  height: 64px;
+  border: 0;
+  padding: 0 12px 0 0;
+  gap: 24px;
+}
+.office-mail-root .top-search {
+  width: min(720px, 70%);
+  height: 48px;
+  border: 0;
+  border-radius: 26px;
+  background: #eaf1fb;
+  padding: 0 18px;
+  color: #5f6368;
+}
+.office-mail-root .top-search:focus-within {
+  background: white;
+  box-shadow: 0 1px 6px #0002;
+}
+.office-mail-root .top-search input {
+  font-size: 14px;
+}
+.office-mail-root .top-actions {
+  margin-left: auto;
+}
+.office-mail-root .top-date,
+.office-mail-root .top-divider,
+.office-mail-root .top-name {
+  display: none;
+}
+.office-mail-root .mail-layout {
+  background: white;
+  border-radius: 16px;
+  margin-bottom: 16px;
+  overflow: hidden;
+}
+.office-mail-root .mail-list {
+  width: 100%;
+  border: 0;
+}
+.office-mail-root .mail-layout .reading {
+  display: none;
+}
+.office-mail-root .mail-layout.has-selected .mail-list {
+  display: none;
+}
+.office-mail-root .mail-layout.has-selected .reading {
+  display: flex;
+  background: white;
+}
+.office-mail-root .list-heading {
+  padding: 21px 24px 8px;
+}
+.office-mail-root .list-title h1 {
+  font-size: 20px;
+  margin: 0;
+}
+.office-mail-root .list-title .icon-button {
+  border: 0;
+}
+.office-mail-root .list-heading .section-kicker {
+  display: none;
+}
+.office-mail-root .list-meta {
+  padding: 15px 24px;
+  color: #1a5fc8;
+  border-top: 0;
+  border-bottom: 1px solid #e5e9ef;
+  font-size: 11px;
+  letter-spacing: 0;
+}
+.office-mail-root .list-meta span {
+  position: relative;
+}
+.office-mail-root .list-meta span:after {
+  content: "";
+  position: absolute;
+  bottom: -16px;
+  left: 0;
+  width: 100%;
+  height: 3px;
+  border-radius: 3px;
+  background: #2563eb;
+}
+.office-mail-root .message-row {
+  display: flex;
+  padding: 0 22px;
+  min-height: 43px;
+  align-items: center;
+  gap: 15px;
+  border-bottom: 1px solid #eef0f3;
+}
+.office-mail-root .message-row:hover {
+  background: #f7f9fc;
+  box-shadow: 0 1px 3px #0002;
+}
+.office-mail-root .message-avatar {
+  display: none;
+}
+.office-mail-root .message-copy {
+  display: grid;
+  grid-template-columns: 200px minmax(120px, max-content) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+}
+.office-mail-root .message-copy strong,
+.office-mail-root .message-top {
+  font-size: 13px;
+}
+.office-mail-root .message-copy > span:last-child {
+  font-size: 13px;
+}
+.office-mail-root .message-top small {
+  position: absolute;
+  right: 45px;
+  background: inherit;
+}
+.office-mail-root .message-row {
+  position: relative;
+  padding-right: 145px;
+}
+.office-mail-root .message-top b,
+.office-mail-root .message-copy strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.office-mail-root .list-footer {
+  display: none;
+}
+.office-mail-root .list-empty {
+  padding: 90px 20px;
+}
+.office-mail-root .load-more {
+  margin: 18px 24px;
+}
+.office-mail-root .reading-toolbar {
+  padding: 12px 22px;
+  display: flex;
+  align-items: center;
+}
+.office-mail-root .back-list {
+  display: inline-grid;
+  margin-right: 12px;
+}
+.office-mail-root .message-detail {
+  padding: 18px 70px;
+}
+.office-mail-root .reply-button {
+  margin-top: 30px;
+  border-radius: 20px;
+}
+.office-mail-root .reading-footer {
+  display: none;
+}
+.office-mail-root .admin-content {
+  background: white;
+  margin-bottom: 16px;
+  border-radius: 16px;
+}
+.office-mail-root .admin-table {
+  box-shadow: none;
+}
+.office-mail-root .compose-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  pointer-events: none;
+}
+.office-mail-root .compose-modal {
+  pointer-events: auto;
+  position: absolute;
+  right: 35px;
+  bottom: 0;
+  width: 560px;
+  max-width: calc(100vw - 40px);
+  max-height: calc(100vh - 85px);
+  padding: 0 20px 20px;
+  border-radius: 10px 10px 0 0;
+  box-shadow: 0 5px 25px #0004;
+}
+.office-mail-root .compose-modal .modal-head {
+  background: #f2f6fc;
+  margin: 0 -20px 18px;
+  padding: 14px 20px;
+  align-items: center;
+}
+.office-mail-root .compose-modal .modal-head h2 {
+  font-size: 14px;
+  margin: 0;
+}
+.office-mail-root .compose-modal .modal-head .section-kicker {
+  display: none;
+}
+.office-mail-root .compose-modal form {
+  gap: 12px;
+}
+.office-mail-root .compose-modal form label {
+  gap: 5px;
+}
+.office-mail-root .compose-modal input {
+  padding: 9px;
+}
+.office-mail-root .compose-modal textarea {
+  border: 0;
+  padding: 10px 0;
+  min-height: 180px;
+}
+.office-mail-root .compose-modal .modal-actions {
+  justify-content: flex-start;
+  flex-direction: row-reverse;
+}
+.office-mail-root .compose-modal .primary {
+  border-radius: 22px;
+  padding: 11px 22px;
+}
+.office-mail-root .auth-links {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 22px;
+  font-size: 12px;
+}
+.office-mail-root .auth-links a {
+  color: #2563eb;
+  text-decoration: none;
+  font-weight: 700;
+}
+.office-mail-root .auth-links a:hover {
+  text-decoration: underline;
+}
+@media (max-width: 700px) {
+  .office-mail-root .sidebar {
+    width: 260px;
+    background: #f6f8fc;
+  }
+  .office-mail-root .workspace-main {
+    padding-right: 0;
+  }
+  .office-mail-root .topbar {
+    padding: 0 12px;
+  }
+  .office-mail-root .top-search {
+    width: auto;
+    flex: 1;
+  }
+  .office-mail-root .top-actions {
+    margin-left: 0;
+  }
+  .office-mail-root .mail-layout {
+    border-radius: 0;
+    margin: 0;
+  }
+  .office-mail-root .message-row {
+    padding: 12px 18px;
+    min-height: 76px;
+  }
+  .office-mail-root .message-copy {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+  }
+  .office-mail-root .message-top small {
+    position: static;
+  }
+  .office-mail-root .message-copy > span:last-child {
+    display: block;
+    max-width: 80vw;
+  }
+  .office-mail-root .message-detail {
+    padding: 18px 24px;
+  }
+  .office-mail-root .compose-modal {
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+    max-width: 100%;
+    border-radius: 0;
+  }
+  .office-mail-root .compose-modal form {
+    height: calc(100% - 65px);
+  }
+  .office-mail-root .compose-modal textarea {
+    min-height: 120px;
+  }
+  .office-mail-root .auth-links {
+    flex-wrap: wrap;
+  }
+}
+.office-mail-root .mailbox-state {
+  display: block;
+  color: #7b8da0;
+  font-size: 10px;
+  margin-top: 5px;
+}
+.office-mail-root .table-head,
+.office-mail-root .table-row {
+  grid-template-columns: 1.3fr 1.5fr 0.7fr 0.9fr 145px;
+}
+.office-mail-root .compose-backdrop {
+  pointer-events: auto;
+}
+.office-mail-root .auth-shell {
+  display: block;
+  background: #f6f8fc;
+}
+.office-mail-root .auth-visual {
+  display: none;
+}
+.office-mail-root .auth-main {
+  min-height: 100vh;
+  padding: 100px 24px;
+}
+.office-mail-root .auth-content {
+  max-width: 450px;
+  padding: 42px;
+  background: #fff;
+  border: 1px solid #e5eaf0;
+  border-radius: 18px;
+}
+.office-mail-root .mobile-brand {
+  display: block;
+  position: absolute;
+  top: 28px;
+  left: 32px;
+}
+@media (max-width: 700px) {
+  .office-mail-root .auth-main {
+    padding: 100px 16px 95px;
+  }
+  .office-mail-root .auth-content {
+    padding: 28px 24px;
+  }
+  .office-mail-root .mobile-brand {
+    left: 22px;
+  }
+}
+
+.office-mail-root .message-row.unread { background: #fff; }
+.office-mail-root .message-row.unread .message-top b, .office-mail-root .message-row.unread strong { font-weight: 750; }
+.office-mail-root .message-body a { color: #1a73e8; text-decoration: underline; overflow-wrap: anywhere; }
