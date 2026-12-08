@@ -179,6 +179,22 @@ export default function OfficeMail() {
   const [users, setUsers] = useState<User[]>([]);
   const [adminError, setAdminError] = useState("");
   const [editing, setEditing] = useState<User | null>(null);
+  const [logoutError, setLogoutError] = useState("");
+
+  async function logout() {
+    setLogoutError("");
+    setBusy(true);
+    try {
+      await request("/api/auth/logout", { method: "POST" });
+      setSession(null);
+      setAdmin(false);
+      setUsers([]);
+    } catch (error) {
+      setLogoutError(error instanceof Error ? error.message : "Гарч чадсангүй. Дахин оролдоно уу.");
+    } finally {
+      setBusy(false);
+    }
+  }
 
   const loadSession = useCallback(async () => {
     try {
@@ -571,13 +587,16 @@ export default function OfficeMail() {
       <main className="loading-page">
         <Brand />
         <h2>Бүртгэлийн хүсэлт хүлээгдэж байна</h2>
+        <p>{user.name} · {user.phone}</p>
         <p>MGL бүртгэл баталгаажсан. Оффис мэйлийн эрхийг админ онооно.</p>
+        {logoutError && <p className="error" role="alert">{logoutError}</p>}
+        <button className="secondary" disabled={busy} onClick={loadSession}>
+          Эрхийг дахин шалгах
+        </button>
         <button
           className="secondary"
-          onClick={async () => {
-            await request("/api/auth/logout", { method: "POST" });
-            setSession(null);
-          }}
+          disabled={busy}
+          onClick={logout}
         >
           Гарах
         </button>
@@ -670,13 +689,12 @@ export default function OfficeMail() {
               className="icon-button"
               aria-label="Гарах"
               title="Гарах"
-              onClick={async () => {
-                await request("/api/auth/logout", { method: "POST" });
-                setSession(null);
-              }}
+              disabled={busy}
+              onClick={logout}
             >
               <LogOut size={17} />
             </button>
+            {logoutError && <p className="error" role="alert">{logoutError}</p>}
           </div>
         </div>
       </aside>

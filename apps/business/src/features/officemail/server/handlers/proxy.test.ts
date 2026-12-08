@@ -143,6 +143,22 @@ test("production preserves a bounded host-only cookie over Render's internal HTT
   }
 });
 
+test("logout accepts the empty POST stream exposed by Next.js and expires the production cookie", async () => {
+  const input = request("auth/logout", mutation("POST", ""));
+  assert.notEqual(input.body, null);
+  const response = await forwardOfficeMail(input, ["auth", "logout"], mockRuntime(async (_url, init) => {
+    assert.equal(init?.body, undefined);
+    return new Response(null, {
+      status: 204,
+      headers: { "Set-Cookie": `${cookieName}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0` },
+    });
+  }));
+  assert.equal(response.status, 204);
+  assert.match(response.headers.get("Set-Cookie") ?? "", /Max-Age=0; Secure/);
+  await assertCode(await forwardOfficeMail(request("auth/logout", mutation("POST", "{}")),
+    ["auth", "logout"], noBackend()), 400, "INVALID_INPUT");
+});
+
 test("loopback translates the cookie alias in both directions and preserves logout 204", async () => {
   const input = request("auth/logout", {
     method: "POST",

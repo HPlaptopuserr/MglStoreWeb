@@ -183,8 +183,18 @@ export async function forwardOfficeMail(request: Request, path: string[], runtim
 
   let body: string | undefined;
   const needsBody = route === "login" || route === "update" || route === "send";
-  if (needsBody || request.body) {
-    if (!needsBody) return errorResponse(400, "INVALID_INPUT", "Энэ хүсэлтэд өгөгдөл илгээх шаардлагагүй.");
+  // Next.js can expose an empty POST as a non-null stream in production.
+  if (!needsBody && request.body) {
+    try {
+      if (await readText(request.body, maxRequestBytes) !== "") {
+        return errorResponse(400, "INVALID_INPUT", "Энэ хүсэлтэд өгөгдөл илгээх шаардлагагүй.");
+      }
+    } catch (error) {
+      if (error instanceof BodyTooLarge) return errorResponse(413, "BODY_TOO_LARGE", "Хүсэлтийн хэмжээ хэтэрсэн байна.");
+      return errorResponse(400, "INVALID_INPUT", "Хүсэлтийн өгөгдөл буруу байна.");
+    }
+  }
+  if (needsBody) {
     if (!isJson(request.headers.get("Content-Type"))) {
       return errorResponse(415, "INVALID_CONTENT_TYPE", "JSON өгөгдөл илгээнэ үү.");
     }
