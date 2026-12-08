@@ -219,3 +219,14 @@ test("send is attempted once when its upstream response is uncertain", async () 
   await assertCode(result, 503, "MAIL_SEND_UNKNOWN");
   assert.equal(count, 1);
 });
+
+test("directory and billing expose only explicit server routes and queries", async () => {
+ const response = await forwardOfficeMail(request("admin/users/lookup?phone=99112233"), ["admin","users","lookup"], mockRuntime(async (url) => {
+  assert.equal(String(url), `${backend}/api/admin/users/lookup?phone=99112233`);
+  return Response.json({user:{name:"Test",phone:"99112233"}});
+ }));
+ assert.equal(response.status,200);
+ await assertCode(await forwardOfficeMail(request("admin/users/lookup?search=9911"),["admin","users","lookup"],noBackend()),400,"INVALID_QUERY");
+ await assertCode(await forwardOfficeMail(request("billing?userId=other"),["billing"],noBackend()),400,"INVALID_QUERY");
+ await assertCode(await forwardOfficeMail(request("billing/check",mutation("POST",'{}',"https://evil.example")),["billing","check"],noBackend()),403,"ORIGIN_FORBIDDEN");
+});

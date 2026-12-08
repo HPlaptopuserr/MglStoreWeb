@@ -5,6 +5,7 @@ import warehouseViewerRoutes from "./routes/operations/warehouse-viewer.routes";
 import reelUploadRoutes from "./routes/content/reel-uploads.routes";
 import { startReelUploadWorker } from "./services/reel-upload/worker";
 import "./config/env";
+import officeMailDirectoryRoutes from "./routes/officemail/directory.routes";
 import sohRoutes from "./routes/soh";
 import { processSohSchedules } from "./services/soh/reminders";
 import { organizationGroupRoutes } from "./routes/organization-groups";
@@ -175,6 +176,7 @@ app.use(
 );
 app.use(express.json({ limit: "20mb" }));
 app.use(express.urlencoded({ limit: "20mb", extended: true }));
+app.use("/internal/officemail", officeMailDirectoryRoutes);
 
 app.use(["/api", "/auth"], restrictKitchenMember);
 

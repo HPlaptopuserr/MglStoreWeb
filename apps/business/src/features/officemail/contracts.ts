@@ -1,7 +1,7 @@
 export const mailDomains = ["mglbusiness.mn", "mglstore.mn"] as const;
 export const userRoles = ["user", "admin"] as const;
 export const userStatuses = ["pending", "active", "disabled"] as const;
-export const mailFolders = ["inbox", "sent", "drafts", "trash"] as const;
+export const mailFolders = ["inbox", "sent", "drafts", "junk", "trash"] as const;
 export const mailboxStatuses = [
   "unprovisioned",
   "provisioning",

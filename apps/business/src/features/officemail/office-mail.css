@@ -1671,3 +1671,31 @@
  .office-mail-root .message-actions .secondary { padding:10px 14px; }
  .office-mail-root .list-range { margin-right:8px; font-size:.8125rem; }
 }
+
+/* Account directory and individual subscription screens share the mail palette. */
+.office-mail-root .office-card { background: #fff; border: 1px solid #dfe7f1; border-radius: 16px; padding: 24px; margin: 20px 0; }
+.office-mail-root .office-card h2 { font-size: 19px; margin: 0 0 12px; color: #193549; }
+.office-mail-root .office-card p { color: #62788a; line-height: 1.6; margin: 8px 0 16px; }
+.office-mail-root .office-card label { display: grid; gap: 8px; font-size: 13px; font-weight: 600; color: #334f62; }
+.office-mail-root .office-card input:not([type=checkbox]) { min-width: 0; border: 1px solid #d4e0ec; border-radius: 8px; padding: 12px; background: #fff; color: #193549; }
+.office-mail-root .office-card button { flex-shrink: 0; }
+.office-mail-root .office-inline-form, .office-mail-root .office-candidate { display: flex; align-items: end; gap: 16px; flex-wrap: wrap; }
+.office-mail-root .office-inline-form label { flex: 1; max-width: 350px; }
+.office-mail-root .office-candidate { margin-top: 24px; padding-top: 24px; border-top: 1px solid #e4ebf3; }
+.office-mail-root .office-candidate > label { flex: 1; min-width: 240px; }
+.office-mail-root .office-address { display: flex; align-items: center; gap: 8px; }
+.office-mail-root .office-address input { flex: 1; width: 100px; }
+.office-mail-root .office-address > span { font-size: 14px; white-space: nowrap; }
+.office-mail-root .office-card-heading { display: flex; align-items: center; justify-content: space-between; }
+.office-mail-root .office-card .billing-confirm { display: flex; align-items: center; gap: 10px; margin: 18px 0; }
+.office-mail-root .billing-confirm input { width: 18px; height: 18px; }
+.office-mail-root .billing-content { overflow-y: auto; }
+.office-mail-root .office-invoice { margin-top: 24px; }
+.office-mail-root .office-invoice img { max-width: 100%; height: auto; border: 1px solid #e4ebf3; border-radius: 12px; }
+.office-mail-root .bank-links { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 20px; }
+.office-mail-root .bank-links a { color: #235de2; background: #edf3ff; padding: 8px 14px; border-radius: 8px; }
+.office-mail-root .billing-history > div { display: flex; flex-wrap: wrap; gap: 18px; padding: 16px 0; border-bottom: 1px solid #e4ebf3; }
+.office-mail-root .reading-tools { margin-left: auto; display: flex; gap: 8px; }
+@media(max-width: 600px) { .office-mail-root .office-card { padding: 18px; } .office-mail-root .office-address { flex-wrap: wrap; } .office-mail-root .office-candidate > label { min-width: 0; width: 100%; flex-basis: 100%; } }
+
+.office-mail-root .subscription-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px; background: #edf3ff; color: #234c8c; font-size: 14px; }

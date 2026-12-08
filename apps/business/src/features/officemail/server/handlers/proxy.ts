@@ -24,7 +24,7 @@ interface Runtime {
   sameOrigin: (request: Request) => boolean;
 }
 
-type Route = "read" | "list" | "login" | "logout" | "provision" | "send" | "update";
+type Route = "read" | "list" | "login" | "logout" | "provision" | "send" | "update" | "lookup" | "body";
 
 function routeFor(request: Request, path: string[], url: URL): Route | null {
   if (!url.pathname.startsWith(apiPrefix) || path.some((part) => !simpleSegment.test(part))) return null;
@@ -39,12 +39,17 @@ function routeFor(request: Request, path: string[], url: URL): Route | null {
 
   const target = path.join("/");
   if (request.method === "GET") {
+    if (target === "admin/users/lookup") return "lookup";
+    if (target === "billing") return "read";
     if (target === "mail/messages") return "list";
     if (target === "session" || target === "admin/users") return "read";
     if (path.length === 3 && path[0] === "mail" && path[1] === "messages") return "read";
   }
   if (request.method === "PATCH" && target === "admin/users") return "update";
+  if (request.method === "PATCH" && path.length === 3 && path[0] === "mail" && path[1] === "messages") return "body";
   if (request.method === "POST") {
+    if (["admin/users/import", "billing/check", "admin/billing"].includes(target)) return "body";
+    if (target === "billing") return "provision";
     if (target === "auth/login") return "login";
     if (target === "auth/logout") return "logout";
     if (target === "mail/send") return "send";
@@ -174,15 +179,15 @@ export async function forwardOfficeMail(request: Request, path: string[], runtim
   const target = new URL(`/api/${path.map(encodeURIComponent).join("/")}`, backend.origin);
   if (url.search) {
     const keys = [...url.searchParams.keys()];
-    if (route !== "list" || url.search.length > 16 * 1024 || new Set(keys).size !== keys.length ||
-        keys.some((key) => !["folder", "search", "cursor"].includes(key))) {
+    if ((route !== "list" && route !== "lookup") || url.search.length > 16 * 1024 || new Set(keys).size !== keys.length ||
+        keys.some((key) => !(route === "lookup" ? ["phone"] : ["folder", "search", "cursor"]).includes(key))) {
       return errorResponse(400, "INVALID_QUERY", "Шүүлтүүрийн утгыг шалгана уу.");
     }
     target.search = url.search;
   }
 
   let body: string | undefined;
-  const needsBody = route === "login" || route === "update" || route === "send";
+  const needsBody = route === "login" || route === "update" || route === "send" || route === "body";
   // Next.js can expose an empty POST as a non-null stream in production.
   if (!needsBody && request.body) {
     try {

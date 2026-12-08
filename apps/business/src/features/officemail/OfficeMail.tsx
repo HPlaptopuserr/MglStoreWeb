@@ -28,6 +28,8 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  ShieldAlert,
+  CreditCard,
   Users,
   X,
 } from "lucide-react";
@@ -44,98 +46,18 @@ import { formatMessageDate, MessageContent } from "./message-content";
 import { draftHasContent, emptyDraft, messageDraft, outgoingBody, recipientAddresses, replyRecipients } from "./compose";
 import type { ComposeDraft, ComposeMode } from "./compose";
 
+import { request } from "./api";
+import { BillingPanel, ManualPaymentForm, SubscriptionNotice } from "./billing-panel";
+import { DirectorySearch } from "./directory-search";
+
 type Message = MailMessage & Partial<Pick<MailMessageDetail, "body" | "conversation" | "conversationTruncated">>;
 const folders: { id: Folder; label: string; icon: typeof Inbox }[] = [
   { id: "inbox", label: "Ирсэн", icon: Inbox },
   { id: "sent", label: "Илгээсэн", icon: Send },
   { id: "drafts", label: "Ноорог", icon: FileText },
+  { id: "junk", label: "Spam", icon: ShieldAlert },
   { id: "trash", label: "Устгасан", icon: Trash2 },
 ];
-async function request<T>(url: string, options?: RequestInit): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(url.replace(/^\/api\//, "/api/officemail/"), {
-      ...options,
-      headers: { "Content-Type": "application/json", ...options?.headers },
-    });
-  } catch {
-    throw new Error(
-      url === "/api/mail/send"
-        ? "Илгээсэн эсэхийг баталгаажуулж чадсангүй. Дахин илгээхээс өмнө Илгээсэн хавтсыг шалгана уу."
-        : "Системтэй холбогдож чадсангүй. Дахин оролдоно уу.",
-    );
-  }
-  const data: unknown = await response.json().catch(() => ({}));
-  if (!response.ok) {
-    const code =
-      typeof data === "object" &&
-      data !== null &&
-      "code" in data &&
-      typeof data.code === "string"
-        ? data.code
-        : "";
-    const retry = response.headers.get("Retry-After");
-    const retrySeconds = retry
-      ? /^\d+$/.test(retry)
-        ? Number(retry)
-        : Math.max(0, Math.ceil((Date.parse(retry) - Date.now()) / 1000))
-      : null;
-    const errors: Record<string, string> = {
-      INVALID_CREDENTIALS: "Утасны дугаар эсвэл нууц үг буруу байна.",
-      MGL_AUTH_UNAVAILABLE:
-        "MGL нэвтрэх үйлчилгээтэй холбогдож чадсангүй. Дараа дахин оролдоно уу.",
-      MGL_IDENTITY_MISMATCH:
-        "MGL бүртгэлийн мэдээлэл таарахгүй байна. Админтай холбогдоно уу.",
-      MGL_ACCOUNT_DISABLED:
-        "MGL бүртгэл идэвхгүй байна. Админтай холбогдоно уу.",
-      OFFICE_ACCOUNT_DISABLED:
-        "Оффис мэйлийн эрх идэвхгүй байна. Админтай холбогдоно уу.",
-      IDENTITY_CONFLICT:
-        "Бүртгэлийн мэдээлэл зөрж байна. Админтай холбогдоно уу.",
-      RATE_LIMITED:
-        retrySeconds !== null && Number.isFinite(retrySeconds)
-          ? `Хэт олон оролдлого хийлээ. ${retrySeconds} секундын дараа дахин оролдоно уу.`
-          : "Хэт олон оролдлого хийлээ. Түр хүлээгээд дахин оролдоно уу.",
-      SETUP_REQUIRED: "Эхлээд админ тохируулах шаардлагатай.",
-      MAIL_NOT_CONFIGURED:
-        "Имэйл үйлчилгээ холбогдоогүй байна. Админтай холбогдоно уу.",
-      MAIL_SEND_UNKNOWN:
-        "Илгээсэн эсэхийг баталгаажуулж чадсангүй. Дахин илгээхээс өмнө Илгээсэн хавтсыг шалгана уу.",
-      MAILBOX_REQUIRED:
-        "Танд имэйл хаяг оноогоогүй байна. Админтай холбогдоно уу.",
-      NEW_PASSWORD_REQUIRED: "Идэвхжүүлэхийн тулд шинэ нууц үг оруулна уу.",
-      INVALID_INPUT: "Оруулсан мэдээллээ шалгана уу.",
-      PHONE_EXISTS: "Энэ утасны дугаар бүртгэлтэй байна.",
-      MAILBOX_NOT_READY: "Шуудангийн хайрцаг сервер дээр бэлэн болоогүй байна.",
-      MAILBOX_PROVISIONING: "Хайрцаг үүсгэж байна. Түр хүлээгээд шинэчилнэ үү.",
-      MAILBOX_SECRET_UNAVAILABLE:
-        "Хайрцгийн холболтын түлхүүрийг шалгах шаардлагатай. Админтай холбогдоно уу.",
-      MAILBOX_VERIFICATION_FAILED:
-        "Сервер дээрх хайрцгийн мэдээлэл таарахгүй байна.",
-      MAIL_DOMAIN_NOT_CONFIGURED:
-        "Энэ домэйн mail server дээр тохируулагдаагүй байна.",
-      MAILBOX_ASSIGNED: "Энэ имэйл хаяг өөр хэрэглэгчид оноогдсон байна.",
-      INCOMPLETE_MAILBOX: "Имэйл хаягаа бүтнээр нь оруулна уу.",
-      INVALID_SETUP_TOKEN: "Тохиргооны түлхүүр буруу байна.",
-      BOOTSTRAP_COMPLETE: "Админ бүртгэл аль хэдийн үүссэн байна.",
-      BOOTSTRAP_UNAVAILABLE: "Админ тохируулах боломжгүй байна.",
-      AUTH_REQUIRED: "Дахин нэвтэрнэ үү.",
-      ADMIN_REQUIRED: "Админы эрх шаардлагатай.",
-      MESSAGE_NOT_FOUND: "Захидал олдсонгүй.",
-      PROVIDER_UNAVAILABLE: "Имэйл үйлчилгээтэй холбогдож чадсангүй.",
-      PROVIDER_AUTH_UNAVAILABLE:
-        "Имэйл үйлчилгээний нэвтрэлтийг шалгах шаардлагатай. Админтай холбогдоно уу.",
-      PROVIDER_RATE_LIMITED:
-        "Имэйл үйлчилгээний хүсэлтийн хязгаарт хүрлээ. Түр хүлээгээд дахин оролдоно уу.",
-      PROVIDER_REQUEST_FAILED: "Имэйл үйлчилгээ хүсэлтийг гүйцэтгэж чадсангүй.",
-      PROVIDER_RESPONSE_INVALID: "Имэйл үйлчилгээний хариуг уншиж чадсангүй.",
-    };
-    throw new Error(
-      errors[code] || "Үйлдлийг гүйцэтгэж чадсангүй. Дахин оролдоно уу.",
-    );
-  }
-  return data as T;
-}
 function Brand({ light = false }: { light?: boolean }) {
   return (
     <div className={`brand ${light ? "brand-light" : ""}`}>
@@ -188,6 +110,8 @@ export default function OfficeMail() {
   const [notice, setNotice] = useState("");
   const [menu, setMenu] = useState(false);
   const [admin, setAdmin] = useState(false);
+  const [billingOpen, setBillingOpen] = useState(false);
+  const [paymentUser, setPaymentUser] = useState<User | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [adminError, setAdminError] = useState("");
   const [editing, setEditing] = useState<User | null>(null);
@@ -428,8 +352,22 @@ export default function OfficeMail() {
       setLoadingMore(false);
     }
   }
+  async function moveMessage(destination: "inbox" | "junk" | "trash") {
+    if (!selected || busy) return;
+    setBusy(true);
+    try {
+      await request(`/api/mail/messages/${encodeURIComponent(selected.id)}`, { method: "PATCH", body: JSON.stringify({ folder: destination }) });
+      detailRequest.current++;
+      setSelected(null);
+      setDetailCache({});
+      setMailRevision(value => value + 1);
+      setNotice(destination === "junk" ? "Spam руу шилжүүллээ." : destination === "inbox" ? "Ирсэн рүү шилжүүллээ." : "Устгасан руу шилжүүллээ.");
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Шилжүүлж чадсангүй."); }
+    finally { setBusy(false); }
+  }
   async function loadUsers() {
     setAdmin(true);
+    setBillingOpen(false);
     setMenu(false);
     setAdminError("");
     try {
@@ -691,12 +629,13 @@ export default function OfficeMail() {
           {folders.map((item) => (
             <button
               key={item.id}
-              className={`nav-item ${!admin && folder === item.id ? "active" : ""}`}
+              className={`nav-item ${!admin && !billingOpen && folder === item.id ? "active" : ""}`}
               onClick={() => {
                 setFolder(item.id);
                 detailRequest.current++;
                 setSelected(null);
                 setAdmin(false);
+                setBillingOpen(false);
                 setMenu(false);
               }}
             >
@@ -717,6 +656,7 @@ export default function OfficeMail() {
             </button>
           </>
         )}
+        <button className={`nav-item ${billingOpen ? "active" : ""}`} onClick={() => { setBillingOpen(true); setAdmin(false); setMenu(false); }}><CreditCard size={18} /> Сарын төлбөр</button>
         <div className="sidebar-bottom">
           <div className="sidebar-status">
             <span
@@ -792,6 +732,7 @@ export default function OfficeMail() {
             <span className="top-name">{user.name}</span>
           </div>
         </header>
+        {session.mailReady && !billingOpen && <SubscriptionNotice onManage={() => { setBillingOpen(true); setAdmin(false); }} />}
         {notice && (
           <div className="notice" role="status">
             {notice}
@@ -800,7 +741,7 @@ export default function OfficeMail() {
             </button>
           </div>
         )}
-        {admin ? (
+        {billingOpen ? <BillingPanel /> : admin ? (
           <section className="admin-content">
             <div className="section-heading">
               <div>
@@ -815,6 +756,8 @@ export default function OfficeMail() {
                 {adminError}
               </p>
             )}
+            <DirectorySearch onAdded={async () => { await loadUsers(); await loadSession(); }} />
+            {paymentUser && <ManualPaymentForm key={paymentUser.id} user={paymentUser} onClose={() => setPaymentUser(null)} onPaid={() => { setNotice("5,000₮ төлбөр бүртгэгдэж, нэг сараар сунгалаа."); setPaymentUser(null); }} />}
             <div className="admin-table">
               <div className="table-head">
                 <span>ХЭРЭГЛЭГЧ</span>
@@ -870,6 +813,7 @@ export default function OfficeMail() {
                       >
                         Засах
                       </button>
+                      {person.mailboxStatus === "ready" && <button className="text-button" onClick={() => setPaymentUser(person)}>Төлбөр бүртгэх</button>}
                       {person.email &&
                         person.status === "active" &&
                         person.mailboxStatus !== "ready" && (
@@ -1001,6 +945,11 @@ export default function OfficeMail() {
                       <ChevronLeft size={19} />
                     </button>
                     <span>ЗАХИДАЛ</span>
+                    <div className="reading-tools">
+                      <button className="icon-button" title={folder === "junk" ? "Spam биш" : "Spam болгох"} aria-label={folder === "junk" ? "Spam биш, Ирсэн рүү шилжүүлэх" : "Spam руу шилжүүлэх"} disabled={busy || detailLoading} onClick={() => void moveMessage(folder === "junk" ? "inbox" : "junk")}><ShieldAlert size={18} /></button>
+                      {folder !== "trash" && <button className="icon-button" title="Устгасан руу шилжүүлэх" aria-label="Устгасан руу шилжүүлэх" disabled={busy || detailLoading} onClick={() => void moveMessage("trash")}><Trash2 size={18} /></button>}
+                      {folder === "trash" && <button className="text-button" disabled={busy} onClick={() => void moveMessage("inbox")}>Сэргээх</button>}
+                    </div>
                   </div>
                   <article className="message-detail">
                     <h2>{selected.subject.replace(/^(?:re:\s*)+/i, "") || "Гарчиггүй"}</h2>
