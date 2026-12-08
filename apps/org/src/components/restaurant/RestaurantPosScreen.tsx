@@ -30,7 +30,7 @@ import {
   useRef,
   useState,
 } from "react";
-import { isCashierOnlyMember } from "@mgl/types";
+import { isCashierOnlyMember, MINU_CARD_WAIT_MS, waitForMinuCardPayment, withCardPaymentDeadline } from "@mgl/types";
 import { QrGenerator } from "@mgl/ui";
 import {
   ArrowLeft,
@@ -77,6 +77,8 @@ import {
   createRestaurantQPaySale,
   enableRestaurantMenuProduct,
   getCurrentRestaurantPosShift,
+  getDeferredRestaurantCards,
+  releaseRestaurantCardTerminal,
   getRestaurantCardAttemptStatus,
   getRestaurantCashDrawerSummary,
   getRestaurantCreditCustomers,
@@ -119,6 +121,7 @@ import type {
   CardAttempt,
   CashDenominationCount,
   CashDrawerSummary,
+  MinuTerminalBlock,
   PosCreditBorrower,
   PosReceipt,
   PosShift,
@@ -708,6 +711,10 @@ function RestaurantPosContent() {
   const [qpayMessage, setQpayMessage] = useState("");
   const [cardProcessing, setCardProcessing] = useState(false);
   const [cardMessage, setCardMessage] = useState("");
+  const [cardBlockState, setCardBlockState] = useState<{ registerId: string; block: MinuTerminalBlock | null } | null>(null);
+  const [cardBlockRevision, setCardBlockRevision] = useState(0);
+  const [terminalReleaseAttemptId, setTerminalReleaseAttemptId] = useState<string | null>(null);
+  const [releasingTerminal, setReleasingTerminal] = useState(false);
   const [cardSetupProvider, setCardSetupProvider] = useState<
     "ANDROID_PGW" | "MINU_AGENT"
   >("ANDROID_PGW");
@@ -1733,6 +1740,9 @@ function RestaurantPosContent() {
       ? selectedRegister.terminalBridgeUrl
       : selectedRegister.cardTerminalId),
   );
+  const cardTerminalBlock = effectiveCardProvider === "MINU_AGENT" && cardBlockState?.registerId === selectedRegisterId
+    ? cardBlockState.block
+    : null;
   const cardTerminalLabel = effectiveCardProvider
     ? effectiveCardProvider === "ANDROID_PGW"
       ? `Android PGW · ${selectedRegister?.terminalBridgeUrl || DEFAULT_ANDROID_PGW_BRIDGE_URL}`
@@ -1760,6 +1770,7 @@ function RestaurantPosContent() {
     !qpayPaymentActive &&
     !cardProcessing &&
     !checkoutSubmitting &&
+    (paymentMethod !== "CARD" || (!cardTerminalBlock && !releasingTerminal)) &&
     !qpayFinalizing &&
     !employeeDiscountLoading &&
     !ticketSaving &&
@@ -1785,6 +1796,36 @@ function RestaurantPosContent() {
     !kitchenSubmitting &&
     !cancellingLineId &&
     !clearSubmitting;
+
+  useEffect(() => {
+    setTerminalReleaseAttemptId(null);
+  }, [paymentDialogOpen, paymentMethod, selectedRegisterId]);
+
+  useEffect(() => {
+    if (!paymentDialogOpen || paymentMethod !== "CARD" || effectiveCardProvider !== "MINU_AGENT" || !selectedRegisterId) return;
+    let active = true;
+    let loading = false;
+    const refresh = async () => {
+      if (loading) return;
+      loading = true;
+      try {
+        const result = await getDeferredRestaurantCards(selectedRegisterId);
+        if (active && result.terminalBlock !== undefined) {
+          setCardBlockState({ registerId: selectedRegisterId, block: result.terminalBlock });
+        }
+      } catch {
+        // Keep the latest known lock across temporary connection errors.
+      } finally {
+        loading = false;
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 15_000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [paymentDialogOpen, paymentMethod, effectiveCardProvider, selectedRegisterId, cardBlockRevision]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === "undefined") return;
@@ -2951,8 +2992,39 @@ function RestaurantPosContent() {
     }
   };
 
-  const authorizeCardPayment = async (amount: number): Promise<CardAttempt> => {
-    if (!selectedRegister || !user.organizationId) {
+  const releasePreviousCardPayment = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!selectedRegister || !cardTerminalBlock || terminalReleaseAttemptId !== cardTerminalBlock.attemptId ||
+        releasingTerminal || cardProcessing || checkoutSubmitting) return;
+    const form = event.currentTarget;
+    const password = new FormData(form).get("cashierPassword");
+    if (typeof password !== "string" || !password) return;
+
+    form.reset();
+    setReleasingTerminal(true);
+    setCheckoutError("");
+    setCardMessage("");
+    try {
+      await releaseRestaurantCardTerminal(selectedRegister.id, cardTerminalBlock.attemptId, password);
+      setCardBlockState(current => current?.block?.attemptId === cardTerminalBlock.attemptId
+        ? { registerId: selectedRegister.id, block: null }
+        : current);
+      setTerminalReleaseAttemptId(null);
+      setCardMessage("Терминал чөлөөлөгдлөө. Шинэ захиалгын картын төлбөр эхлүүлэх боломжтой.");
+    } catch (error) {
+      setCheckoutError(error instanceof Error ? error.message : "Терминалыг чөлөөлж чадсангүй.");
+    } finally {
+      setCardBlockRevision(revision => revision + 1);
+      setReleasingTerminal(false);
+    }
+  };
+
+  const authorizeCardPayment = async (
+    amount: number,
+    saleIdentity?: { clientSaleId: string; restaurantTicketId: string },
+  ): Promise<CardAttempt> => {
+    const organizationId = user.organizationId;
+    if (!selectedRegister || !organizationId) {
       throw new Error("POS register шаардлагатай.");
     }
     const provider = getEffectiveCardProvider(selectedRegister);
@@ -2989,17 +3061,23 @@ function RestaurantPosContent() {
     setCardMessage(cardProcessingMessage);
 
     try {
-      const attempt = await createRestaurantCardAttempt({
+      const minuDeadline = provider === "MINU_AGENT" && saleIdentity ? Date.now() + MINU_CARD_WAIT_MS : null;
+      const authorize = (signal: AbortSignal) => createRestaurantCardAttempt({
+        signal,
+        ...(provider === "MINU_AGENT" && saleIdentity ? { saleIdentity } : {}),
         amount,
         terminalId,
         bridgeUrl: shouldSendBridgeUrl
           ? selectedRegister.terminalBridgeUrl
           : null,
         registerId: selectedRegister.id,
-        organizationId: user.organizationId,
+        organizationId,
         clientBridge: useClientBridge,
         standaloneCard: !cardTerminalReady,
       });
+      const attempt = minuDeadline === null
+        ? await authorize(run.abortController.signal)
+        : await withCardPaymentDeadline(authorize, minuDeadline, run.abortController.signal);
       if (isCancelled()) throw new Error("Картын төлбөр цуцлагдлаа.");
 
       let approvedAttempt = attempt;
@@ -3028,6 +3106,10 @@ function RestaurantPosContent() {
             result: { status: "FAILED", message },
           }).catch(() => ({ ...attempt, status: "FAILED" as const, message }));
         }
+      } else if (minuDeadline !== null) {
+        approvedAttempt = await waitForMinuCardPayment({
+          attempt, deadline: minuDeadline, signal: run.abortController.signal, getStatus: getRestaurantCardAttemptStatus,
+        });
       } else {
         const maxPolls = terminalNeedsWaitingOverlay(provider) ? 150 : 8;
         for (let index = 0; index < maxPolls; index += 1) {
@@ -3066,6 +3148,7 @@ function RestaurantPosContent() {
   };
 
   const handleCheckout = async () => {
+    if (paymentMethod === "CARD" && (cardTerminalBlock || releasingTerminal)) return;
     if (!selectedRegister || !shift || !user.organizationId) {
       setCheckoutError("POS register болон нээлттэй ээлж шаардлагатай.");
       return;
@@ -3151,14 +3234,17 @@ function RestaurantPosContent() {
       }
 
       if (paymentMethod === "CARD") {
-        const cardAttempt = await authorizeCardPayment(checkoutTotal);
+        const clientSaleId = createClientSaleId();
+        const cardAttempt = await authorizeCardPayment(checkoutTotal, {
+          clientSaleId, restaurantTicketId: savedTicket.id,
+        });
         const receipt = await createRestaurantCardSale({
           shiftId: shift.id,
           branchId: selectedRegister.branchId,
           registerId: selectedRegister.id,
           organizationId: user.organizationId,
           restaurantTicketId: savedTicket.id,
-          clientSaleId: createClientSaleId(),
+          clientSaleId,
           total: checkoutTotal,
           regularCustomerPhone: checkoutEmployeeDiscount?.phone,
           note: saleNote,
@@ -3229,6 +3315,15 @@ function RestaurantPosContent() {
         ebarimtBuyer,
       );
     } catch (error) {
+      if (paymentMethod === "CARD" && effectiveCardProvider === "MINU_AGENT") {
+        const result = await getDeferredRestaurantCards(selectedRegister.id).catch(() => null);
+        if (result?.terminalBlock) {
+          setCardBlockState({ registerId: selectedRegister.id, block: result.terminalBlock });
+          setCardMessage("");
+          setCardBlockRevision(revision => revision + 1);
+          return;
+        }
+      }
       setCheckoutError(
         error instanceof Error
           ? error.message
@@ -4710,7 +4805,7 @@ function RestaurantPosContent() {
         <RestaurantBorrowerDialog organizationId={user.organizationId} onClose={() => setBorrowerDialogOpen(false)} onCreated={handleBorrowerCreated} />
       ) : null}
       {paymentDialogOpen ? (
-        <RestaurantPaymentDialog title={selectedTicketPaid ? "Төлсөн захиалга" : `${selectedPayment.label} төлбөр`} tableLabel={selectedTable.label} amount={formatMoney(total)} busy={checkoutSubmitting || cardProcessing || cardSetupSubmitting || clearSubmitting} onClose={() => setPaymentDialogOpen(false)}>
+        <RestaurantPaymentDialog title={selectedTicketPaid ? "Төлсөн захиалга" : `${selectedPayment.label} төлбөр`} tableLabel={selectedTable.label} amount={formatMoney(total)} busy={checkoutSubmitting || cardProcessing || cardSetupSubmitting || clearSubmitting || releasingTerminal} onClose={() => setPaymentDialogOpen(false)}>
           {!selectedTicketPaid ? (
             <RestaurantEmployeeDiscount
               customer={employeeDiscount}
@@ -4763,7 +4858,7 @@ function RestaurantPosContent() {
                   )}
                 </div>
 
-                {cardMessage ? (
+                {cardMessage && !cardTerminalBlock ? (
                   <p className="mt-2 rounded-lg border border-sky-300/25 bg-[#122131] px-3 py-2 text-xs font-bold leading-5 text-sky-200">
                     {cardMessage}
                   </p>
@@ -5075,10 +5170,43 @@ function RestaurantPosContent() {
                     Төлбөр баталгаажмагц шинэ хоолнууд гал тогоо руу илгээгдэнэ.
                   </p>
                 ) : null}
-                <button type="button" onClick={() => void handleCheckout()} disabled={!canCheckout} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-sky-300 px-4 text-sm font-bold text-slate-950 transition hover:bg-sky-200 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-100">
-                  {checkoutSubmitting ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <SelectedPaymentIcon aria-hidden="true" className="h-4 w-4" />}
-                  {checkoutSubmitting ? "Төлбөр бүртгэж байна..." : paymentMethod === "CARD" && !cardTerminalReady ? "Картын төлбөр бүртгэх" : selectedPayment.action}
-                </button>
+                {paymentMethod === "CARD" && cardTerminalBlock ? (
+                  terminalReleaseAttemptId === cardTerminalBlock.attemptId ? (
+                    <form onSubmit={releasePreviousCardPayment} className="space-y-3 rounded-xl border border-amber-300/40 bg-amber-300/10 p-3">
+                      <p className="text-xs text-amber-100">
+                        Терминал дээр {formatMoney(cardTerminalBlock.amount)}-ийн хүсэлт хаагдсан, мөнгө суутгагдаагүйг шалгана уу.
+                      </p>
+                      <label className="block text-xs font-bold text-amber-100">
+                        Кассын нэвтрэх нууц үг
+                        <input name="cashierPassword" type="password" autoComplete="off" maxLength={256}
+                          required disabled={releasingTerminal}
+                          className="mt-1 block w-full rounded-lg border border-white/20 bg-[#122131] px-3 py-2 text-white" />
+                      </label>
+                      <div className="flex flex-wrap gap-2">
+                        <button type="submit" disabled={releasingTerminal || checkoutSubmitting || cardProcessing}
+                          className="rounded-lg bg-amber-300 px-3 py-2 text-xs font-bold text-slate-950 disabled:opacity-60">
+                          {releasingTerminal ? "Шалгаж байна…" : "Шалгасан · Кассыг чөлөөлөх"}
+                        </button>
+                        <button type="button" disabled={releasingTerminal} className="px-3 py-2 text-xs text-slate-200"
+                          onClick={() => { setTerminalReleaseAttemptId(null); setCheckoutError(""); }}>
+                          Буцах
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <button type="button" disabled={checkoutSubmitting || cardProcessing || releasingTerminal}
+                      onClick={() => { setTerminalReleaseAttemptId(cardTerminalBlock.attemptId); setCheckoutError(""); }}
+                      className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-amber-300 px-4 text-sm font-bold text-slate-950 hover:bg-amber-200 disabled:opacity-60">
+                      <CreditCard aria-hidden="true" className="h-4 w-4" />
+                      Өмнөх гүйлгээг цуцлах
+                    </button>
+                  )
+                ) : (
+                  <button type="button" onClick={() => void handleCheckout()} disabled={!canCheckout} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-sky-300 px-4 text-sm font-bold text-slate-950 transition hover:bg-sky-200 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-100">
+                    {checkoutSubmitting ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <SelectedPaymentIcon aria-hidden="true" className="h-4 w-4" />}
+                    {checkoutSubmitting ? "Төлбөр бүртгэж байна..." : paymentMethod === "CARD" && !cardTerminalReady ? "Картын төлбөр бүртгэх" : selectedPayment.action}
+                  </button>
+                )}
                 {selectedTicketActive ? (
                   <details className="mt-4 rounded-lg border border-white/10 px-3 py-2">
                     <summary className="cursor-pointer text-xs font-semibold text-slate-400 transition hover:text-slate-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300">Захиалга цуцлах</summary>

@@ -9,6 +9,7 @@ import { CardRecoveryError } from "../../../services/card-payment-recovery";
 import { minuCardInvoice, reconcileMinuCardAttempt } from "../../../services/minu-card-reconciliation";
 import { isPaymentRequestId } from "../../../services/payment-request-identity";
 import { randomUUID } from "node:crypto";
+import { isUsableCardConfig, resolveOrganizationCardTerminalFallback } from "./card-terminal-config";
 
 const router: ExpressRouter = Router();
 const releaseAttemptLimiter = rateLimit({
@@ -36,9 +37,16 @@ async function registerFor(value: unknown, actor: AuthUser) {
   return register;
 }
 
-function terminalBlockFilter(register: Awaited<ReturnType<typeof registerFor>>): Prisma.CardPaymentAttemptWhereInput {
+async function resolveMinuTerminalId(register: Awaited<ReturnType<typeof registerFor>>) {
+  const config = isUsableCardConfig(register) ? register : await resolveOrganizationCardTerminalFallback({
+    organizationId: register.organizationId, currentRegisterId: register.id,
+  });
+  return config?.cardProviderType === "MINU_AGENT" ? config.cardTerminalId : null;
+}
+
+function terminalBlockFilter(organizationId: string, terminalId: string): Prisma.CardPaymentAttemptWhereInput {
   return {
-    organizationId: register.organizationId, terminalId: register.cardTerminalId ?? "",
+    organizationId, terminalId,
     consumedAt: null, saleReference: null, status: { in: ["PENDING", "FAILED"] },
     AND: [
       { providerPayload: { path: ["provider"], equals: "MINU_AGENT" } },
@@ -57,9 +65,10 @@ router.get("/pos/payments/card/deferred", async (req, res) => {
       registerId: register.id, organizationId: register.organizationId, consumedAt: null, saleReference: null,
       providerPayload: { path: ["deferredCheckout", "active"], equals: true },
     }, orderBy: { createdAt: "asc" }, take: 100 });
-    const terminalBlock: MinuTerminalBlock | null = register.cardEnabled && register.cardTerminalId && register.cardProviderType === "MINU_AGENT"
+    const terminalId = await resolveMinuTerminalId(register);
+    const terminalBlock: MinuTerminalBlock | null = terminalId
       ? await prisma.cardPaymentAttempt.findFirst({
-          where: terminalBlockFilter(register), orderBy: { createdAt: "asc" },
+          where: terminalBlockFilter(register.organizationId, terminalId), orderBy: { createdAt: "asc" },
           select: { id: true, amount: true },
         }).then(row => row ? { attemptId: row.id, amount: Number(row.amount) } : null)
       : null;
@@ -79,9 +88,10 @@ router.post("/pos/payments/card/terminal-block/:attemptId/release", releaseAttem
     const id = String(req.params.attemptId);
     if (!isPaymentRequestId(id) || req.body?.confirmedTerminalClosedAndUnpaid !== true)
       throw new CardRecoveryError(400, "Терминал дээр өмнөх хүсэлт хаагдсан, суутгал хийгдээгүйг баталгаажуулна уу.");
-    if (!register.cardEnabled || register.cardProviderType !== "MINU_AGENT" || !register.cardTerminalId)
+    const terminalId = await resolveMinuTerminalId(register);
+    if (!terminalId)
       throw new CardRecoveryError(409, "Minu картын терминалаа шалгана уу.");
-    const filter = { ...terminalBlockFilter(register), id };
+    const filter = { ...terminalBlockFilter(register.organizationId, terminalId), id };
     const original = await prisma.cardPaymentAttempt.findFirst({ where: filter });
     if (!original) throw new CardRecoveryError(409, "Өмнөх хүсэлтийн төлөв өөрчлөгдсөн. Дахин шалгана уу.");
     if (Date.now() - original.createdAt.getTime() < MINU_CARD_WAIT_MS)
@@ -107,7 +117,7 @@ router.post("/pos/payments/card/terminal-block/:attemptId/release", releaseAttem
       throw new CardRecoveryError(409, "Өмнөх төлбөрийг тулгаж чадсангүй. Терминалын гүйлгээг шалгана уу.");
 
     await prisma.$transaction(async tx => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${register.organizationId}:${register.cardTerminalId}`}, 0))`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${register.organizationId}:${terminalId}`}, 0))`;
       const current = await tx.cardPaymentAttempt.findFirst({ where: filter });
       const payload = object(current?.providerPayload);
       if (!current || !payload || current.updatedAt.getTime() !== observation.attempt.updatedAt.getTime() ||

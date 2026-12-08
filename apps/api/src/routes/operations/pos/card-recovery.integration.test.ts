@@ -824,6 +824,54 @@ test(
         paid = true;
       });
 
+      await t.test("staffed restaurant orders share terminal recovery without allowing a second charge for the original ticket", async () => {
+        const f = await fixture();
+        const shiftId = f.body.checkout.shiftId;
+        await prisma.posRegister.update({ where: { id: f.register.id }, data: { mode: "RESTAURANT" } });
+        await prisma.posShift.update({ where: { id: shiftId }, data: { mode: "RESTAURANT" } });
+        const sharedRegister = await prisma.posRegister.create({ data: {
+          organizationId: organization.id, branchId: branch.id, mode: "RESTAURANT",
+          name: crypto.randomUUID(), activationStatus: "APPROVED", isActive: true,
+        } });
+        const ticket = () => prisma.restaurantTicket.create({ data: {
+          organizationId: organization.id, branchId: branch.id, shiftId, openedById: user.id,
+          ticketNo: crypto.randomUUID(),
+        } });
+        const original = await ticket();
+        const payment = { ...f.body, checkout: undefined, saleIdentity: {
+          clientSaleId: crypto.randomUUID(), restaurantTicketId: original.id,
+        } };
+        paid = false;
+        assert.equal((await f.legacyAuthorize(payment)).status, 201);
+        await f.status();
+        await prisma.cardPaymentAttempt.update({
+          where: { id: payment.attemptId }, data: { createdAt: new Date(Date.now() - 60_000) },
+        });
+        const list = () => fetch(`${base}/pos/payments/card/deferred?registerId=${sharedRegister.id}`, { headers });
+        const blocked = await list();
+        assert.equal(blocked.status, 200);
+        assert.deepEqual((await blocked.json() as { terminalBlock: unknown }).terminalBlock,
+          { attemptId: payment.attemptId, amount: payment.amount });
+        const before = invoiceCalls;
+        const released = await fetch(`${base}/pos/payments/card/terminal-block/${payment.attemptId}/release`, {
+          method: "POST", headers, body: JSON.stringify({
+            registerId: sharedRegister.id, confirmedTerminalClosedAndUnpaid: true, credential: cashierPassword,
+          }),
+        });
+        assert.equal(released.status, 200, await released.clone().text());
+        assert.equal((await (await list()).json() as { terminalBlock: unknown }).terminalBlock, null);
+        assert.equal((await f.legacyAuthorize({ ...payment, attemptId: crypto.randomUUID() })).status, 409);
+        assert.equal(invoiceCalls, before);
+        const next = { ...payment, attemptId: crypto.randomUUID(), registerId: sharedRegister.id,
+          saleIdentity: { clientSaleId: crypto.randomUUID(), restaurantTicketId: (await ticket()).id } };
+        const nextResponse = await f.legacyAuthorize(next);
+        assert.equal(nextResponse.status, 201, await nextResponse.clone().text());
+        assert.equal((await fetch(`${base}/pos/payments/card/status/${next.attemptId}`, { headers })).status, 200);
+        assert.equal(invoiceCalls, before + 1);
+        assert.equal((await prisma.cardPaymentAttempt.findUniqueOrThrow({ where: { id: payment.attemptId } })).status, "PENDING");
+        paid = true;
+      });
+
       await t.test("deferred snapshots enforce register ownership and cannot fabricate cancellation", async () => {
         const f = await fixture();
         const other = await fixture();
