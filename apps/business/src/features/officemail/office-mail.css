@@ -1631,3 +1631,43 @@
 .office-mail-root .message-row.unread { background: #fff; }
 .office-mail-root .message-row.unread .message-top b, .office-mail-root .message-row.unread strong { font-weight: 750; }
 .office-mail-root .message-body a { color: #1a73e8; text-decoration: underline; overflow-wrap: anywhere; }
+
+/* Conversation and compose controls share the existing light-blue mail palette. */
+.office-mail-root .folder-count { margin-left:auto; font-size:.875rem; font-variant-numeric:tabular-nums; font-weight:700; }
+.office-mail-root .list-range { margin-left:auto; margin-right:18px; color:#526477; font-size:.875rem; letter-spacing:normal; font-weight:400; }
+.office-mail-root .conversation-count { color:#65758b; font-size:.875rem; margin:10px 0 22px; }
+.office-mail-root .conversation-message { border-bottom:1px solid #e6ebf2; }
+.office-mail-root .conversation-summary { width:100%; padding:20px 0; display:flex; align-items:center; gap:14px; text-align:left; color:#263444; }
+.office-mail-root .conversation-summary:focus-visible { outline:2px solid #2563eb; outline-offset:3px; }
+.office-mail-root .conversation-summary:hover { background:#f8faff; }
+.office-mail-root .conversation-sender { flex:1; min-width:0; display:grid; gap:5px; }
+.office-mail-root .conversation-sender b { font-size:.9375rem; }
+.office-mail-root .conversation-sender small { color:#6b7788; font-size:.875rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.office-mail-root .conversation-summary time { font-size:.8125rem; color:#697587; white-space:nowrap; }
+.office-mail-root .expanded-chevron { transform:rotate(180deg); }
+.office-mail-root .conversation-content { padding:0 0 24px 50px; }
+.office-mail-root .recipient-details { color:#6b7788; font-size:.8125rem; overflow-wrap:anywhere; margin-bottom:20px; line-height:1.7; }
+.office-mail-root .message-body { overflow-wrap:anywhere; font-size:1rem; line-height:1.75; }
+.office-mail-root .message-actions { display:flex; flex-wrap:wrap; gap:10px; margin:28px 0; }
+.office-mail-root .message-actions .secondary { display:inline-flex; align-items:center; gap:8px; border:1px solid #c7d0dd; border-radius:24px; padding:11px 20px; background:white; color:#36465c; }
+.office-mail-root .message-actions .secondary:hover { background:#edf4ff; }
+.office-mail-root .quoted-message { margin-top:18px; color:#6b7788; font-size:.875rem; }
+.office-mail-root .quoted-message summary,.office-mail-root .compose-quote summary { cursor:pointer; font-size:.8125rem; color:#526b96; }
+.office-mail-root .quoted-message > div { border-left:2px solid #d6dfed; padding-left:14px; margin-top:12px; }
+.office-mail-root .compose-modal { width:640px; overflow-y:auto; }
+.office-mail-root .compose-modal .modal-head h2 { font-size:1rem; }
+.office-mail-root .compose-modal .modal-actions { flex-direction:row; justify-content:space-between; align-items:center; }
+.office-mail-root .compose-modal .discard-draft { color:#65758b; padding:12px; }
+.office-mail-root .compose-quote { border-top:1px solid #e7ecf4; padding-top:12px; }
+.office-mail-root .compose-quote .quote-toggle { display:flex; flex-direction:row; align-items:center; gap:8px; margin-bottom:10px; font-size:.875rem; }
+.office-mail-root .quote-toggle input { width:auto; }
+.office-mail-root .compose-quote pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:180px; overflow:auto; font-family:inherit; color:#66758a; font-size:.8125rem; }
+.office-mail-root .compose-help { margin:4px 0 0; font-size:.75rem; color:#69788e; line-height:1.5; }
+@media(max-width:700px) {
+ .office-mail-root .compose-modal { width:100%; }
+ .office-mail-root .conversation-content { padding-left:0; }
+ .office-mail-root .conversation-summary { gap:9px; }
+ .office-mail-root .conversation-summary time { font-size:.75rem; }
+ .office-mail-root .message-actions .secondary { padding:10px 14px; }
+ .office-mail-root .list-range { margin-right:8px; font-size:.8125rem; }
+}

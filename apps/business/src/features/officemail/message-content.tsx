@@ -15,7 +15,7 @@ export function formatMessageDate(value: string | null) {
 }
 
 // Mail stays plain text. Only HTTP(S) URLs become links; no HTML is interpreted.
-export function MessageContent({ body }: { body: string }) {
+function PlainText({ body }: { body: string }) {
   const parts = body.split(/(https?:\/\/[^\s<>"']+)/g);
   return parts.map((part, index) => {
     if (!/^https?:\/\//.test(part))
@@ -30,4 +30,10 @@ export function MessageContent({ body }: { body: string }) {
       </Fragment>
     );
   });
+}
+
+export function MessageContent({ body }: { body: string }) {
+  const quoted = body.search(/\n(?:On [^\n]+wrote:|[-]{5,} (?:Эх|Дамжуулсан) захидал|>)/);
+  if (quoted < 0) return <PlainText body={body} />;
+  return <><PlainText body={body.slice(0, quoted).trimEnd()} /><details className="quoted-message"><summary>Өмнөх захидлыг харах</summary><div><PlainText body={body.slice(quoted).trimStart()} /></div></details></>;
 }

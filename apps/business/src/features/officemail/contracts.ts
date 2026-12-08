@@ -60,18 +60,26 @@ export interface MailMessage {
   date: string | null;
   isRead: boolean;
   hasAttachments: boolean;
+  threadId?: string;
+  replyTo?: MailAddress[];
+  cc?: MailAddress[];
 }
 
 export interface MailMessageDetail extends MailMessage {
   body: string;
+  conversation?: MailMessage[];
+  conversationTruncated?: boolean;
 }
 
 export interface MailMessagesResponse {
   messages: MailMessage[];
   nextCursor: string | null;
+  total?: number;
+  counts?: Partial<Record<MailFolder, { total: number; unread: number }>>;
 }
 
 export interface SendMailRequest {
+  replyToMessageId?: string;
   to: string[];
   subject: string;
   body: string;

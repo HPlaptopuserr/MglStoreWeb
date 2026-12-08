@@ -20,6 +20,10 @@ import {
   Plus,
   Search,
   RefreshCw,
+  Reply,
+  ReplyAll,
+  Forward,
+  Minimize2,
   Send,
   ShieldCheck,
   Sparkles,
@@ -33,11 +37,14 @@ import type {
   MailMessage,
   MailMessageDetail,
   MailFolder as Folder,
+  MailMessagesResponse,
   SessionResponse as Session,
 } from "./contracts";
 import { formatMessageDate, MessageContent } from "./message-content";
+import { draftHasContent, emptyDraft, messageDraft, outgoingBody, recipientAddresses, replyRecipients } from "./compose";
+import type { ComposeDraft, ComposeMode } from "./compose";
 
-type Message = MailMessage & { body?: string };
+type Message = MailMessage & Partial<Pick<MailMessageDetail, "body" | "conversation" | "conversationTruncated">>;
 const folders: { id: Folder; label: string; icon: typeof Inbox }[] = [
   { id: "inbox", label: "Ирсэн", icon: Inbox },
   { id: "sent", label: "Илгээсэн", icon: Send },
@@ -169,9 +176,14 @@ export default function OfficeMail() {
   const [loadingMail, setLoadingMail] = useState(false);
   const [search, setSearch] = useState("");
   const [mailRevision, setMailRevision] = useState(0);
+  const [mailTotal, setMailTotal] = useState<number | null>(null);
+  const [folderCounts, setFolderCounts] = useState<NonNullable<MailMessagesResponse["counts"]>>({});
+  const [detailCache, setDetailCache] = useState<Record<string, MailMessageDetail>>({});
   const [compose, setCompose] = useState(false);
-  const [replyTo, setReplyTo] = useState("");
-  const [replySubject, setReplySubject] = useState("");
+  const [draft, setDraft] = useState<ComposeDraft>(emptyDraft);
+  const composeForm = useRef<HTMLFormElement>(null);
+  const recipientInput = useRef<HTMLInputElement>(null);
+  const bodyInput = useRef<HTMLTextAreaElement>(null);
   const [composeError, setComposeError] = useState("");
   const [notice, setNotice] = useState("");
   const [menu, setMenu] = useState(false);
@@ -189,6 +201,14 @@ export default function OfficeMail() {
       setSession(null);
       setAdmin(false);
       setUsers([]);
+      setMessages([]);
+      setSelected(null);
+      setDetailCache({});
+      setFolderCounts({});
+      setMailTotal(null);
+      setNotice("");
+      setDraft(emptyDraft());
+      setCompose(false);
     } catch (error) {
       setLogoutError(error instanceof Error ? error.message : "Гарч чадсангүй. Дахин оролдоно уу.");
     } finally {
@@ -229,13 +249,15 @@ export default function OfficeMail() {
     const timer = window.setTimeout(() => {
       setLoadingMail(true);
       setMailError("");
-      request<{ messages: Message[]; nextCursor: string | null }>(
+      request<MailMessagesResponse>(
         `/api/mail/messages?folder=${folder}&search=${encodeURIComponent(search)}`,
       )
         .then((data) => {
           if (active) {
             setMessages(data.messages || []);
             setNextCursor(data.nextCursor);
+            setMailTotal(data.total ?? null);
+            if (data.counts) setFolderCounts(data.counts);
           }
         })
         .catch((error) => {
@@ -258,6 +280,13 @@ export default function OfficeMail() {
     };
   }, [session, folder, search, admin, mailRevision]);
   useEffect(() => {
+    if (!session?.mailReady) return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible" && !busyRef.current) setMailRevision((value) => value + 1);
+    }, 60_000);
+    return () => window.clearInterval(timer);
+  }, [session?.mailReady]);
+  useEffect(() => {
     if (!compose && !editing) return;
     const previous =
       document.activeElement instanceof HTMLElement
@@ -270,8 +299,14 @@ export default function OfficeMail() {
           'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
         ) || [],
       );
-    focusable()[0]?.focus();
+    if (compose) {
+      (draft.mode === "reply" || draft.mode === "replyAll" ? bodyInput.current : recipientInput.current)?.focus();
+    } else focusable()[0]?.focus();
     const onKey = (event: KeyboardEvent) => {
+      if (compose && event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+        event.preventDefault();
+        if (!busyRef.current) composeForm.current?.requestSubmit();
+      }
       if (event.key === "Escape" && !busyRef.current) {
         setCompose(false);
         setEditing(null);
@@ -297,7 +332,28 @@ export default function OfficeMail() {
       window.removeEventListener("keydown", onKey);
       previous?.focus();
     };
-  }, [compose, editing]);
+  }, [compose, editing, draft.mode]);
+  useEffect(() => {
+    if (!draftHasContent(draft)) return;
+    const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [draft]);
+
+  function startCompose(mode: ComposeMode = "new") {
+    setComposeError("");
+    setMenu(false);
+    if (mode !== "new") {
+      if (!selected || detailLoading || detailError) return;
+      if (draftHasContent(draft)) {
+        setNotice("Дуусаагүй ноорог байна. Илгээх эсвэл устгасны дараа хариу бичнэ үү.");
+        setCompose(true);
+        return;
+      }
+      setDraft(messageDraft(mode, { ...selected, body: selected.body || "" }, session?.user?.email || ""));
+    }
+    setCompose(true);
+  }
   async function auth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -330,7 +386,12 @@ export default function OfficeMail() {
       const detail = await request<{ message: MailMessageDetail }>(
         `/api/mail/messages/${encodeURIComponent(message.id)}`,
       );
-      if (id === detailRequest.current) setSelected(detail.message);
+      if (id === detailRequest.current) {
+        setSelected(detail.message);
+        setDetailCache((previous) => ({ ...previous, [detail.message.id]: detail.message }));
+        setMessages((previous) => previous.map((item) => item.id === message.id ? { ...item, isRead: true } : item));
+        setMailRevision((value) => value + 1);
+      }
     } catch (error) {
       if (id === detailRequest.current)
         setDetailError(
@@ -437,17 +498,19 @@ export default function OfficeMail() {
     if (busy) return;
     setBusy(true);
     setComposeError("");
-    const form = new FormData(event.currentTarget);
     try {
       await request("/api/mail/send", {
         method: "POST",
         body: JSON.stringify({
-          to: [form.get("to")],
-          subject: form.get("subject"),
-          body: form.get("body"),
+          to: recipientAddresses(draft.to),
+          subject: draft.subject.trim(),
+          body: outgoingBody(draft),
+          replyToMessageId: draft.replyToMessageId,
         }),
       });
       setCompose(false);
+      setDraft(emptyDraft());
+      setMailRevision((value) => value + 1);
       setNotice("Захидлыг илгээхээр хүлээн авлаа.");
     } catch (error) {
       setComposeError(
@@ -618,14 +681,9 @@ export default function OfficeMail() {
         </div>
         <button
           className="compose-button"
-          onClick={() => {
-            setReplyTo("");
-            setReplySubject("");
-            setCompose(true);
-            setMenu(false);
-          }}
+          onClick={() => startCompose()}
         >
-          <Plus size={19} /> Шинэ захидал
+          <Plus size={19} /> {draftHasContent(draft) ? "Ноорог үргэлжлүүлэх" : "Шинэ захидал"}
         </button>
         <div className="nav-label">ШУУДАНГИЙН ХАЙРЦАГ</div>
         <nav aria-label="Шуудангийн хавтас">
@@ -643,9 +701,7 @@ export default function OfficeMail() {
             >
               <item.icon size={18} />
               {item.label}
-              {item.id === "inbox" && (
-                <ChevronDown className="nav-chevron" size={15} />
-              )}
+              {folderCounts[item.id] && <span className="folder-count" title={`Нийт ${folderCounts[item.id]?.total} захидал`} aria-label={`Нийт ${folderCounts[item.id]?.total} захидал`}>{folderCounts[item.id]?.total}</span>}
             </button>
           ))}
         </nav>
@@ -839,11 +895,7 @@ export default function OfficeMail() {
                   <h1>{folders.find((item) => item.id === folder)?.label}</h1>
                   <button
                     className="icon-button"
-                    onClick={() => {
-                      setReplyTo("");
-                      setReplySubject("");
-                      setCompose(true);
-                    }}
+                    onClick={() => startCompose()}
                     aria-label="Шинэ захидал"
                   >
                     <Plus size={20} />
@@ -851,7 +903,8 @@ export default function OfficeMail() {
                 </div>
               </div>
               <div className="list-meta">
-                <span>БҮХ ЗАХИДАЛ</span>
+                <span>БҮХ ЗАХИДАЛ{folderCounts[folder]?.unread ? ` · ${folderCounts[folder]?.unread} уншаагүй` : ""}</span>
+                <span className="list-range" aria-live="polite">{loadingMail ? "Ачаалж байна…" : mailTotal !== null ? `${messages.length ? "1–" + messages.length : "0"} / нийт ${mailTotal}` : ""}</span>
                 <button
                   className="icon-button"
                   aria-label="Шуудан шинэчлэх"
@@ -903,7 +956,7 @@ export default function OfficeMail() {
                       <span className="message-copy">
                         <span className="message-top">
                           <b>
-                            {message.from?.name ||
+                            {folder === "sent" ? `Хэнд: ${message.to.map((address) => address.name || address.address).join(", ")}` : message.from?.name ||
                               message.from?.address ||
                               message.to[0]?.address ||
                               "Захидал"}
@@ -950,40 +1003,29 @@ export default function OfficeMail() {
                   </div>
                   <article className="message-detail">
                     <h2>{selected.subject || "Гарчиггүй"}</h2>
-                    <div className="detail-sender">
-                      <span className="avatar">
-                        {initial(selected.from?.name || selected.from?.address)}
-                      </span>
-                      <div>
-                        <b>{selected.from?.name || selected.from?.address}</b>
-                        <small title={selected.date || undefined}>
-                          {formatMessageDate(selected.date)}
-                        </small>
-                      </div>
+                    <div className="conversation-count">{(selected.conversation || [selected]).length} захидал</div>
+                    {selected.conversationTruncated && <p className="modal-note">Энэ харилцан ярианы сүүлийн 100 захидлыг харуулж байна.</p>}
+                    {(selected.conversation || [selected]).map((message) => {
+                      const expanded = message.id === selected.id;
+                      const cached = detailCache[message.id];
+                      return <section key={message.id} className={`conversation-message ${expanded ? "expanded" : ""}`}>
+                        <button className="conversation-summary" aria-expanded={expanded} onClick={() => { if (!expanded) void openMessage(message); }}>
+                          <span className="avatar">{initial(message.from?.name || message.from?.address)}</span>
+                          <span className="conversation-sender"><b>{message.from?.name || message.from?.address || "Захидал"}</b><small>{expanded ? message.from?.address : message.preview}</small></span>
+                          <time dateTime={message.date || undefined}>{formatMessageDate(message.date)}</time>
+                          <ChevronDown size={16} className={expanded ? "expanded-chevron" : ""} />
+                        </button>
+                        {expanded && <div className="conversation-content">
+                          <div className="recipient-details">Хэнд: {message.to.map((address) => address.address).join(", ")}{Boolean(message.cc?.length) && <><br />Cc: {message.cc?.map((address) => address.address).join(", ")}</>}</div>
+                          <div className="message-body">{detailLoading ? <span role="status">Захидал ачаалж байна...</span> : detailError ? <p role="alert">{detailError}<button className="text-button" onClick={() => void openMessage(message)}>Дахин оролдох</button></p> : <MessageContent body={cached?.body ?? selected.body ?? ""} />}</div>
+                        </div>}
+                      </section>;
+                    })}
+                    <div className="message-actions">
+                      <button className="secondary" disabled={detailLoading || Boolean(detailError) || !replyRecipients(selected, user.email || "").length} onClick={() => startCompose("reply")}><Reply size={17} /> Хариу бичих</button>
+                      {replyRecipients(selected, user.email || "", true).length > 1 && <button className="secondary" disabled={detailLoading || Boolean(detailError)} onClick={() => startCompose("replyAll")}><ReplyAll size={17} /> Бүгдэд хариулах</button>}
+                      <button className="secondary" disabled={detailLoading || Boolean(detailError)} onClick={() => startCompose("forward")}><Forward size={17} /> Дамжуулах</button>
                     </div>
-                    <div className="message-body">
-                      {detailLoading ? (
-                        "Захидал ачаалж байна..."
-                      ) : detailError ? (
-                        <span role="alert">{detailError}</span>
-                      ) : (
-                        <MessageContent body={selected.body || ""} />
-                      )}
-                    </div>
-                    <button
-                      className="secondary reply-button"
-                      onClick={() => {
-                        setReplyTo(selected.from?.address || "");
-                        setReplySubject(
-                          selected.subject.startsWith("Re:")
-                            ? selected.subject
-                            : `Re: ${selected.subject}`,
-                        );
-                        setCompose(true);
-                      }}
-                    >
-                      Хариу бичих
-                    </button>
                   </article>
                 </>
               ) : (
@@ -1034,18 +1076,19 @@ export default function OfficeMail() {
             <div className="modal-head">
               <div>
                 <div className="section-kicker">ШИНЭ ЗАХИДАЛ</div>
-                <h2 id="compose-title">Захидал бичих</h2>
+                <h2 id="compose-title">{draft.mode === "forward" ? "Захидал дамжуулах" : draft.mode === "replyAll" ? "Бүгдэд хариулах" : draft.mode === "reply" ? "Хариу бичих" : "Захидал бичих"}</h2>
               </div>
               <button
                 className="icon-button"
-                aria-label="Хаах"
+                aria-label="Нооргийг хадгалаад хураах"
+                title="Бичсэнээ хадгалаад хураах"
                 disabled={busy}
                 onClick={() => setCompose(false)}
               >
-                <X size={20} />
+                <Minimize2 size={20} />
               </button>
             </div>
-            <form onSubmit={sendMail}>
+            <form ref={composeForm} onSubmit={sendMail}>
               <label>
                 Хэнээс
                 <input value={user.email || "Хаяг оноогоогүй"} readOnly />
@@ -1054,18 +1097,23 @@ export default function OfficeMail() {
                 Хэнд
                 <input
                   name="to"
-                  defaultValue={replyTo}
+                  ref={recipientInput}
+                  value={draft.to}
+                  onChange={(event) => setDraft((previous) => ({ ...previous, to: event.target.value }))}
                   type="email"
+                  multiple
+                  onBlur={() => setDraft((previous) => ({ ...previous, to: recipientAddresses(previous.to).join(", ") }))}
                   placeholder="name@company.mn"
                   required
-                  autoFocus
                 />
               </label>
               <label>
                 Гарчиг
                 <input
                   name="subject"
-                  defaultValue={replySubject}
+                  value={draft.subject}
+                  onChange={(event) => setDraft((previous) => ({ ...previous, subject: event.target.value }))}
+                  maxLength={250}
                   placeholder="Захидлын гарчиг"
                   required
                 />
@@ -1074,32 +1122,46 @@ export default function OfficeMail() {
                 Захидал
                 <textarea
                   name="body"
+                  ref={bodyInput}
+                  value={draft.body}
+                  onChange={(event) => setDraft((previous) => ({ ...previous, body: event.target.value }))}
                   placeholder="Энд бичнэ үү..."
                   rows={8}
-                  required
+                  maxLength={20000}
+                  required={draft.mode !== "forward" || !draft.includeQuote}
                 />
               </label>
+              {draft.quote && <div className="compose-quote"><label className="quote-toggle"><input type="checkbox" checked={draft.includeQuote} onChange={(event) => setDraft((previous) => ({ ...previous, includeQuote: event.target.checked }))} /> Эх захидлыг оруулах</label><details><summary>Эх захидлыг харах</summary><pre>{draft.quote}</pre></details></div>}
               {composeError && (
                 <p className="error" role="alert">
                   {composeError}
                 </p>
               )}
+              {outgoingBody(draft).length > 20000 && <p className="error" role="alert">Захидал эх захидлын хамт 20,000 тэмдэгтээс хэтэрлээ. Эх захидлыг хасах эсвэл бичвэрээ богиносгоно уу.</p>}
               <div className="modal-actions">
                 <button
                   type="button"
-                  className="secondary"
+                  className="icon-button discard-draft"
                   disabled={busy}
-                  onClick={() => setCompose(false)}
+                  aria-label="Ноорог устгах"
+                  title="Ноорог устгах"
+                  onClick={() => {
+                    if (draftHasContent(draft) && !window.confirm("Энэ нооргийг устгах уу?")) return;
+                    setDraft(emptyDraft());
+                    setCompose(false);
+                    setComposeError("");
+                  }}
                 >
-                  Болих
+                  <Trash2 size={18} />
                 </button>
                 <button
                   className="primary"
-                  disabled={busy || !session.mailReady}
+                  disabled={busy || !session.mailReady || outgoingBody(draft).length > 20000}
                 >
                   <Send size={16} /> {busy ? "Түр хүлээнэ үү..." : "Илгээх"}
                 </button>
               </div>
+              <p className="compose-help">Ctrl / ⌘ + Enter — илгээх · Хураасан ноорог энэ хуудсан дээр хадгалагдана.</p>
               {!session.mailReady && (
                 <p className="modal-note">
                   Имэйл үйлчилгээ холбогдоогүй байна.
