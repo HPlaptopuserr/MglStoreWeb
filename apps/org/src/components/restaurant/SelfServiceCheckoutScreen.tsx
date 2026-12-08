@@ -3498,12 +3498,11 @@ function SelfServiceCheckoutContent() {
               <div id="terminal-release-confirmation" className="mt-3 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
                 <p>Терминал дээр {formatMoney(terminalBlock.amount)}-ийн хүсэлт хаагдсан, мөнгө суутгагдаагүйг шалгана уу.</p>
                 <label className="block text-sm font-semibold">
-                  {terminalBlock.requiresPin ? "Ажилтны баталгаажуулах PIN" : "Кассын нэвтрэх нууц үг"}
+                  Кассын нэвтрэх нууц үг
                   <input
                     type="password"
                     autoComplete="off"
-                    inputMode={terminalBlock.requiresPin ? "numeric" : undefined}
-                    maxLength={terminalBlock.requiresPin ? 4 : 256}
+                    maxLength={256}
                     value={terminalReleaseCredential}
                     onChange={event => setTerminalReleaseCredential(event.target.value)}
                     disabled={releasingTerminal}

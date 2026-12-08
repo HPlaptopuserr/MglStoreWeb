@@ -1,7 +1,6 @@
 import { Router, type Router as ExpressRouter } from "express";
 import bcrypt from "bcryptjs";
 import rateLimit from "express-rate-limit";
-import { isValidAccessPin } from "../../business/org-access-pin";
 import { AuditAction, prisma, Prisma } from "@mgl/database";
 import type { CardPaymentAttempt } from "@prisma/client";
 import { MINU_CARD_WAIT_MS, type DeferredCardCheckout, type MinuTerminalBlock } from "@mgl/types";
@@ -62,13 +61,7 @@ router.get("/pos/payments/card/deferred", async (req, res) => {
       ? await prisma.cardPaymentAttempt.findFirst({
           where: terminalBlockFilter(register), orderBy: { createdAt: "asc" },
           select: { id: true, amount: true },
-        }).then(async row => {
-          if (!row) return null;
-          const organization = await prisma.organization.findUnique({
-            where: { id: register.organizationId }, select: { accessPinHash: true },
-          });
-          return { attemptId: row.id, amount: Number(row.amount), requiresPin: Boolean(organization?.accessPinHash) };
-        })
+        }).then(row => row ? { attemptId: row.id, amount: Number(row.amount) } : null)
       : null;
     return res.json({ checkouts: attempts.map(deferred).filter(item => item !== null), terminalBlock });
   } catch (error: unknown) {
@@ -94,18 +87,14 @@ router.post("/pos/payments/card/terminal-block/:attemptId/release", releaseAttem
     if (Date.now() - original.createdAt.getTime() < MINU_CARD_WAIT_MS)
       throw new CardRecoveryError(409, "Картын хүсэлт ажиллаж байна. Терминал дээр шалгаад түр хүлээнэ үү.");
     const credential: unknown = req.body?.credential;
-    const organization = await prisma.organization.findUnique({
-      where: { id: register.organizationId }, select: { accessPinHash: true },
-    });
-    const pinHash = organization?.accessPinHash;
-    const passwordHash = pinHash ? null : (await prisma.user.findUnique({
+    const user = await prisma.user.findUnique({
       where: { id: actor.id }, select: { passwordHash: true },
-    }))?.passwordHash;
-    const hash = pinHash || passwordHash;
-    if (!hash) throw new CardRecoveryError(403, "Байгууллагын хамгаалалтын PIN тохируулна уу.");
+    });
+    if (!user?.passwordHash)
+      throw new CardRecoveryError(403, "Кассын нэвтрэх нууц үг тохируулна уу.");
     if (typeof credential !== "string" || !credential || credential.length > 256 ||
-        (pinHash && !isValidAccessPin(credential)) || !(await bcrypt.compare(credential, hash)))
-      throw new CardRecoveryError(403, pinHash ? "PIN код буруу байна." : "Кассын нэвтрэх нууц үг буруу байна.");
+        !(await bcrypt.compare(credential, user.passwordHash)))
+      throw new CardRecoveryError(403, "Кассын нэвтрэх нууц үг буруу байна.");
     const observation = await reconcileMinuCardAttempt(original).catch(() => null);
     if (!observation?.result) throw new CardRecoveryError(409, "Өмнөх төлбөрийг шалгаж чадсангүй. Дахин оролдоно уу.");
     if (observation.attempt.status === "DECLINED") return res.json({ attemptId: id });

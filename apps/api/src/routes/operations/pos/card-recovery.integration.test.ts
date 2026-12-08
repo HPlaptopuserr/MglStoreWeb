@@ -784,7 +784,12 @@ test(
         const list = async () => (await fetch(`${base}/pos/payments/card/deferred?registerId=${f.register.id}`, { headers })).json() as Promise<{
           terminalBlock: { attemptId: string } | null; checkouts: { attemptId: string; status: string }[];
         }>;
-        assert.equal((await list()).terminalBlock?.attemptId, id, "guards without a saved cart are visible");
+        const organizationPin = "1234";
+        await prisma.organization.update({
+          where: { id: organization.id }, data: { accessPinHash: await bcrypt.hash(organizationPin, 4) },
+        });
+        assert.deepEqual((await list()).terminalBlock, { attemptId: id, amount: f.body.amount },
+          "guards without a saved cart are visible without a PIN requirement");
         assert.equal((await release(other.register.id)).status, 409);
         assert.equal((await release(f.register.id, false)).status, 400);
         assert.equal((await release()).status, 409, "do not interrupt an active card wait");
@@ -796,6 +801,8 @@ test(
         });
         assert.equal(saved.status, 200, await saved.clone().text());
         assert.equal((await release(f.register.id, true, "")).status, 403, "the kiosk session alone cannot unlock the terminal");
+        assert.equal((await release(f.register.id, true, organizationPin)).status, 403,
+          "an organization PIN does not authorize terminal release");
         const before = invoiceCalls;
         const released = await release();
         assert.equal(released.status, 200, await released.clone().text());

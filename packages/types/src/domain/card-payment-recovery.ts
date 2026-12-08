@@ -24,5 +24,4 @@ export interface DeferredCardCheckout extends RecoverableCardPayment {
 export interface MinuTerminalBlock {
   attemptId: string;
   amount: number;
-  requiresPin: boolean;
 }
