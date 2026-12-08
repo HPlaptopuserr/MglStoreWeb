@@ -33,7 +33,7 @@ function PlainText({ body }: { body: string }) {
 }
 
 export function MessageContent({ body }: { body: string }) {
-  const quoted = body.search(/\n(?:On [^\n]+wrote:|[-]{5,} (?:Эх|Дамжуулсан) захидал|>)/);
+  const quoted = body.search(/\n(?:On [\s\S]{0,500}?wrote:\s*\n|[-]{5,} (?:Эх|Дамжуулсан) захидал|>)/);
   if (quoted < 0) return <PlainText body={body} />;
   return <><PlainText body={body.slice(0, quoted).trimEnd()} /><details className="quoted-message"><summary>Өмнөх захидлыг харах</summary><div><PlainText body={body.slice(quoted).trimStart()} /></div></details></>;
 }

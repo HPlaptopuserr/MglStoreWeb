@@ -512,6 +512,7 @@ export default function OfficeMail() {
       setDraft(emptyDraft());
       setMailRevision((value) => value + 1);
       setNotice("Захидлыг илгээхээр хүлээн авлаа.");
+      if (draft.replyToMessageId && selected?.id === draft.replyToMessageId) await openMessage(selected);
     } catch (error) {
       setComposeError(
         error instanceof Error ? error.message : "Илгээж чадсангүй.",
@@ -1002,7 +1003,7 @@ export default function OfficeMail() {
                     <span>ЗАХИДАЛ</span>
                   </div>
                   <article className="message-detail">
-                    <h2>{selected.subject || "Гарчиггүй"}</h2>
+                    <h2>{selected.subject.replace(/^(?:re:\s*)+/i, "") || "Гарчиггүй"}</h2>
                     <div className="conversation-count">{(selected.conversation || [selected]).length} захидал</div>
                     {selected.conversationTruncated && <p className="modal-note">Энэ харилцан ярианы сүүлийн 100 захидлыг харуулж байна.</p>}
                     {(selected.conversation || [selected]).map((message) => {
