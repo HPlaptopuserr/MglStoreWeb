@@ -1479,6 +1479,14 @@ export async function createPublicRestaurantQPayInvoice(
   return readApiResponse<RestaurantPublicQPayInvoice>(response);
 }
 
+export async function cancelPublicRestaurantQPayInvoice(token: string, invoiceId: string) {
+  const response = await fetch(
+    `${API}/restaurant/menu/${encodeURIComponent(token)}/qpay/${encodeURIComponent(invoiceId)}/cancel`,
+    { method: "POST" },
+  );
+  return readApiResponse<{ cancelled: true }>(response);
+}
+
 export async function getPublicRestaurantQPayStatus(
   token: string,
   invoiceId: string,

@@ -6,6 +6,7 @@ import {
 } from "@mgl/types";
 import crypto from "crypto";
 import { Router, type Router as ExpressRouter } from "express";
+import rateLimit from "express-rate-limit";
 import {
   KitchenTicketStatus,
   PosActivationStatus,
@@ -18,13 +19,14 @@ import {
 import type { Prisma } from "@mgl/database";
 import { EBARIMT_RESTAURANT_SELF_SERVICE_CLASSIFICATION_CODE } from "@mgl/types";
 import { hasOrgMembership } from "../../../services/permission.service";
-import { createQPayInvoice } from "../../../services/qpay";
+import { cancelQPayInvoice, createQPayInvoice } from "../../../services/qpay";
 import type { QPayMerchantContext } from "../../../services/qpay.types";
 import {
   getVendorMerchantConfig,
   getVendorSystemQrConfig,
 } from "../../../services/vendor-merchant.service";
 import {
+  cancelSystemQrInvoice,
   createSystemQrInvoice,
 } from "../../../services/systemqr";
 import {
@@ -45,9 +47,17 @@ import {
 } from "./restaurant-discount";
 import { canUsePosRegisterForMode } from "./pos-register-mode";
 import { executePosSale } from "./sales.routes";
-import { reconcilePosQrPayment } from "../../../services/pos-qpay-reconciliation";
+import { isSystemQrAuthenticationError, reconcilePosQrPayment } from "../../../services/pos-qpay-reconciliation";
+import { isQrCancellationConfirmed } from "../../../services/pos-card-checkout";
 
 const router: ExpressRouter = Router();
+const qrMenuCancelLimiter = rateLimit({
+  windowMs: 60_000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { message: "Түр хүлээгээд дахин оролдоно уу." },
+});
 
 const EDITABLE_TICKET_STATUSES: RestaurantTicketStatus[] = [
   RestaurantTicketStatus.OPEN,
@@ -1451,6 +1461,75 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
   }
 });
 
+router.post("/restaurant/menu/:token/qpay/:invoiceId/cancel", qrMenuCancelLimiter, async (req, res) => {
+  const qrToken = String(req.params.token || "").trim();
+  const invoiceId = String(req.params.invoiceId || "").trim();
+  const paidMessage = "Төлбөр баталгаажсан тул сагсыг өөрчлөх боломжгүй.";
+  try {
+    const invoice = invoiceId ? await prisma.qPayInvoice.findUnique({ where: { id: invoiceId } }) : null;
+    const payload = readRestaurantQrOrderPayload(invoice?.webhookPayload ?? null);
+    if (!invoice || !payload || payload.qrToken !== qrToken || invoice.organizationId !== payload.organizationId) {
+      return res.status(404).json({ message: "Төлбөрийн хүсэлт олдсонгүй." });
+    }
+    if (invoice.status === PosQPayStatus.PAID || invoice.paidAt || invoice.consumedAt || invoice.saleReference) {
+      return res.status(409).json({ message: paidMessage });
+    }
+    if (isQrCancellationConfirmed(invoice.webhookPayload)) return res.json({ cancelled: true });
+    if (!payload.providerInvoiceId) {
+      return res.status(409).json({ message: "QR хүсэлт бэлэн болоогүй байна. Түр хүлээгээд дахин оролдоно уу." });
+    }
+
+    const checkPayment = () => reconcilePosQrPayment({ ...invoice, register: null });
+    if ((await checkPayment()).state === "PAID") return res.status(409).json({ message: paidMessage });
+    try {
+      if (payload.provider === "SYSTEMQR") {
+        const config = await resolveRestaurantSystemQrConfig(payload.organizationId);
+        const merchantCode = payload.merchantCode || config?.merchantCode;
+        if (!merchantCode) throw new Error("SystemQR merchant missing");
+        const params = { merchantCode, invoiceNumber: payload.providerInvoiceId };
+        try {
+          await cancelSystemQrInvoice(params, config?.username, config?.password);
+        } catch (error) {
+          if (!config?.password || !isSystemQrAuthenticationError(error)) throw error;
+          await cancelSystemQrInvoice(params);
+        }
+      } else {
+        const { config } = await getVendorMerchantConfig(payload.organizationId);
+        await cancelQPayInvoice(payload.providerInvoiceId, config ?? undefined);
+      }
+    } catch {
+      const observed = await checkPayment().catch(() => null);
+      return res.status(409).json({
+        message: observed?.state === "PAID" ? paidMessage : "QR цуцлалт баталгаажаагүй байна. Төлөвийг дахин шалгана уу.",
+      });
+    }
+
+    const cancelled = await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "QPayInvoice" WHERE "id" = ${invoice.id} FOR UPDATE`;
+      const current = await tx.qPayInvoice.findUnique({ where: { id: invoice.id } });
+      const currentPayload = current?.webhookPayload;
+      if (!current || current.status === PosQPayStatus.PAID || current.paidAt || current.consumedAt || current.saleReference ||
+          !currentPayload || typeof currentPayload !== "object" || Array.isArray(currentPayload) ||
+          currentPayload.source !== RESTAURANT_QR_QPAY_SOURCE || currentPayload.qrToken !== qrToken ||
+          currentPayload.providerInvoiceId !== payload.providerInvoiceId) return false;
+      if (!isQrCancellationConfirmed(currentPayload)) {
+        await tx.qPayInvoice.update({ where: { id: invoice.id }, data: {
+          status: PosQPayStatus.EXPIRED,
+          expiresAt: new Date(),
+          webhookPayload: { ...currentPayload, providerCancellationConfirmed: true,
+            cancelledAt: new Date().toISOString(), cancelReason: "RESTAURANT_QR_MENU_CART_EDIT" },
+        } });
+      }
+      return true;
+    });
+    if (!cancelled) return res.status(409).json({ message: "Төлбөрийн төлөв өөрчлөгдлөө. Төлөвөө шалгана уу." });
+    return res.json({ cancelled: true });
+  } catch {
+    console.warn("[restaurant qr] Cart payment cancellation deferred", { invoiceId });
+    return res.status(503).json({ message: "Төлбөр цуцлахтай холбогдож чадсангүй. Дахин оролдоно уу." });
+  }
+});
+
 router.get(
   "/restaurant/menu/:token/qpay/status/:invoiceId",
   async (req, res) => {
@@ -1474,7 +1553,7 @@ router.get(
       }
 
       let current = invoice;
-      if (invoice.status !== PosQPayStatus.PAID) {
+      if (invoice.status !== PosQPayStatus.PAID && !isQrCancellationConfirmed(invoice.webhookPayload)) {
         const result = await reconcilePosQrPayment({ ...invoice, register: null });
         if (result.state === "PAID") {
           current = await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: invoice.id } });

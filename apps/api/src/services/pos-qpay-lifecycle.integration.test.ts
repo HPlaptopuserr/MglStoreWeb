@@ -6,6 +6,7 @@ import test from "node:test";
 import express from "express";
 import jwt from "jsonwebtoken";
 import { prisma, type Prisma } from "@mgl/database";
+import restaurantRouter from "../routes/operations/pos/restaurant.routes";
 import salesRouter, { executePosSale } from "../routes/operations/pos/sales.routes";
 import { JWT_SECRET, type AuthUser, type CreateSaleBody } from "../routes/operations/pos/_shared";
 import { encodeSystemQrMerchantAuth } from "./systemqr-merchant-auth";
@@ -54,7 +55,7 @@ test("durable QR lifecycle completes offline baskets once and keeps uncertain pa
       status: state === "PAID" ? "000" : null, invoiceNumber, amount: 100,
     } });
   };
-  const app = express(); app.use(express.json(), salesRouter);
+  const app = express(); app.use(express.json(), salesRouter, restaurantRouter);
   const server = createServer(app); server.listen(0, "127.0.0.1"); await once(server, "listening");
   const address = server.address();
   assert.ok(address && typeof address !== "string");
@@ -238,6 +239,55 @@ test("durable QR lifecycle completes offline baskets once and keeps uncertain pa
         assert.deepEqual(await loadUnsettledShiftPayments(prisma, { ...f.shift, registerId: f.register.id }), { cardCount: 0, qrCount: 1 });
         assert.equal(await countSales(f.register.id), 0);
       }
+    });
+    await t.test("public QR cart edits require provider cancellation and never cancel a paid invoice", async () => {
+      const f = await fixture();
+      const table = await prisma.restaurantTable.create({ data: {
+        organizationId: org.id, branchId: branch.id, code: "CART", label: "Cart", qrToken: randomUUID(),
+      } });
+      const invoice = await prisma.qPayInvoice.update({ where: { id: f.invoice.id }, data: {
+        status: "PENDING", paidAt: null, expiresAt: new Date(Date.now() + 60_000),
+        webhookPayload: {
+          source: "RESTAURANT_QR_MENU", qrToken: table.qrToken, tableId: table.id, branchId: branch.id,
+          organizationId: org.id, shiftId: f.shift.id, cashierId: cashier.id, amount: 100,
+          provider: "SYSTEMQR", providerInvoiceId: f.invoice.id, merchantCode: token,
+          lines: [{ productId: f.product.id, qty: 1, unitPrice: 100 }],
+        },
+      } });
+      const cancel = (tableToken = table.qrToken) => fetch(
+        `${base}/restaurant/menu/${tableToken}/qpay/${invoice.id}/cancel`, { method: "POST" },
+      );
+      const beforeWrongToken = requests.length;
+      assert.equal((await cancel("another-table")).status, 404);
+      assert.equal(requests.length, beforeWrongToken);
+
+      bankStates.set(invoice.id, "UNPAID");
+      cancellationFails = true;
+      try { assert.equal((await cancel()).status, 409); }
+      finally { cancellationFails = false; }
+      assert.equal((await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: invoice.id } })).status, "PENDING");
+
+      const cancelled = await cancel();
+      assert.equal(cancelled.status, 200, await cancelled.clone().text());
+      const saved = await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: invoice.id } });
+      assert.equal(saved.status, "EXPIRED");
+      assert.equal((saved.webhookPayload as Prisma.JsonObject).providerCancellationConfirmed, true);
+      const afterCancellation = requests.length;
+      assert.equal((await cancel()).status, 200, "confirmed cancellation is idempotent");
+      assert.equal(requests.length, afterCancellation);
+
+      const paidInvoice = await prisma.qPayInvoice.create({ data: {
+        organizationId: org.id, registerId: f.register.id, initiatedById: cashier.id, amount: 100,
+        status: "PENDING", expiresAt: new Date(Date.now() + 60_000), qrText: "test",
+        webhookPayload: { ...(invoice.webhookPayload as Prisma.JsonObject), providerInvoiceId: randomUUID() },
+      } });
+      const providerInvoiceId = String((paidInvoice.webhookPayload as Prisma.JsonObject).providerInvoiceId);
+      bankStates.set(providerInvoiceId, "PAID");
+      const cancellationCalls = requests.filter(url => url.endsWith("/cancelQr")).length;
+      const paid = await fetch(`${base}/restaurant/menu/${table.qrToken}/qpay/${paidInvoice.id}/cancel`, { method: "POST" });
+      assert.equal(paid.status, 409);
+      assert.equal((await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: paidInvoice.id } })).status, "PAID");
+      assert.equal(requests.filter(url => url.endsWith("/cancelQr")).length, cancellationCalls);
     });
     assert.ok(requests.length > 0);
   } finally {

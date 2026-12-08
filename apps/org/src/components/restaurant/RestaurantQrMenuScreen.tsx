@@ -17,6 +17,7 @@ import Image from "next/image";
 import { QrGenerator } from "@mgl/ui";
 import { QrMenuDialog } from "./QrMenuDialog";
 import {
+  cancelPublicRestaurantQPayInvoice,
   createPublicRestaurantQPayInvoice,
   getPublicRestaurantQPayStatus,
   getPublicRestaurantMenu,
@@ -256,11 +257,15 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
   const [submitting, setSubmitting] = useState(false);
   const [checkingPayment, setCheckingPayment] = useState(false);
   const pendingPaymentCheck = useRef(false);
+  const activeInvoiceId = useRef("");
+  const cancellingInvoice = useRef(false);
+  const [cancellingPayment, setCancellingPayment] = useState(false);
   const [error, setError] = useState("");
   const [paymentMessage, setPaymentMessage] = useState("");
   const [paymentInvoice, setPaymentInvoice] =
     useState<RestaurantPublicQPayInvoice | null>(null);
   const [completedOrder, setCompletedOrder] = useState<RestaurantPublicQPayStatus | null>(null);
+  const receiptStorageKey = `restaurant-qr-receipt:${token}`;
 
   const loadMenu = useCallback(async () => {
     setLoading(true);
@@ -328,11 +333,43 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
     cart.length > 0 &&
     cartTotal > 0 &&
     !submitting &&
+    !cancellingPayment &&
     !paymentPending;
 
+  const clearPaymentInvoice = () => {
+    activeInvoiceId.current = "";
+    setPaymentInvoice(null);
+    setPaymentMessage("");
+  };
+
+  const unlockCartForEditing = async () => {
+    if (submitting || cancellingInvoice.current || paymentInvoice?.status === "PAID") return false;
+    if (paymentInvoice?.status === "PENDING") {
+      if (!window.confirm("Одоогийн QR төлбөрийг цуцлаад сагсаа засах уу?")) return false;
+      const id = paymentInvoice.invoiceId;
+      cancellingInvoice.current = true;
+      setCancellingPayment(true);
+      setError("");
+      try {
+        const result = await cancelPublicRestaurantQPayInvoice(token, id);
+        if (!result.cancelled || activeInvoiceId.current !== id) return false;
+      } catch (cancelError) {
+        if (activeInvoiceId.current === id) {
+          setError(cancelError instanceof Error ? cancelError.message : "Төлбөр цуцалж чадсангүй.");
+        }
+        return false;
+      } finally {
+        cancellingInvoice.current = false;
+        setCancellingPayment(false);
+      }
+    }
+    clearPaymentInvoice();
+    return true;
+  };
+
   const addToCart = (product: RestaurantPublicMenuProduct) => {
-    if (paymentPending || submitting) return;
-    setCompletedOrder(null);
+    if (paymentPending || submitting || cancellingInvoice.current) return;
+    if (paymentInvoice?.status === "EXPIRED") clearPaymentInvoice();
     setError("");
     setCart((current) => {
       const existing = current.find((line) => line.id === product.id);
@@ -358,15 +395,9 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
     });
   };
 
-  const changeQty = (lineId: string, delta: number) => {
-    if (paymentPending || submitting) return;
-    if (
-      delta < 0 &&
-      cart.length === 1 &&
-      cart[0].id === lineId &&
-      cart[0].qty === 1
-    )
-      setActiveSheet(null);
+  const changeQty = async (lineId: string, delta: number) => {
+    if (delta > 0 && paymentPending) return;
+    if (!(await unlockCartForEditing())) return;
     setCart((current) =>
       current
         .map((line) => {
@@ -380,8 +411,13 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
     );
   };
 
+  useEffect(() => {
+    if (activeSheet === "cart" && cart.length === 0) setActiveSheet(null);
+  }, [activeSheet, cart.length]);
+
   const updateLineNote = (lineId: string, note: string) => {
-    if (paymentPending || submitting) return;
+    if (paymentPending || submitting || cancellingInvoice.current) return;
+    if (paymentInvoice?.status === "EXPIRED") clearPaymentInvoice();
     setCart((current) =>
       current.map((line) => (line.id === lineId ? { ...line, note } : line)),
     );
@@ -391,7 +427,6 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
     if (!canSubmit) return;
     setSubmitting(true);
     setError("");
-    setCompletedOrder(null);
     setPaymentMessage("");
     try {
       const result = await createPublicRestaurantQPayInvoice(token, {
@@ -402,6 +437,7 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
           note: line.note.trim() || undefined,
         })),
       });
+      activeInvoiceId.current = result.invoiceId;
       setPaymentInvoice(result);
       setPaymentMessage("Төлбөрийн апп сонгоно уу.");
       setActiveSheet("payment");
@@ -428,7 +464,7 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
 
   const checkPaymentStatus = useCallback(
     async (silent = false) => {
-      if (!paymentInvoiceId || paymentInvoiceStatus === "EXPIRED" || pendingPaymentCheck.current) return;
+      if (!paymentInvoiceId || paymentInvoiceStatus === "EXPIRED" || pendingPaymentCheck.current || cancellingInvoice.current) return;
       pendingPaymentCheck.current = true;
       if (!silent) setCheckingPayment(true);
       try {
@@ -436,10 +472,14 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
           token,
           paymentInvoiceId,
         );
+        if (activeInvoiceId.current !== paymentInvoiceId) return;
         setPaymentInvoice(result);
         setPaymentMessage(result.message);
         if (result.status === "PAID" && result.ticket) {
           setCompletedOrder(result);
+          try { window.sessionStorage.setItem(receiptStorageKey, result.invoiceId); }
+          catch { /* The receipt stays available on this page without storage. */ }
+          activeInvoiceId.current = "";
           setCart([]);
           setOrderNote("");
           setPaymentInvoice(null);
@@ -450,6 +490,7 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
           setError(result.message);
         }
       } catch (statusError) {
+        if (activeInvoiceId.current !== paymentInvoiceId) return;
         setError(
           statusError instanceof Error
             ? statusError.message
@@ -460,7 +501,7 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
         if (!silent) setCheckingPayment(false);
       }
     },
-    [loadMenu, paymentInvoiceId, paymentInvoiceStatus, token],
+    [loadMenu, paymentInvoiceId, paymentInvoiceStatus, receiptStorageKey, token],
   );
 
   useEffect(() => {
@@ -471,6 +512,21 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
     }, 3000);
     return () => window.clearInterval(timer);
   }, [checkPaymentStatus, paymentInvoiceId, paymentInvoiceStatus]);
+
+  useEffect(() => {
+    let active = true;
+    let savedId: string | null = null;
+    try { savedId = window.sessionStorage.getItem(receiptStorageKey); }
+    catch { /* Session storage can be disabled. */ }
+    if (savedId) {
+      void getPublicRestaurantQPayStatus(token, savedId).then(receipt => {
+        if (!active || receipt.status !== "PAID" || !receipt.ticket) return;
+        setCompletedOrder(current => current ?? receipt);
+        if (receipt.ebarimtPending || receipt.ebarimt) setActiveSheet(current => current ?? "receipt");
+      }).catch(() => null);
+    }
+    return () => { active = false; };
+  }, [receiptStorageKey, token]);
 
   const receiptInvoiceId = completedOrder?.ebarimtPending ? completedOrder.invoiceId : null;
   useEffect(() => {
@@ -635,7 +691,7 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
                   type="button"
                   onClick={() => addToCart(product)}
                   disabled={
-                    !menu.orderingAvailable || soldOut || paymentPending
+                    !menu.orderingAvailable || soldOut || paymentPending || cancellingPayment
                   }
                   className="group grid min-h-[136px] grid-cols-[minmax(0,1fr)_120px] overflow-hidden rounded-sm border border-slate-200 bg-white text-left shadow-sm transition hover:border-slate-300 hover:shadow-md disabled:cursor-not-allowed disabled:opacity-60 sm:grid-cols-[minmax(0,1fr)_148px]"
                 >
@@ -718,7 +774,7 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
             <button
               type="button"
               onClick={openPayment}
-              disabled={submitting || (!canSubmit && !paymentInvoice)}
+              disabled={submitting || cancellingPayment || (!canSubmit && !paymentInvoice)}
               className="flex min-h-12 shrink-0 items-center justify-center gap-2 rounded-xl bg-slate-950 px-7 text-sm font-bold text-white disabled:opacity-50"
             >
               {submitting ? (
@@ -747,7 +803,7 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
               <button
                 type="button"
                 onClick={openPayment}
-                disabled={submitting || (!canSubmit && !paymentInvoice)}
+                disabled={submitting || cancellingPayment || (!canSubmit && !paymentInvoice)}
                 className="flex min-h-12 items-center justify-center gap-2 rounded-xl bg-slate-950 px-7 text-sm font-bold text-white disabled:opacity-50"
               >
                 {submitting && (
@@ -774,7 +830,11 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
               role="status"
               className="mb-3 rounded-xl bg-slate-100 p-3 text-sm text-slate-600"
             >
-              Төлбөр хүлээгдэж байна. «Төлөх» товчоор үргэлжлүүлнэ үү.
+              {paymentInvoice?.status === "PAID"
+                ? "Төлбөр амжилттай. Захиалгыг бүртгэж байна."
+                : cancellingPayment
+                  ? "QR төлбөрийг цуцалж байна…"
+                  : "Сагснаас бараа хасахдаа одоогийн QR төлбөрөө цуцална."}
             </p>
           )}
           <div className="space-y-3">
@@ -796,15 +856,15 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
                     onChange={(event) =>
                       updateLineNote(line.id, event.target.value)
                     }
-                    disabled={paymentPending || submitting}
+                    disabled={paymentPending || submitting || cancellingPayment}
                     placeholder="Нэмэлт хүсэлт…"
                     className="min-h-11 min-w-0 flex-1 rounded-lg border border-slate-200 px-3 text-xs outline-none focus:border-slate-600"
                   />
                   <div className="flex shrink-0 items-center rounded-lg bg-slate-100">
                     <button
                       type="button"
-                      onClick={() => changeQty(line.id, -1)}
-                      disabled={paymentPending || submitting}
+                      onClick={() => void changeQty(line.id, -1)}
+                      disabled={paymentInvoice?.status === "PAID" || submitting || cancellingPayment}
                       aria-label={`${line.name} хасах`}
                       className="grid h-11 w-9 place-items-center disabled:opacity-30"
                     >
@@ -815,7 +875,7 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
                     </span>
                     <button
                       type="button"
-                      onClick={() => changeQty(line.id, 1)}
+                      onClick={() => void changeQty(line.id, 1)}
                       disabled={
                         paymentPending ||
                         submitting ||
@@ -835,8 +895,11 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
             Захиалгын нэмэлт хүсэлт
             <textarea
               value={orderNote}
-              onChange={(event) => setOrderNote(event.target.value)}
-              disabled={paymentPending || submitting}
+              onChange={(event) => {
+                if (paymentInvoice?.status === "EXPIRED") clearPaymentInvoice();
+                setOrderNote(event.target.value);
+              }}
+              disabled={paymentPending || submitting || cancellingPayment}
               rows={2}
               placeholder="Нэмэлт хүсэлтээ бичээрэй…"
               className="mt-2 w-full resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm font-normal outline-none focus:border-slate-600"
@@ -877,35 +940,31 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
         <QrMenuDialog
           title={paymentInvoice.status === "PAID" ? "Төлбөр амжилттай" : "Төлөх"}
           subtitle={`Ширээ ${menu.table.label}`}
-          onClose={() => setActiveSheet(null)}
+          onClose={() => { if (!cancellingInvoice.current) setActiveSheet(null); }}
           footer={
-            paymentInvoice.status === "EXPIRED" ? (
-              <button
-                type="button"
-                onClick={() => {
-                  setPaymentInvoice(null);
-                  setPaymentMessage("");
-                  setActiveSheet("cart");
-                }}
-                className="min-h-12 w-full rounded-xl bg-slate-950 px-4 text-sm font-bold text-white"
-              >
-                Дахин төлөх
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void checkPaymentStatus(false)}
-                disabled={checkingPayment}
-                className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-slate-950 px-4 text-sm font-bold text-white disabled:opacity-50"
-              >
-                {checkingPayment ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-4 w-4" />
-                )}
-                Төлбөр шалгах
-              </button>
-            )
+            <div className="flex flex-wrap gap-2">
+              {paymentInvoice.status !== "PAID" ? (
+                <button
+                  type="button"
+                  onClick={async () => { if (await unlockCartForEditing()) setActiveSheet("cart"); }}
+                  disabled={cancellingPayment}
+                  className="min-h-12 flex-1 rounded-xl border border-slate-200 px-4 text-sm font-bold text-slate-800 disabled:opacity-50"
+                >
+                  {cancellingPayment ? "Цуцалж байна…" : paymentInvoice.status === "EXPIRED" ? "Сагс засах" : "QR цуцлаад сагс засах"}
+                </button>
+              ) : null}
+              {paymentInvoice.status !== "EXPIRED" ? (
+                <button
+                  type="button"
+                  onClick={() => void checkPaymentStatus(false)}
+                  disabled={checkingPayment || cancellingPayment}
+                  className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-slate-950 px-4 text-sm font-bold text-white disabled:opacity-50"
+                >
+                  {checkingPayment ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                  Төлбөр шалгах
+                </button>
+              ) : null}
+            </div>
           }
         >
           <div className="mb-4 text-center">
@@ -927,7 +986,7 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
               {error}
             </p>
           )}
-          {paymentInvoice.status !== "PENDING" ? null : hasBankDeepLinks ? (
+          {paymentInvoice.status !== "PENDING" || cancellingPayment ? null : hasBankDeepLinks ? (
             <div className="grid grid-cols-3 gap-2 sm:grid-cols-4">
               {bankDeepLinks.map((link, index) => (
                 <a

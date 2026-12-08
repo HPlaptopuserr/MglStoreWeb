@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import type { PosReceipt } from "@mgl/types";
 import { API, authFetch } from "@/lib/api";
 import {
@@ -46,8 +46,10 @@ async function issuePendingReceipt(item: FiscalReceipt, register: RestaurantPosR
 }
 
 export function useRestaurantQrFiscalReceipts(register: RestaurantPosRegister | null) {
+  const [state, setState] = useState({ pending: 0, issue: "" });
   useEffect(() => {
-    if (!register?.ebarimtEnabled || !navigator.locks) return;
+    setState({ pending: 0, issue: "" });
+    if (!register?.ebarimtEnabled) return;
     const controller = new AbortController();
     let running = false;
     const load = async () => {
@@ -60,13 +62,27 @@ export function useRestaurantQrFiscalReceipts(register: RestaurantPosRegister | 
         });
         if (!response.ok) return;
         const { receipts } = await response.json() as { receipts: FiscalReceipt[] };
-        let issued = false;
+        if (controller.signal.aborted) return;
+        if (!navigator.locks) {
+          setState({
+            pending: receipts.length,
+            issue: receipts.length ? "Баримт боловсруулахын тулд кассаа шинэчилсэн Chrome эсвэл Edge дээр нээнэ үү." : "",
+          });
+          return;
+        }
+
+        let issued = 0;
+        let issue = "";
         for (const item of receipts) {
           if (controller.signal.aborted) break;
-          const attached = await issuePendingReceipt(item, register, controller.signal).catch(() => false);
-          issued ||= attached;
+          try {
+            if (await issuePendingReceipt(item, register, controller.signal)) issued += 1;
+          } catch {
+            issue = "eBarimt баримтыг баталгаажуулж чадсангүй. Кассын PosAPI холболт эсвэл өмнөх хүсэлтээ шалгана уу.";
+          }
         }
-        if (issued) void sendLocalEbarimtData(register).catch(() => null);
+        if (!controller.signal.aborted) setState({ pending: receipts.length - issued, issue });
+        if (issued > 0) void sendLocalEbarimtData(register).catch(() => null);
       } finally {
         running = false;
       }
@@ -76,4 +92,5 @@ export function useRestaurantQrFiscalReceipts(register: RestaurantPosRegister | 
     const timer = window.setInterval(poll, 5_000);
     return () => { controller.abort(); window.clearInterval(timer); };
   }, [register]);
+  return state;
 }

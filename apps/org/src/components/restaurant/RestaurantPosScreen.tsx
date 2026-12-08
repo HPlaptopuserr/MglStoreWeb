@@ -817,7 +817,7 @@ function RestaurantPosContent() {
     [registers, selectedRegisterId],
   );
   const ebarimtReady = Boolean(selectedRegister?.ebarimtEnabled);
-  useRestaurantQrFiscalReceipts(selectedRegister);
+  const qrFiscalReceipts = useRestaurantQrFiscalReceipts(selectedRegister);
   const lookupCompanyBuyer =
     useCallback(async (): Promise<EbarimtTinLookupResult> => {
       const normalizedRegNo = companyRegNo.replace(/\D/g, "");
@@ -4802,6 +4802,12 @@ function RestaurantPosContent() {
         </aside>
       </div>
 
+      {qrFiscalReceipts.pending > 0 ? (
+        <aside role="status" className="fixed bottom-4 left-4 z-30 max-w-sm rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950 shadow-sm">
+          <p className="font-semibold">QR менюгийн eBarimt · {qrFiscalReceipts.pending} хүлээгдэж байна</p>
+          {qrFiscalReceipts.issue ? <p className="mt-1">{qrFiscalReceipts.issue}</p> : null}
+        </aside>
+      ) : null}
       {notice ? <RestaurantNotice message={notice} onDismiss={dismissNotice} /> : null}
       {borrowerDialogOpen && user.organizationId ? (
         <RestaurantBorrowerDialog organizationId={user.organizationId} onClose={() => setBorrowerDialogOpen(false)} onCreated={handleBorrowerCreated} />
