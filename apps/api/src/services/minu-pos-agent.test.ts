@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   describeMinuAgentInvoiceError,
-  minuPendingPaymentMessage,
   parseMinuAgentTransactionResponse,
   isMinuTerminalCancellation,
   isMinuInsufficientFunds,
@@ -255,16 +254,6 @@ test("API errors and unidentified refusals cannot prove an unsuccessful card cha
   }
 });
 
-test("pending diagnostics show terminal errors without presenting API success as payment success", () => {
-  assert.match(minuPendingPaymentMessage("System Error"), /System Error/);
-  assert.match(minuPendingPaymentMessage("Пин буруу"), /Пин буруу/);
-  for (const message of [null, "", "Successful", "Success", "OK"]) {
-    const display = minuPendingPaymentMessage(message);
-    assert.match(display, /баталгаажаагүй/);
-    assert.doesNotMatch(display, /Successful|Success|OK/);
-  }
-});
-
 test("missing Minu terminal result reports confirmation failure and keeps the original payment unresolved", () => {
   const response = { status: "000", message: "Successful", entity: {
     invoice: "MGL-original", status: null, error: "true", rrn: null, message: null,
@@ -275,7 +264,6 @@ test("missing Minu terminal result reports confirmation failure and keeps the or
   assert.equal(result.declined, false);
   assert.match(result.message ?? "", /баталгаажуулалт амжилтгүй/);
   assert.doesNotMatch(result.message ?? "", /Successful/);
-  assert.match(minuPendingPaymentMessage(result.message), /эцсийн төлөв/);
   assert.equal(result.raw, response);
   for (const error of [true, "TRUE"]) {
     assert.match(parseMinuAgentTransactionResponse({ ...response, entity: { ...response.entity, error } }).message ?? "", /баталгаажуулалт амжилтгүй/);

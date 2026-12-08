@@ -21,7 +21,7 @@ import { getVendorMerchantConfig } from "../../../services/vendor-merchant.servi
 import {
   createMinuAgentInvoice,
   getMinuAgentToken,
-  minuPendingPaymentMessage,
+  MINU_CARD_PENDING_MESSAGE,
   describeMinuAgentInvoiceError,
   isMinuAgentApiError,
   type MinuAgentContext,
@@ -418,7 +418,7 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
           throw toApiError(409, "Өмнөх картын төлбөр амжилттай болсон. Шинэ төлбөр эхлүүлээгүй.");
         }
         if (current.status !== PosPaymentStatus.DECLINED) {
-          throw toApiError(409, minuPendingPaymentMessage(current.message));
+          throw toApiError(409, MINU_CARD_PENDING_MESSAGE);
         }
       }
       if (!minuAgentContext) throw toApiError(422, "Minu merchant тохиргоо дутуу байна. Төлбөр эхлээгүй.");
@@ -484,7 +484,7 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
             { providerPayload: { path: ["provider"], equals: "MINU_AGENT" } },
             { providerPayload: { path: ["terminalGuardVersion"], equals: 1 } },
           ] } });
-        if (active) throw toApiError(409, minuPendingPaymentMessage(active.message));
+        if (active) throw toApiError(409, MINU_CARD_PENDING_MESSAGE);
         if (saleIdentity) {
           if (!effectiveOrganizationId || !registerId) throw toApiError(400, "Кассын мэдээлэл дутуу байна.");
           await lockOrganizationInventory(tx, effectiveOrganizationId);
@@ -1092,7 +1092,7 @@ router.get("/pos/payments/card/status/:attemptId", async (req, res) => {
 
     const responseMessage =
       freshAttempt.status === PosPaymentStatus.PENDING && payload?.provider === "MINU_AGENT"
-        ? minuPendingPaymentMessage(freshAttempt.message)
+        ? MINU_CARD_PENDING_MESSAGE
         : freshAttempt.message;
 
     return res.json({

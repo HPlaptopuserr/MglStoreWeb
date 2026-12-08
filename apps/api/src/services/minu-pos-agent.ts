@@ -352,9 +352,6 @@ export async function checkMinuAgentTransaction(contextInput: MinuAgentContext, 
   return parseMinuAgentTransactionResponse(data);
 }
 
-/** API-level success is not a useful cashier message for an unresolved payment. */
-export function minuPendingPaymentMessage(terminalMessage?: string | null): string {
-  const detail = terminalMessage?.trim();
-  const meaningful = detail && !/^(successful|success|ok)$/i.test(detail);
-  return `${meaningful ? `Терминалын хариу: ${detail}. ` : ""}Өмнөх картын төлбөрийн эцсийн төлөв баталгаажаагүй байна. Терминал дээрх төлбөрийг шалгана уу. Төлсөн бол дахин карт уншуулахгүй хүлээнэ үү.`;
-}
+/** The provider diagnostics stay on the attempt for support and reconciliation. */
+export const MINU_CARD_PENDING_MESSAGE =
+  "Картын төлбөрийн хариу хүлээгдэж байна. Терминалаа шалгана уу. Энэ төлбөрөөр дахин карт бүү уншуулаарай.";
