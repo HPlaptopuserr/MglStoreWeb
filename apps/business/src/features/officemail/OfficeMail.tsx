@@ -50,7 +50,7 @@ import { request } from "./api";
 import { BillingPanel, ManualPaymentForm, SubscriptionNotice } from "./billing-panel";
 import { DirectorySearch } from "./directory-search";
 
-type Message = MailMessage & Partial<Pick<MailMessageDetail, "body" | "conversation" | "conversationTruncated">>;
+type Message = MailMessage & Partial<Pick<MailMessageDetail, "body" | "links" | "conversation" | "conversationTruncated">>;
 const folders: { id: Folder; label: string; icon: typeof Inbox }[] = [
   { id: "inbox", label: "Ирсэн", icon: Inbox },
   { id: "sent", label: "Илгээсэн", icon: Send },
@@ -967,7 +967,7 @@ export default function OfficeMail() {
                         </button>
                         {expanded && <div className="conversation-content">
                           <div className="recipient-details">Хэнд: {message.to.map((address) => address.address).join(", ")}{Boolean(message.cc?.length) && <><br />Cc: {message.cc?.map((address) => address.address).join(", ")}</>}</div>
-                          <div className="message-body">{detailLoading ? <span role="status">Захидал ачаалж байна...</span> : detailError ? <p role="alert">{detailError}<button className="text-button" onClick={() => void openMessage(message)}>Дахин оролдох</button></p> : <MessageContent body={cached?.body ?? selected.body ?? ""} />}</div>
+                          <div className="message-body">{detailLoading ? <span role="status">Захидал ачаалж байна...</span> : detailError ? <p role="alert">{detailError}<button className="text-button" onClick={() => void openMessage(message)}>Дахин оролдох</button></p> : <MessageContent body={cached?.body ?? selected.body ?? ""} links={cached?.links ?? selected.links} />}</div>
                         </div>}
                       </section>;
                     })}

@@ -67,6 +67,7 @@ export interface MailMessage {
 
 export interface MailMessageDetail extends MailMessage {
   body: string;
+  links?: { label: string; url: string }[];
   conversation?: MailMessage[];
   conversationTruncated?: boolean;
 }

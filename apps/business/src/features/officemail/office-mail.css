@@ -1699,3 +1699,10 @@
 @media(max-width: 600px) { .office-mail-root .office-card { padding: 18px; } .office-mail-root .office-address { flex-wrap: wrap; } .office-mail-root .office-candidate > label { min-width: 0; width: 100%; flex-basis: 100%; } }
 
 .office-mail-root .subscription-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 24px; background: #edf3ff; color: #234c8c; font-size: 14px; }
+
+.office-mail-root .message-links { margin-top: 24px; padding-top: 20px; border-top: 1px solid #e1e8f1; white-space: normal; }
+.office-mail-root .message-links h3 { margin: 0 0 12px; font-size: 13px; color: #64748b; font-weight: 600; }
+.office-mail-root .message-links a { display: inline-flex; flex-direction: column; gap: 4px; max-width: 100%; margin: 0 10px 10px 0; padding: 12px 18px; border: 1px solid #cdddfb; border-radius: 10px; background: #edf4ff; color: #1d4ed8; text-decoration: none; overflow-wrap: anywhere; }
+.office-mail-root .message-links a:hover { background: #dfeaff; }
+.office-mail-root .message-links a:focus-visible { outline: 2px solid #2563eb; outline-offset: 3px; }
+.office-mail-root .message-links small { color: #526b90; font-size: 12px; }

@@ -32,8 +32,19 @@ function PlainText({ body }: { body: string }) {
   });
 }
 
-export function MessageContent({ body }: { body: string }) {
+function MessageLinks({ links }: { links?: { label: string; url: string }[] }) {
+  const safeLinks = links?.flatMap(link => {
+    try {
+      const url = new URL(link.url);
+      return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password ? [{ ...link, url: url.href, host: url.hostname }] : [];
+    } catch { return []; }
+  });
+  if (!safeLinks?.length) return null;
+  return <section className="message-links" aria-label="Захидлын холбоосууд"><h3>Захидлын холбоосууд</h3>{safeLinks.map(link => <a key={link.url} href={link.url} target="_blank" rel="noopener noreferrer"><strong>{link.label}</strong><small>{link.host} ↗</small></a>)}</section>;
+}
+
+export function MessageContent({ body, links }: { body: string; links?: { label: string; url: string }[] }) {
   const quoted = body.search(/\n(?:On [\s\S]{0,500}?wrote:\s*\n|[-]{5,} (?:Эх|Дамжуулсан) захидал|>)/);
-  if (quoted < 0) return <PlainText body={body} />;
-  return <><PlainText body={body.slice(0, quoted).trimEnd()} /><details className="quoted-message"><summary>Өмнөх захидлыг харах</summary><div><PlainText body={body.slice(quoted).trimStart()} /></div></details></>;
+  if (quoted < 0) return <><PlainText body={body} /><MessageLinks links={links} /></>;
+  return <><PlainText body={body.slice(0, quoted).trimEnd()} /><details className="quoted-message"><summary>Өмнөх захидлыг харах</summary><div><PlainText body={body.slice(quoted).trimStart()} /></div></details><MessageLinks links={links} /></>;
 }
