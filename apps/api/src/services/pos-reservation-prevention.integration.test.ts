@@ -4,6 +4,7 @@ import test from "node:test";
 import { prisma, type Prisma } from "@mgl/database";
 import { encodeSystemQrMerchantAuth } from "./systemqr-merchant-auth";
 import { processPosQrInvoiceLifecycle } from "./pos-qpay-lifecycle";
+import { cancelVerifiedUnpaidExpiredQr } from "./pos-expired-qr-cancellation";
 import { reconcileResolvedPosReservations } from "./pos-reservation-reconciliation";
 
 const database = new URL(process.env.DATABASE_URL || "http://disabled");
@@ -29,7 +30,9 @@ test("expired QR cancellation and cross-store reservation repair retain every un
     assert.ok(url.endsWith("/cancelQr"), `Unexpected provider operation: ${url}`);
     cancellations += 1;
     if (afterCancel) { const run = afterCancel; afterCancel = undefined; await run(); }
-    if (cancelFails) throw new Error("Bank cancellation unavailable");
+    if (cancelFails) return Response.json({
+      status: url.includes("/subMerchant/") ? "001" : "0100", message: "Provider system error",
+    });
     return Response.json({ status: "000" });
   };
   const fixture = async () => {
@@ -90,6 +93,70 @@ test("expired QR cancellation and cross-store reservation repair retain every un
       finally { unknown = false; }
       assert.equal(await ambiguous.count(), 1);
       assert.equal(cancellations, before);
+    });
+    await t.test("failed automatic cancellation stops durably while stock release and payment checks stay idempotent", async () => {
+      const f = await fixture();
+      cancelFails = true;
+      const before = cancellations;
+      try {
+        await processPosQrInvoiceLifecycle(f.invoice.id);
+        const first = await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: f.invoice.id } });
+        const payload = first.webhookPayload as Prisma.JsonObject;
+        assert.equal(cancellations, before + 2, "one Dynamic QR attempt with one legacy fallback");
+        assert.equal(typeof payload.automaticCancellationAttemptedAt, "string");
+        assert.equal(await f.count(), 0);
+        const audits = await prisma.auditLog.count({ where: {
+          meta: { path: ["invoiceId"], equals: f.invoice.id },
+        } });
+        for (let i = 0; i < 3; i += 1) await processPosQrInvoiceLifecycle(f.invoice.id);
+        assert.equal(cancellations, before + 2, "polling must not repeat bank cancellation");
+        assert.equal(await prisma.auditLog.count({ where: {
+          meta: { path: ["invoiceId"], equals: f.invoice.id },
+        } }), audits, "polling must not create duplicate release evidence");
+        // Rows released by the previous deployment have no attempt marker.
+        const { automaticCancellationAttemptedAt: _attemptedAt, ...legacyPayload } = payload;
+        await prisma.qPayInvoice.update({ where: { id: f.invoice.id }, data: { webhookPayload: legacyPayload } });
+        await processPosQrInvoiceLifecycle(f.invoice.id);
+        assert.equal(cancellations, before + 2, "old release evidence also stops automatic retries");
+        const current = await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: f.invoice.id } });
+        assert.equal((current.webhookPayload as Prisma.JsonObject).inventoryReleaseAuditId, payload.inventoryReleaseAuditId);
+        assert.equal((current.webhookPayload as Prisma.JsonObject).providerCancellationConfirmed, false);
+      } finally { cancelFails = false; }
+    });
+    await t.test("concurrent workers claim only one automatic bank cancellation", async () => {
+      const f = await fixture();
+      const invoice = await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: f.invoice.id }, include: { register: true } });
+      const before = cancellations;
+      cancelFails = true;
+      try {
+        await Promise.all([cancelVerifiedUnpaidExpiredQr(invoice), cancelVerifiedUnpaidExpiredQr(invoice)]);
+      } finally { cancelFails = false; }
+      assert.equal(cancellations, before + 2);
+      assert.equal(await f.count(), 0);
+      assert.equal(await prisma.auditLog.count({ where: { AND: [
+        { meta: { path: ["event"], equals: "POS_EXPIRED_UNPAID_QR_INVENTORY_RELEASE" } },
+        { meta: { path: ["invoiceId"], equals: f.invoice.id } },
+      ] } }), 1);
+    });
+    await t.test("an interrupted automatic cancellation resumes payment observation without sending cancellation again", async () => {
+      const f = await fixture();
+      const attemptedAt = new Date().toISOString();
+      await prisma.qPayInvoice.update({ where: { id: f.invoice.id }, data: {
+        webhookPayload: { ...f.payload, automaticCancellationAttemptedAt: attemptedAt },
+      } });
+      const before = cancellations;
+      await processPosQrInvoiceLifecycle(f.invoice.id);
+      assert.equal(cancellations, before);
+      assert.equal(await f.count(), 1, "another worker's in-flight attempt must retain stock");
+      const current = await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: f.invoice.id } });
+      await prisma.qPayInvoice.update({ where: { id: f.invoice.id }, data: {
+        webhookPayload: { ...(current.webhookPayload as Prisma.JsonObject),
+          automaticCancellationAttemptedAt: new Date(Date.now() - 6 * 60_000).toISOString() },
+      } });
+      await processPosQrInvoiceLifecycle(f.invoice.id);
+      assert.equal(cancellations, before);
+      assert.equal(await f.count(), 0);
+      assert.equal((await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: f.invoice.id } })).status, "EXPIRED");
     });
     await t.test("a failed cancellation followed by unknown evidence or a late payment cannot release stock", async () => {
       for (const paid of [false, true]) {

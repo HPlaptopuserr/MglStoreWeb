@@ -5,6 +5,8 @@ import { usesOrganizationMerchant } from "./pos-merchant-scope";
 import { cancelSystemQrInvoice } from "./systemqr";
 import { lockOrganizationInventory } from "./vendor-inventory-warehouse.service";
 
+const AUTOMATIC_CANCEL_RECOVERY_DELAY_MS = 5 * 60_000;
+
 const jsonObject = (value: Prisma.JsonValue | null): Prisma.JsonObject =>
   value && typeof value === "object" && !Array.isArray(value) ? value : {};
 
@@ -19,32 +21,53 @@ export async function cancelVerifiedUnpaidExpiredQr(
   if (!organizationId || !checkout || invoice.expiresAt > new Date() ||
       (invoice.status !== PosQPayStatus.PENDING && invoice.status !== PosQPayStatus.EXPIRED) ||
       payload.provider !== "SYSTEMQR" || !providerInvoiceId || isQrCancellationConfirmed(payload)) return;
-  // Re-read before bank I/O: payment/cancellation may have completed during the check.
-  const latest = await prisma.qPayInvoice.findUnique({ where: { id: invoice.id } });
-  if (!latest || latest.paidAt || latest.consumedAt || latest.saleReference || latest.status === PosQPayStatus.PAID ||
-      latest.expiresAt > new Date() || isQrCancellationConfirmed(latest.webhookPayload)) return;
-  const latestPayload = jsonObject(latest.webhookPayload);
-  const latestCheckout = checkoutFromPayload(latest.webhookPayload);
-  if (latest.organizationId !== organizationId || !latestCheckout || !sameCheckout(latestCheckout, checkout) ||
-      latestPayload.providerInvoiceId !== payload.providerInvoiceId || latestPayload.provider !== payload.provider ||
-      latestPayload.merchantCode !== payload.merchantCode || Number(latest.amount) !== Number(invoice.amount)) return;
   const resolved = await resolveSystemQrConfig(organizationId,
     usesOrganizationMerchant(payload) ? null : invoice.register);
   const merchantCode = String(payload.merchantCode || resolved?.merchantCode || "").trim();
   if (!merchantCode) return;
-  let cancellationConfirmed = false;
-  try {
-    try {
-      await cancelSystemQrInvoice({ merchantCode, invoiceNumber: providerInvoiceId }, resolved?.username, resolved?.password);
-    } catch (error: unknown) {
-      if (!resolved?.password || !isSystemQrAuthenticationError(error)) throw error;
-      await cancelSystemQrInvoice({ merchantCode, invoiceNumber: providerInvoiceId });
+  // Claim a single automatic attempt durably, across workers and restarts.
+  // An uncertain cancellation must not be sent repeatedly to the bank. Manual
+  // cancellation remains available, and payment reconciliation keeps running.
+  const action = await prisma.$transaction(async tx => {
+    await tx.$queryRaw`SELECT "id" FROM "QPayInvoice" WHERE "id" = ${invoice.id} FOR UPDATE`;
+    const latest = await tx.qPayInvoice.findUnique({ where: { id: invoice.id } });
+    if (!latest || latest.paidAt || latest.consumedAt || latest.saleReference || latest.status === PosQPayStatus.PAID ||
+        latest.expiresAt > new Date() || isQrCancellationConfirmed(latest.webhookPayload)) return "STOP";
+    const latestPayload = jsonObject(latest.webhookPayload);
+    const latestCheckout = checkoutFromPayload(latest.webhookPayload);
+    if (latest.organizationId !== organizationId || !latestCheckout || !sameCheckout(latestCheckout, checkout) ||
+        latestPayload.providerInvoiceId !== payload.providerInvoiceId || latestPayload.provider !== payload.provider ||
+        latestPayload.merchantCode !== payload.merchantCode || Number(latest.amount) !== Number(invoice.amount)) return "STOP";
+    // Existing release evidence comes from an earlier failed cancellation. Do
+    // not retry it or create another inventory-release audit on every poll.
+    if (typeof latestPayload.inventoryReleaseAuditId === "string") return "STOP";
+    if (typeof latestPayload.automaticCancellationAttemptedAt === "string") {
+      const attemptedAt = Date.parse(latestPayload.automaticCancellationAttemptedAt);
+      // Wait beyond the provider timeout before recovering an interrupted worker.
+      if (!Number.isFinite(attemptedAt) || Date.now() - attemptedAt < AUTOMATIC_CANCEL_RECOVERY_DELAY_MS) return "STOP";
+      return "RECHECK";
     }
-    cancellationConfirmed = true;
-  } catch (error: unknown) {
-    // Bank cancellation is independent of inventory hold expiry. Check again
-    // AFTER the failed request; never release using only the earlier snapshot.
-    if ((await reconcilePosQrPayment(invoice)).state !== "UNPAID") throw error;
+    await tx.qPayInvoice.update({ where: { id: latest.id }, data: {
+      webhookPayload: { ...latestPayload, automaticCancellationAttemptedAt: new Date().toISOString() },
+    } });
+    return "CANCEL";
+  });
+  if (action === "STOP") return;
+  let cancellationConfirmed = false;
+  if (action === "CANCEL") {
+    try {
+      try {
+        await cancelSystemQrInvoice({ merchantCode, invoiceNumber: providerInvoiceId }, resolved?.username, resolved?.password);
+      } catch (error: unknown) {
+        if (!resolved?.password || !isSystemQrAuthenticationError(error)) throw error;
+        await cancelSystemQrInvoice({ merchantCode, invoiceNumber: providerInvoiceId });
+      }
+      cancellationConfirmed = true;
+    } catch (error: unknown) {
+      // Bank cancellation is independent of inventory hold expiry. Check again
+      // AFTER the failed request; never release using only the earlier snapshot.
+      if ((await reconcilePosQrPayment(invoice)).state !== "UNPAID") throw error;
+    }
   }
   await prisma.$transaction(async tx => {
     await lockOrganizationInventory(tx, organizationId);
@@ -57,7 +80,8 @@ export async function cancelVerifiedUnpaidExpiredQr(
     const currentCheckout = checkoutFromPayload(current.webhookPayload);
     if (!currentCheckout || !sameCheckout(checkout, currentCheckout) ||
         currentPayload.providerInvoiceId !== payload.providerInvoiceId || currentPayload.provider !== payload.provider ||
-        currentPayload.merchantCode !== payload.merchantCode || isQrCancellationConfirmed(currentPayload)) return;
+        currentPayload.merchantCode !== payload.merchantCode || isQrCancellationConfirmed(currentPayload) ||
+        typeof currentPayload.inventoryReleaseAuditId === "string") return;
     const checkedAt = new Date().toISOString();
     const audit = !cancellationConfirmed ? await tx.auditLog.create({ data: {
       action: AuditAction.POS_REGISTER_UPDATED,
