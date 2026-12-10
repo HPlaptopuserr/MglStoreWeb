@@ -1,3 +1,4 @@
+import { recordPosQrProviderResponse } from "../../../services/pos-qr-provider-response";
 import {
   KITCHEN_QUEUE_STATUSES,
   isRestaurantLineDiscountPercent,
@@ -67,11 +68,6 @@ const EDITABLE_TICKET_STATUSES: RestaurantTicketStatus[] = [
 ];
 
 const OCCUPIED_TICKET_STATUSES: RestaurantTicketStatus[] = [
-  ...EDITABLE_TICKET_STATUSES,
-  RestaurantTicketStatus.PAID,
-];
-
-const QR_APPENDABLE_TICKET_STATUSES: RestaurantTicketStatus[] = [
   ...EDITABLE_TICKET_STATUSES,
   RestaurantTicketStatus.PAID,
 ];
@@ -1257,20 +1253,6 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
       });
     }
 
-    const existingTableTicket = await prisma.restaurantTicket.findFirst({
-      where: {
-        tableId: table.id,
-        status: { in: QR_APPENDABLE_TICKET_STATUSES },
-      },
-      orderBy: { updatedAt: "desc" },
-      select: { shiftId: true, ticketNo: true },
-    });
-    if (existingTableTicket && existingTableTicket.shiftId !== activeShift.id) {
-      return res.status(409).json({
-        message: `Энэ ширээний ticket өөр ээлж дээр нээлттэй байна (${existingTableTicket.ticketNo}). Ажилтанд хандана уу.`,
-      });
-    }
-
     const productIds = normalizedLines.map((line) => line.productId);
     const products = await prisma.product.findMany({
       where: {
@@ -1415,20 +1397,16 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
         });
       }
 
-      const updatedPayload: RestaurantQrOrderPayload = {
-        ...orderPayload,
-        provider: systemQrConfig ? "SYSTEMQR" : "QPAY",
-        providerInvoiceId: qpayData.invoice_id,
-        merchantCode: systemQrConfig?.merchantCode || null,
-        qrImage: qpayData.qr_image,
-        deepLinks: qpayData.urls as unknown,
-        merchantKey: merchantContext?.merchantKey || null,
-      };
-      const updated = await prisma.qPayInvoice.update({
-        where: { id: invoice.id },
-        data: {
-          qrText: qpayData.qr_text,
-          webhookPayload: updatedPayload as unknown as Prisma.JsonObject,
+      const updated = await recordPosQrProviderResponse({
+        invoiceId: invoice.id,
+        qrText: qpayData.qr_text,
+        metadata: {
+          provider: systemQrConfig ? "SYSTEMQR" : "QPAY",
+          providerInvoiceId: qpayData.invoice_id,
+          merchantCode: systemQrConfig?.merchantCode || null,
+          qrImage: qpayData.qr_image,
+          deepLinks: qpayData.urls as unknown as Prisma.JsonArray,
+          merchantKey: merchantContext?.merchantKey || null,
         },
       });
 
@@ -1444,7 +1422,9 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
         createdAt: updated.createdAt.toISOString(),
       });
     } catch (qpayError) {
-      await prisma.qPayInvoice.delete({ where: { id: invoice.id } });
+      // The provider may have created or even paid this invoice before a timeout.
+      // Keep the original order and payment reference available for reconciliation.
+      console.error("Restaurant QR creation requires reconciliation", { invoiceId: invoice.id });
       throw qpayError;
     }
   } catch (error) {
@@ -2205,7 +2185,6 @@ router.get("/restaurant/pos/tables", async (req, res) => {
             items: { some: {} },
           },
           orderBy: [{ status: "asc" }, { updatedAt: "desc" }],
-          take: 1,
           include: ticketInclude,
         },
       },
@@ -2213,9 +2192,8 @@ router.get("/restaurant/pos/tables", async (req, res) => {
 
     return res.json(
       tables.map((table) => {
-        const currentTicket = table.tickets[0]
-          ? mapTicket(table.tickets[0])
-          : null;
+        const currentTickets = table.tickets.map(mapTicket);
+        const currentTicket = currentTickets[0] ?? null;
         return {
           id: table.id,
           code: table.code,
@@ -2224,8 +2202,9 @@ router.get("/restaurant/pos/tables", async (req, res) => {
           zone: table.zone,
           seats: table.seats,
           status: mapTableStatus(currentTicket),
-          total: currentTicket?.total ?? 0,
+          total: currentTickets.reduce((sum, ticket) => sum + ticket.total, 0),
           currentTicket,
+          currentTickets,
         };
       }),
     );

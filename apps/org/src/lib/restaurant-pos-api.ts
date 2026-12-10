@@ -306,6 +306,7 @@ export type RestaurantDiningTable = {
   status: "FREE" | "OPEN" | "KITCHEN" | "READY" | "PAID";
   total: number;
   currentTicket: RestaurantTicket | null;
+  currentTickets?: RestaurantTicket[];
 };
 
 export type RestaurantMenuCategory = {

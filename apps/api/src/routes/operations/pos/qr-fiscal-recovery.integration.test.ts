@@ -195,6 +195,145 @@ test("pending QR fiscal receipts are organization-scoped and dispatch claims can
       assert.equal(receipt.ebarimtPending, false);
       assert.deepEqual(receipt.ebarimt, { qrData: "real-issued-qr-test-fixture", lottery: "TEST-LOTTERY" });
     });
+    await t.test("two customers on one table complete concurrently with separate sales, stock, notes and cashier tickets", async () => {
+      const staffed = await prisma.posRegister.create({ data: {
+        organizationId: organization.id, branchId: branch.id, name: "Shared table restaurant",
+        mode: "RESTAURANT", activationStatus: "APPROVED", isActive: true, ebarimtEnabled: true,
+      } });
+      const staffedShift = await prisma.posShift.create({ data: {
+        organizationId: organization.id, branchId: branch.id, registerId: staffed.id,
+        cashierId: user.id, openingCash: 0, mode: "RESTAURANT",
+      } });
+      const table = await prisma.restaurantTable.create({ data: {
+        organizationId: organization.id, branchId: branch.id, code: "SHARED", label: "Shared QR", qrToken: randomUUID(),
+      } });
+      const product = await prisma.product.create({ data: {
+        organizationId: organization.id, name: "Shared table tea", price: 150, stock: 3,
+      } });
+      const invoices = await Promise.all(["No sugar", "With sugar"].map(note => prisma.qPayInvoice.create({ data: {
+        organizationId: organization.id, registerId: staffed.id, initiatedById: user.id, amount: 100,
+        qrText: "payment-qr", status: "PAID", paymentId: randomUUID(), paidAt: new Date(), expiresAt: new Date(),
+        webhookPayload: {
+          source: "RESTAURANT_QR_MENU", qrToken: table.qrToken, tableId: table.id, branchId: branch.id,
+          organizationId: organization.id, shiftId: staffedShift.id, cashierId: user.id,
+          amount: 100, note, lines: [{ productId: product.id, qty: 1, unitPrice: 100, note }],
+        },
+      } })));
+      // Simulate customers' status polling racing the background payment worker.
+      await Promise.all(invoices.flatMap(invoice => [
+        processPosQrInvoiceLifecycle(invoice.id),
+        fetch(`http://127.0.0.1:${address.port}/restaurant/menu/${table.qrToken}/qpay/status/${invoice.id}`),
+      ]));
+      await Promise.all(invoices.map(invoice => processPosQrInvoiceLifecycle(invoice.id)));
+      const tickets = await prisma.restaurantTicket.findMany({ where: { tableId: table.id }, include: { items: true } });
+      assert.equal(tickets.length, 2);
+      assert.ok(tickets.every(ticket => ticket.status === "PAID" && ticket.posSaleId));
+      assert.equal(new Set(tickets.map(ticket => ticket.posSaleId)).size, 2);
+      assert.deepEqual(new Set(tickets.map(ticket => ticket.items[0]?.note)), new Set(["No sugar", "With sugar"]));
+      assert.ok(tickets.every(ticket => ticket.items[0]?.qty === 1 && Number(ticket.items[0]?.unitPrice) === 100));
+      assert.equal(await prisma.posSale.count({ where: { registerId: staffed.id, status: "COMPLETED" } }), 2);
+      assert.equal(await prisma.kitchenTicket.count({ where: { restaurantTicketId: { in: tickets.map(ticket => ticket.id) } } }), 2);
+      assert.equal((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).stock, 1);
+      const response = await fetch(`http://127.0.0.1:${address.port}/restaurant/pos/tables?branchId=${branch.id}`, { headers: headers() });
+      assert.equal(response.status, 200);
+      const tables = await response.json() as Array<{ id: string; total: number; currentTickets: Array<{ id: string; total: number }> }>;
+      const shared = tables.find(item => item.id === table.id);
+      assert.equal(shared?.total, 200);
+      assert.equal(shared?.currentTickets.length, 2);
+      assert.deepEqual(new Set(shared.currentTickets.map(ticket => ticket.id)), new Set(tickets.map(ticket => ticket.id)));
+      // A callback after shift closure must still find the same two completed sales.
+      await prisma.posShift.update({ where: { id: staffedShift.id }, data: { status: "CLOSED", closedAt: new Date() } });
+      await Promise.all(invoices.map(invoice => processPosQrInvoiceLifecycle(invoice.id)));
+      assert.equal(await prisma.restaurantTicket.count({ where: { tableId: table.id } }), 2);
+      assert.equal((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).stock, 1);
+    });
+    await t.test("shared-table invoices ignore previous shifts, preserve callback evidence and retain failed provider references", async () => {
+      const staffed = await prisma.posRegister.create({ data: {
+        organizationId: organization.id, branchId: branch.id, name: "Invoice creation test",
+        mode: "RESTAURANT", activationStatus: "APPROVED", isActive: true,
+      } });
+      const oldShift = await prisma.posShift.create({ data: {
+        organizationId: organization.id, branchId: branch.id, registerId: staffed.id,
+        cashierId: user.id, openingCash: 0, mode: "RESTAURANT", status: "CLOSED", closedAt: new Date(),
+      } });
+      const newShift = await prisma.posShift.create({ data: {
+        organizationId: organization.id, branchId: branch.id, registerId: staffed.id,
+        cashierId: user.id, openingCash: 0, mode: "RESTAURANT",
+      } });
+      const table = await prisma.restaurantTable.create({ data: {
+        organizationId: organization.id, branchId: branch.id, code: "CREATE", label: "Create QR", qrToken: randomUUID(),
+      } });
+      const product = await prisma.product.create({ data: {
+        organizationId: organization.id, name: "Invoice tea", price: 100, stock: 10,
+      } });
+      await prisma.restaurantTicket.create({ data: {
+        organizationId: organization.id, branchId: branch.id, shiftId: oldShift.id, openedById: user.id,
+        tableId: table.id, ticketNo: randomUUID(), status: "PAID",
+        items: { create: { productId: product.id, productName: product.name, qty: 1, unitPrice: 100 } },
+      } });
+      await prisma.organization.update({ where: { id: organization.id }, data: {
+        qpayEnabled: true, qpayMerchantId: `local-test-${randomUUID()}`, qpayInvoiceCode: "SYSTEMQR",
+      } });
+      let failProvider = false;
+      const references: string[] = [];
+      const provider = express();
+      provider.use(express.json());
+      provider.post("/login", (_req, res) => res.json({ status: "000", entity: "local-test-token" }));
+      provider.post("/subMerchant/createInvoice", async (req, res) => {
+        const reference = String(req.body.referenceNumber);
+        references.push(reference);
+        if (failProvider) return res.status(503).json({ status: "001", message: "Local provider unavailable" });
+        const saved = await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: reference } });
+        const original = saved.webhookPayload as Prisma.JsonObject;
+        await prisma.qPayInvoice.update({ where: { id: reference }, data: {
+          webhookPayload: { ...original, lastWebhook: { evidence: "arrived-during-provider-request" } },
+        } });
+        return res.json({ status: "000", entity: {
+          invoiceNumber: `provider-${reference}`, mainQr: `qr-${reference}`, deeplinkList: [],
+        } });
+      });
+      const providerServer = createServer(provider).listen(0, "127.0.0.1");
+      await once(providerServer, "listening");
+      const providerAddress = providerServer.address();
+      assert.ok(providerAddress && typeof providerAddress !== "string");
+      const envKeys = ["SYSTEMQR_BASE_URL", "SYSTEMQR_DEEPLINK_URL", "SYSTEMQR_USERNAME", "SYSTEMQR_PASSWORD"] as const;
+      const previous = envKeys.map(key => process.env[key]);
+      process.env.SYSTEMQR_BASE_URL = `http://127.0.0.1:${providerAddress.port}`;
+      process.env.SYSTEMQR_DEEPLINK_URL = process.env.SYSTEMQR_BASE_URL;
+      process.env.SYSTEMQR_USERNAME = randomUUID();
+      process.env.SYSTEMQR_PASSWORD = "local-test-password";
+      const createInvoice = (note: string) => fetch(`http://127.0.0.1:${address.port}/restaurant/menu/${table.qrToken}/qpay/invoice`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ note, lines: [{ productId: product.id, qty: 1, note }] }),
+      });
+      try {
+        const responses = await Promise.all([createInvoice("Customer A"), createInvoice("Customer B")]);
+        for (const response of responses) assert.equal(response.status, 201, await response.clone().text());
+        const invoices = await Promise.all(responses.map(response => response.json() as Promise<{ invoiceId: string }>));
+        assert.notEqual(invoices[0].invoiceId, invoices[1].invoiceId);
+        for (const invoice of invoices) {
+          const saved = await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: invoice.invoiceId } });
+          const payload = saved.webhookPayload as Prisma.JsonObject;
+          assert.equal(payload.shiftId, newShift.id);
+          assert.deepEqual(payload.lastWebhook, { evidence: "arrived-during-provider-request" });
+          assert.equal(payload.providerInvoiceId, `provider-${saved.id}`);
+        }
+        failProvider = true;
+        const failure = await createInvoice("Interrupted request");
+        assert.equal(failure.status, 500);
+        const retained = await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: references[references.length - 1] } });
+        assert.equal((retained.webhookPayload as Prisma.JsonObject).note, "Interrupted request");
+        assert.equal(retained.organizationId, organization.id);
+        assert.equal(retained.consumedAt, null);
+      } finally {
+        envKeys.forEach((key, index) => {
+          if (previous[index] === undefined) delete process.env[key];
+          else process.env[key] = previous[index];
+        });
+        providerServer.closeAllConnections();
+        await new Promise<void>((resolve, reject) => providerServer.close(error => error ? reject(error) : resolve()));
+      }
+    });
   } finally {
     server.closeAllConnections();
     await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve()));

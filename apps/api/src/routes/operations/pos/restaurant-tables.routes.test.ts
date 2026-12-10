@@ -256,3 +256,51 @@ test("pending or paid QR invoices must be resolved before table removal", async 
   assert.equal((await remove()).status, 409);
   assert.equal(updates.length, 0);
 });
+
+test("cashier tables include every occupied order on a shared QR table and their combined total", async () => {
+  const makeTicket = (id: string, price: number) => ({
+    id,
+    ticketNo: id,
+    organizationId: "restaurant",
+    branchId: "branch",
+    shiftId: "shift",
+    tableId: "table",
+    orderMode: "DINE_IN",
+    status: "PAID",
+    guestCount: 1,
+    note: "QR/Minu self-order",
+    openedAt: new Date(),
+    sentAt: new Date(),
+    closedAt: new Date(),
+    table: { id: "table", code: "A1", label: "A1" },
+    kitchenTickets: [],
+    items: [{
+      id: `item-${id}`, productId: "tea", productName: "Tea",
+      unitPrice: price, qty: 1, sentQty: 1,
+      applyDiscount: false, discountPercent: 0, note: id,
+      kitchenStation: "BAR", preparationMinutes: 2,
+    }],
+  });
+  stub(prisma.restaurantTable, "findMany", async (args: Prisma.RestaurantTableFindManyArgs) => {
+    assert.equal(args.where?.branchId, "branch");
+    const tickets = args.include?.tickets;
+    assert.ok(tickets && typeof tickets === "object");
+    assert.equal(tickets.take, undefined, "do not hide earlier customers' orders");
+    return [{
+      ...table, code: "A1", label: "A1", qrToken: "token", zone: "Hall", seats: 4,
+      tickets: [makeTicket("customer-b", 2000), makeTicket("customer-a", 1000)],
+    }];
+  });
+  const response = await fetch(`${url}?branchId=branch`, { headers });
+  assert.equal(response.status, 200);
+  const result = await response.json() as Array<{
+    total: number;
+    currentTicket: { id: string };
+    currentTickets: Array<{ id: string; total: number }>;
+  }>;
+  assert.equal(result[0].total, 3000);
+  assert.equal(result[0].currentTicket.id, "customer-b");
+  assert.deepEqual(result[0].currentTickets.map((ticket) => [ticket.id, ticket.total]), [
+    ["customer-b", 2000], ["customer-a", 1000],
+  ]);
+});

@@ -245,6 +245,7 @@ type DiningTable = {
   status: TableStatus;
   total: number;
   currentTicket: RestaurantTicket | null;
+  currentTickets: RestaurantTicket[];
 };
 
 const restaurantKitchenStations: Array<{
@@ -487,6 +488,7 @@ const mapDiningTable = (table: RestaurantDiningTable): DiningTable => ({
   status: table.status,
   total: table.total,
   currentTicket: table.currentTicket,
+  currentTickets: table.currentTickets ?? (table.currentTicket ? [table.currentTicket] : []),
 });
 
 const EMPTY_DINING_TABLE: DiningTable = {
@@ -498,6 +500,7 @@ const EMPTY_DINING_TABLE: DiningTable = {
   status: "FREE",
   total: 0,
   currentTicket: null,
+  currentTickets: [],
 };
 
 const mapTicketLines = (
@@ -671,6 +674,7 @@ function RestaurantPosContent() {
   const [employeeDiscountError, setEmployeeDiscountError] = useState("");
   const [diningTables, setDiningTables] = useState<DiningTable[]>([]);
   const [selectedTableId, setSelectedTableId] = useState("");
+  const [selectedTicketId, setSelectedTicketId] = useState("");
   const [tablesLoading, setTablesLoading] = useState(false);
   const [tablesError, setTablesError] = useState("");
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
@@ -1166,16 +1170,25 @@ function RestaurantPosContent() {
     [shift?.id],
   );
 
-  const selectedTable =
+  const selectedDiningTable =
     diningTables.find((table) => table.id === selectedTableId) ??
     diningTables[0] ??
     EMPTY_DINING_TABLE;
+  const selectedTable = {
+    ...selectedDiningTable,
+    currentTicket:
+      selectedDiningTable.currentTickets.find((ticket) => ticket.id === selectedTicketId) ??
+      selectedDiningTable.currentTicket,
+  };
   const activeTables = diningTables.filter(
     (table) => table.status !== "FREE",
   ).length;
-  const openTicketCount = diningTables.filter(
-    (table) => table.currentTicket,
-  ).length;
+  const openTicketCount = diningTables.reduce(
+    (count, table) => count + table.currentTickets.filter(
+      (ticket) => ticket.shiftId === shift?.id && ["OPEN", "KITCHEN", "READY", "SERVED"].includes(ticket.status),
+    ).length,
+    0,
+  );
   const qrSelectedTable =
     diningTables.find((table) => table.id === qrSelectedTableId) ??
     selectedTable;
@@ -1966,24 +1979,31 @@ function RestaurantPosContent() {
     ticket: RestaurantTicket | null,
   ) => {
     setDiningTables((current) =>
-      current.map((table) =>
-        table.id === tableId
-          ? {
-              ...table,
-              currentTicket: ticket,
-              total: ticket?.total ?? 0,
-              status: ticket
-                ? ticket.status === "OPEN"
-                  ? "OPEN"
-                  : ticket.status === "READY"
-                    ? "READY"
-                    : ticket.status === "PAID"
-                      ? "PAID"
-                      : "KITCHEN"
-                : "FREE",
-            }
-          : table,
-      ),
+      current.map((table) => {
+        if (table.id !== tableId) return table;
+        const previousTicketId = tableId === selectedTable.id
+          ? selectedTable.currentTicket?.id
+          : table.currentTicket?.id;
+        const currentTickets = ticket
+          ? [ticket, ...table.currentTickets.filter((item) => item.id !== ticket.id)]
+          : table.currentTickets.filter((item) => item.id !== previousTicketId);
+        const currentTicket = ticket ?? currentTickets[0] ?? null;
+        return {
+          ...table,
+          currentTicket,
+          currentTickets,
+          total: currentTickets.reduce((sum, item) => sum + item.total, 0),
+          status: currentTicket
+            ? currentTicket.status === "OPEN"
+              ? "OPEN"
+              : currentTicket.status === "READY"
+                ? "READY"
+                : currentTicket.status === "PAID"
+                  ? "PAID"
+                  : "KITCHEN"
+            : "FREE",
+        };
+      }),
     );
   };
 
@@ -2797,6 +2817,7 @@ function RestaurantPosContent() {
     )
       return;
     setSelectedTableId(table.id);
+    setSelectedTicketId(table.currentTicket?.id ?? "");
     setTicketLines(mapTicketLines(table.currentTicket, menuItems));
     setOrderMode(table.currentTicket?.orderMode ?? "DINE_IN");
     setCheckoutError("");
@@ -4273,7 +4294,9 @@ function RestaurantPosContent() {
                         : table.status
                       : table.status;
                   const displayTotal =
-                    isSelected && ticketLines.length > 0 ? total : table.total;
+                    isSelected && ticketLines.length > 0 && table.currentTickets.length <= 1
+                      ? total
+                      : table.total;
                   return (
                     <button
                       key={table.id}
@@ -4476,6 +4499,31 @@ function RestaurantPosContent() {
                   {shiftMatchesRegister ? "Ээлж нээлттэй" : "Ээлж хаалттай"}
                 </span>
               </div>
+              {selectedTable.currentTickets.length > 1 ? (
+                <label className="mt-3 block text-xs font-semibold text-slate-300">
+                  Захиалга ({selectedTable.currentTickets.length})
+                  <select
+                    className="mt-1 w-full rounded-lg border border-slate-600 bg-[#122131] px-2 py-2 text-sm text-slate-100"
+                    value={selectedTable.currentTicket?.id ?? ""}
+                    disabled={ticketSaving || kitchenSubmitting || checkoutSubmitting || clearSubmitting || qpayPaymentActive || cardProcessing}
+                    onChange={(event) => {
+                      setSelectedTicketId(event.target.value);
+                      setSelectedCreditBorrowerId("");
+                      setCreditSearch("");
+                      setPaymentDialogOpen(false);
+                      setCheckoutError("");
+                      setNotice("");
+                      setCustomerDisplaySuccess(null);
+                    }}
+                  >
+                    {selectedTable.currentTickets.map((ticket) => (
+                      <option key={ticket.id} value={ticket.id}>
+                        {ticket.ticketNo} · {formatMoney(ticket.total)} · {ticket.status === "PAID" ? "Төлсөн" : "Төлөөгүй"}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
               <RestaurantKitchenProgress tickets={selectedTable.currentTicket?.kitchenTickets ?? []} />
               <div className="mt-2 grid grid-cols-3 gap-1.5">
                 {(["DINE_IN", "TO_GO", "DELIVERY"] as const).map((mode) => (
@@ -7365,8 +7413,8 @@ function RestaurantPosContent() {
             <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-6 py-5">
               {openTicketCount > 0 ? (
                 <div className="rounded-xl border border-amber-300/40 bg-amber-300/10 px-4 py-3 text-sm font-bold text-amber-100">
-                  {openTicketCount} чөлөөлөөгүй ширээний ticket байна. Ээлж
-                  хаахаас өмнө төлбөрийг дуусгаад ширээг чөлөөлнө үү.
+                  {openTicketCount} төлбөр дуусаагүй захиалга байна. Ээлж
+                  хаахаас өмнө төлбөрийг дуусгана уу.
                 </div>
               ) : null}
 
