@@ -16,9 +16,11 @@ export function getPosRegisterIdKey(organizationId: string) {
 
 export async function fetchRegisterConfig(
   registerId: string,
+  signal?: AbortSignal,
 ): Promise<RegisterConfig> {
   const register = await posRequest<RegisterConfig>(
     `/pos/register-config?registerId=${encodeURIComponent(registerId)}&mode=RETAIL`,
+    { signal },
   );
   assertRetailRegister(register);
   return register;

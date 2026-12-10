@@ -83,6 +83,29 @@ export type MinuTxnResult = {
 };
 
 const tokenCache = new Map<string, MinuTokenCacheEntry>();
+const tokenRequests = new Map<string, Promise<string>>();
+
+export class MinuAgentAuthenticationError extends Error {}
+
+export type MinuTokenOptions = {
+  forceRefresh?: boolean;
+  timeoutMs?: number;
+};
+
+function waitForMinuToken(request: Promise<string>, timeoutMs: number): Promise<string> {
+  const signal = AbortSignal.timeout(timeoutMs);
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    void request.then(token => {
+      signal.removeEventListener("abort", abort);
+      resolve(token);
+    }, (error: unknown) => {
+      signal.removeEventListener("abort", abort);
+      reject(error);
+    });
+  });
+}
 
 const baseUrl = (context?: Pick<MinuAgentContext, "baseUrl">) =>
   (context?.baseUrl || process.env.MINU_AGENT_BASE_URL || "https://api.minu.mn").replace(/\/$/, "");
@@ -121,6 +144,10 @@ async function fetchMinu<T>(
     ...init,
     signal: init.signal ?? AbortSignal.timeout(30_000),
   });
+  if (path === "/agent/login" && (res.status === 401 || res.status === 403)) {
+    await res.body?.cancel();
+    throw new MinuAgentAuthenticationError("Minu Agent нэвтрэх эрхийг зөвшөөрөөгүй байна");
+  }
   const data = await readJsonResponse<T>(res);
   if (!res.ok) {
     const apiMessage =
@@ -132,33 +159,42 @@ async function fetchMinu<T>(
   return data;
 }
 
-export async function getMinuAgentToken(contextInput: MinuAgentContext): Promise<string> {
+export async function getMinuAgentToken(
+  contextInput: MinuAgentContext,
+  options: MinuTokenOptions = {},
+): Promise<string> {
   const context = assertMinuAgentContext(contextInput);
+  const timeoutMs = options.timeoutMs ?? 30_000;
+  if (!Number.isInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > 2_147_483_647) {
+    throw new RangeError("Minu login timeout буруу байна");
+  }
   const cacheKey = `${baseUrl(context)}:${context.username}:${context.password}`;
+  // Share an ongoing login for the exact account without extending a caller's
+  // own deadline. Concurrent terminals must not start redundant login requests.
+  const pending = tokenRequests.get(cacheKey);
+  if (pending) return waitForMinuToken(pending, timeoutMs);
   const cached = tokenCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now() + 60_000) {
+  if (!options.forceRefresh && cached && cached.expiresAt > Date.now() + 60_000) {
     return cached.token;
   }
-
-  const data = await fetchMinu<MinuAgentResponse<string>>("/agent/login", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      username: context.username,
-      password: context.password,
-    }),
-  }, context);
-
-  if (data.status !== "000" || !data.entity) {
-    throw new Error(data.message || "Minu Agent login амжилтгүй");
-  }
-
-  tokenCache.set(cacheKey, {
-    token: data.entity,
-    expiresAt: Date.now() + 29 * 60 * 1000,
-  });
-
-  return data.entity;
+  tokenCache.delete(cacheKey);
+  const request = (async (): Promise<string> => {
+    const data = await fetchMinu<MinuAgentResponse<string>>("/agent/login", {
+      method: "POST",
+      signal: AbortSignal.timeout(timeoutMs),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username: context.username, password: context.password }),
+    }, context);
+    if (data.status !== "000" || !data.entity) {
+      throw new MinuAgentAuthenticationError(data.message || "Minu Agent login амжилтгүй");
+    }
+    tokenCache.set(cacheKey, { token: data.entity, expiresAt: Date.now() + 29 * 60 * 1000 });
+    return data.entity;
+  })();
+  tokenRequests.set(cacheKey, request);
+  const clearPending = () => { if (tokenRequests.get(cacheKey) === request) tokenRequests.delete(cacheKey); };
+  void request.then(clearPending, clearPending);
+  return waitForMinuToken(request, timeoutMs);
 }
 
 export async function createMinuAgentInvoice(params: {

@@ -21,6 +21,7 @@ import { buildQPayMerchantContextFromPosRegister } from "../../../services/qpay.
 import { getVendorMerchantConfig } from "../../../services/vendor-merchant.service";
 import {
   createMinuAgentInvoice,
+  MinuAgentAuthenticationError,
   getMinuAgentToken,
   MINU_CARD_PENDING_MESSAGE,
   describeMinuAgentInvoiceError,
@@ -346,10 +347,13 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
         }
       }
       if (!minuAgentContext) throw toApiError(422, "Minu merchant тохиргоо дутуу байна. Төлбөр эхлээгүй.");
-      try { minuToken = await getMinuAgentToken(minuAgentContext); }
-      catch {
-        // No invoice has been sent, and no terminal or stock is reserved yet.
-        throw toApiError(502, "Minu холболт амжилтгүй. Төлбөр эхлээгүй, дахин оролдоно уу.");
+      try { minuToken = await getMinuAgentToken(minuAgentContext, { forceRefresh: true, timeoutMs: 8_000 }); }
+      catch (error: unknown) {
+        // Login proves provider reachability/authentication, not physical terminal
+        // readiness. No invoice, attempt or stock reservation has been created.
+        throw toApiError(502, error instanceof MinuAgentAuthenticationError
+          ? "Minu бүртгэлийн эрхээр нэвтэрсэнгүй. Төлбөр эхлээгүй. Minu тохиргоогоо шалгана уу."
+          : "Minu сервертэй холбогдсонгүй. Төлбөр эхлээгүй. Холболтоо шалгана уу.");
       }
     }
     const created = await prisma.$transaction(async tx => {

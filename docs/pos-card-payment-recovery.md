@@ -20,6 +20,12 @@ The API must be deployed before Vendor and Org. Existing browsers continue their
 
 ## Provider cancellation contract
 
+### Connectivity before starting a card payment
+
+Vendor checks browser connectivity, the payment API recovery capability and, for a local Android PGW terminal, its actual `/health` result before saving a new card request identity or authorizing a payment. `/capabilities` describes the bridge protocol and signing support; it does not prove that the physical terminal is connected. Health checks are bounded and never send `/charge`. An offline browser, unreachable API or disconnected Android terminal produces a payment-not-started message so the cashier can correct the connection and try again. A failure after authorization begins still preserves the original request and must be reconciled.
+
+For Minu Agent, the API verifies cloud authentication with a fresh, bounded login before creating a new attempt or stock reservation. Existing request identities are replayed without starting a second payment. A successful cloud login does **not** prove that the physical Minu terminal is powered on or connected: the supplied provider contract has no terminal readiness endpoint. If Minu accepts an invoice while its terminal is offline, its financial outcome remains unknown, and the existing deferred-checkout flow keeps cash/QR service available without declaring the card cancelled.
+
 Reviewed the supplied `AGENT_Terminal_connection - eng.pdf`, POS Agent v1.0 dated 2023-08-30, all seven pages. It documents POST `/agent/login` (page 4), POST `/agent/invoice` (page 5), POST `/agent/checkTxn` (page 6), and a merchant-side Basic Authentication webhook for transaction confirmation (page 7). It does not document cancellation, void/reversal, terminal readiness, or a provider-enforced payment expiry. The webhook is an inbound result notification, not an outbound cancellation operation.
 
 No cancellation endpoint is inferred from this document. A newer provider contract is needed to implement automatic cancellation, including request identity, final cancellation versus acceptance, already-paid responses, and timeout/retry semantics. An exact final cancellation received through the existing invoice inquiry is handled as a decline and permits a new attempt. A missing response or elapsed 30 seconds does not release the terminal guard.

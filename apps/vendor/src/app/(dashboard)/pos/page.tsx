@@ -27,7 +27,8 @@ import { cardPaymentFailureMessage, cardPaymentOutcome, cardRequestFailureIsDefi
 import { effectiveCardProvider } from "@/features/pos/utils/card-register-provider";
 import { isDefinitiveQPayCreationFailure, planQPayServerRecovery, qpayCheckoutFingerprint, saveQPayCheckoutAnchor, loadQPayCheckoutAnchor, clearQPayCheckoutAnchor, type QPayCheckoutScope } from "@/features/pos/utils/qpay-server-recovery";
 import { paymentRequestId } from "@/features/pos/utils/payment-request-id";
-import { clientBridgeFailureResult } from "@/features/pos/api/card-terminal";
+import { assertBrowserPaymentOnline, PAYMENT_OFFLINE_MESSAGE } from "@/features/pos/api/payment-capabilities";
+import { preflightCardPayment, clientBridgeFailureResult } from "@/features/pos/api/card-terminal";
 import type { PaymentFeedback } from "@/features/pos/types/payment-status.types";
 import type { CardAttempt, VerifiedCardRecovery } from "@mgl/types";
 import type { CustomerDisplayPayload, CustomerDisplaySuccessDetails } from "@/features/pos/types/customer-display.types";
@@ -498,6 +499,14 @@ const escapeHtml = (value: string): string =>
     .replace(/'/g, "&#39;");
 
 export default function PosDemoPage() {
+  const [browserOffline, setBrowserOffline] = useState(false);
+  useEffect(() => {
+    const update = () => setBrowserOffline(navigator.onLine === false);
+    update();
+    window.addEventListener("online", update);
+    window.addEventListener("offline", update);
+    return () => { window.removeEventListener("online", update); window.removeEventListener("offline", update); };
+  }, []);
   const [printableReceipt, setPrintableReceipt] = useState<PosReceipt | null>(null);
   const printReceipt = (receipt: PosReceipt) => {
     setPrintableReceipt(receipt);
@@ -2698,6 +2707,15 @@ export default function PosDemoPage() {
       setScanMessage("Хүлээгдэж буй төлбөрөө эхлээд баталгаажуулна уу. Дараагийн хэсгийг дараа нь төлнө.");
       return;
     }
+    if (method === "CARD") {
+      try { assertBrowserPaymentOnline("CARD_PAYMENT_NOT_STARTED"); }
+      catch (error: unknown) {
+        setScanStatus("not-found"); setScanMessage(PAYMENT_OFFLINE_MESSAGE);
+        setPaymentFeedback(previous => ({ ...previous, CARD: { kind: "failed", message: PAYMENT_OFFLINE_MESSAGE } }));
+        return;
+      }
+    }
+
     if (selectedCreditRepayment && method === "CREDIT") {
       setScanStatus("not-found");
       setScanMessage("Зээлийн төлөлтийг дахин зээлээр хийх боломжгүй.");
@@ -2760,8 +2778,9 @@ export default function PosDemoPage() {
       let authorizationAccepted = false;
 
       try {
+        assertBrowserPaymentOnline("CARD_PAYMENT_NOT_STARTED");
         const freshRegisterConfig = registerConfig?.id
-          ? await fetchRegisterConfig(registerConfig.id)
+          ? await fetchRegisterConfig(registerConfig.id, AbortSignal.any([cardRun.abortController.signal, AbortSignal.timeout(10_000)]))
           : registerConfig;
 
         if (isCardRunCancelled()) return;
@@ -2786,6 +2805,9 @@ export default function PosDemoPage() {
           Boolean(freshRegisterConfig.terminalBridgeUrl) &&
           effectiveCardProvider !== "MINU_AGENT" &&
           effectiveCardProvider !== "PUSH_ECR";
+
+        await preflightCardPayment({ provider: effectiveCardProvider, bridgeUrl: freshRegisterConfig.terminalBridgeUrl, signal: cardRun.abortController.signal });
+        if (isCardRunCancelled()) return;
 
         // Persist both automatic and manual card identities before dispatch so a
         // lost response is recovered instead of recording the payment twice.
@@ -2819,6 +2841,7 @@ export default function PosDemoPage() {
           createdAttemptId = attemptId;
           setPaymentEntries(recoverableEntries);
         }
+        assertBrowserPaymentOnline("CARD_PAYMENT_NOT_STARTED");
         cardRun.authorizationStarted = true;
         const minuWaitDeadline = effectiveCardProvider === "MINU_AGENT" ? Date.now() + MINU_CARD_WAIT_MS : null;
         setCardWaitDeadline(minuWaitDeadline);
@@ -2945,7 +2968,12 @@ export default function PosDemoPage() {
         const status = error && typeof error === "object" && "status" in error ? Number(error.status) : 0;
         const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : undefined;
         const knownFailure = cardRequestFailureIsDefinitive({ hasAttemptId: Boolean(createdAttemptId), authorizationAccepted, httpStatus: status, code });
-        const message = error instanceof Error ? error.message : "Картын терминалын холболтын алдаа гарлаа";
+        const beforeDispatchConnectionFailure = !cardRun.authorizationStarted && (error instanceof TypeError || (error instanceof Error && ["AbortError", "TimeoutError"].includes(error.name)));
+        const message = beforeDispatchConnectionFailure
+          ? typeof navigator !== "undefined" && navigator.onLine === false
+            ? PAYMENT_OFFLINE_MESSAGE
+            : "Кассын API-тай холбогдож чадсангүй. Серверийн холболтоо шалгаад дахин оролдоно уу. Төлбөр эхлээгүй."
+          : error instanceof Error ? error.message : "Картын терминалын холболтын алдаа гарлаа";
         if (knownFailure) setPaymentEntries((prev) => prev.filter((item) => item.id !== pendingId));
         setPaymentFeedback(previous => ({ ...previous, CARD: { kind: knownFailure ? "failed" : "unknown", message: knownFailure ? message : `${message} Төлбөрийн төлөв тодорхойгүй тул дахин карт уншуулахгүй. Төлөвөө шалгана уу.` } }));
         setAutoCheckoutActive(false);
@@ -4089,6 +4117,8 @@ export default function PosDemoPage() {
   return (
     <>
       <MobileBlock />
+      {browserOffline && <div role="alert" className="fixed inset-x-4 top-4 z-[160] mx-auto max-w-xl rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm font-semibold text-amber-950 shadow-lg">Интернет холболтгүй байна. Холболтоо сэргээгээд дахин оролдоно уу. Эхэлсэн төлбөр байгаа бол дахин төлбөр авахгүйгээр холболт сэргэхэд төлөвийг шалгана.</div>}
+
       {missingCardArchiveNotice && <div role="status" className="mx-4 my-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
         <p className="font-semibold">Өмнөх сагс, картын хүсэлтийг тусад нь хадгалсан.</p>
         <p className="mt-1">Банкнаас мөнгө гарсан бол дахин төлүүлэхгүйгээр тулгаж шалгуулна уу. Лавлах дугаар: {missingCardArchiveNotice.archiveId}</p>

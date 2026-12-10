@@ -1,3 +1,4 @@
+import { assertBrowserPaymentOnline, PAYMENT_OFFLINE_MESSAGE, requirePaymentRecoverySupport } from "./payment-capabilities";
 import type {
   CardAttempt,
   PushEcrResult,
@@ -56,6 +57,7 @@ export async function createCardAttempt(payload: {
     const transient =
       error instanceof TypeError ||
       (error instanceof PosApiError &&
+        !["CARD_PAYMENT_NOT_STARTED", "PAYMENT_NOT_STARTED"].includes(error.code || "") &&
         [408, 429, 500, 502, 503, 504].includes(error.status));
     if (payload.signal?.aborted || !payload.attemptId || !transient)
       throw error;
@@ -81,6 +83,8 @@ type ClientBridgeHealth = {
 
 export class ClientBridgeNotStartedError extends Error {}
 
+export const TERMINAL_NOT_READY_MESSAGE = "POS терминалтай холбогдож чадсангүй. Терминалаа асааж, кабель болон холболтоо шалгана уу. Төлбөр эхлээгүй.";
+
 /** Transport failures never authorize a payment or switch its configured mode. */
 export function clientBridgeFailureResult(
   error: unknown,
@@ -100,7 +104,7 @@ async function getClientBridgeHealth(
   endpoint = "health",
 ): Promise<ClientBridgeHealth> {
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), 8_000);
+  const timeout = setTimeout(() => controller.abort(), 8_000);
   const abortFromCaller = () => controller.abort();
 
   try {
@@ -130,7 +134,37 @@ async function getClientBridgeHealth(
     throw error;
   } finally {
     signal?.removeEventListener("abort", abortFromCaller);
-    window.clearTimeout(timeout);
+    clearTimeout(timeout);
+  }
+}
+
+/** Read actual terminal state; bridge capabilities only prove its software is running. */
+export async function requireClientBridgeReady(bridgeUrl: string, signal?: AbortSignal): Promise<void> {
+  try {
+    const health = await getClientBridgeHealth(bridgeUrl.replace(/\/+$/, ""), signal);
+    if (String(health.provider || "").toLowerCase() !== "android-pgw") throw new ClientBridgeNotStartedError("POS bridge-ийн provider тохиргоо Android PGW биш байна. Bridge тохиргоогоо шалгана уу. Төлбөр эхлээгүй.");
+    if (health.ok !== true) throw new ClientBridgeNotStartedError(TERMINAL_NOT_READY_MESSAGE);
+  } catch (error: unknown) {
+    if (signal?.aborted) throw signal.reason ?? error;
+    if (typeof navigator !== "undefined" && navigator.onLine === false) throw new ClientBridgeNotStartedError(PAYMENT_OFFLINE_MESSAGE);
+    if (error instanceof ClientBridgeNotStartedError) throw error;
+    throw new ClientBridgeNotStartedError(TERMINAL_NOT_READY_MESSAGE);
+  }
+}
+
+/** All checks are read-only and finish before claiming or authorizing a new payment. */
+export async function preflightCardPayment(input: { provider: string | null; bridgeUrl?: string | null; signal?: AbortSignal }): Promise<void> {
+  assertBrowserPaymentOnline("CARD_PAYMENT_NOT_STARTED");
+  try {
+    await requirePaymentRecoverySupport(false, input.signal);
+    if (input.provider === "ANDROID_PGW") {
+      if (!input.bridgeUrl) throw new ClientBridgeNotStartedError("POS bridge хаяг тохируулагдаагүй байна.");
+      await requireClientBridgeReady(input.bridgeUrl, input.signal);
+    }
+    assertBrowserPaymentOnline("CARD_PAYMENT_NOT_STARTED");
+  } catch (error: unknown) {
+    if (input.signal?.aborted) throw input.signal.reason ?? error;
+    throw new PosApiError(error instanceof Error ? error.message : "Төлбөрийн холболтыг шалгаж чадсангүй. Төлбөр эхлээгүй.", 409, "CARD_PAYMENT_NOT_STARTED");
   }
 }
 
