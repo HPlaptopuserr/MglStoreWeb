@@ -1,3 +1,4 @@
+import { MINU_CARD_WAIT_MS } from "@mgl/types";
 import { attemptBridgeKey, BridgePairingError, lockBridgeRegister, registerBridgeKey } from "../../../services/pos-bridge-keys";
 import androidPgwRoutes from "./android-pgw.routes";
 import { isUsableCardConfig, LOCAL_BRIDGE_CARD_PROVIDERS, resolveOrganizationCardTerminalFallback } from "./card-terminal-config";
@@ -7,7 +8,7 @@ import { lockOrganizationInventory } from "../../../services/vendor-inventory-wa
 import { isDatabaseUnavailable } from "../../../lib/database-availability";
 import { retryDisconnectedRead } from "../../../lib/retry-disconnected-read";
 import { randomUUID } from "node:crypto";
-import { reconcileMinuCardAttempt } from "../../../services/minu-card-reconciliation";
+import { reconcileMinuCardAttempt, expirePendingMinuCards } from "../../../services/minu-card-reconciliation";
 import { androidPgwResultStatus, hasAndroidPgwCancellation, normalizeVerifiedAndroidPgwCancellation } from "../../../services/android-pgw-result";
 import { isPaymentRequestId, matchesPaymentRequest } from "../../../services/payment-request-identity";
 import { Router, type Router as ExpressRouter } from "express";
@@ -102,6 +103,7 @@ const toCardAttemptResponse = async (attempt: CardAttemptResponseSource) => {
 };
 
 router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"], async (req, res) => {
+  const authorizationStartedAt = new Date();
   const standaloneCards = req.path.endsWith("/authorize-v2");
   const actor = await requirePosUser(req, res);
   if (!actor) return;
@@ -324,28 +326,9 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
     const effectiveTerminalId = terminalId !== "terminal-1" ? terminalId : (registerCardTerminalId || terminalId);
     let minuToken: string | null = null;
     if (isMinuAgent) {
-      // Refresh an old terminal result automatically before rejecting a new
-      // request. Never hold a database transaction open across provider I/O.
-      const active = await prisma.cardPaymentAttempt.findFirst({ where: {
-        id: { not: attemptId },
-        organizationId: effectiveOrganizationId, terminalId: effectiveTerminalId,
-        status: { in: [PosPaymentStatus.PENDING, PosPaymentStatus.FAILED] }, consumedAt: null,
-        AND: [
-          { providerPayload: { path: ["provider"], equals: "MINU_AGENT" } },
-          { providerPayload: { path: ["terminalGuardVersion"], equals: 1 } },
-        ],
-      } });
-      if (active) {
-        let current = active;
-        try { current = (await reconcileMinuCardAttempt(active)).attempt; }
-        catch { console.warn("[pos card] Minu automatic preflight failed", { attemptId: active.id }); }
-        if (current.status === PosPaymentStatus.APPROVED) {
-          throw toApiError(409, "Өмнөх картын төлбөр амжилттай болсон. Шинэ төлбөр эхлүүлээгүй.");
-        }
-        if (current.status !== PosPaymentStatus.DECLINED) {
-          throw toApiError(409, MINU_CARD_PENDING_MESSAGE);
-        }
-      }
+      if (effectiveOrganizationId) await expirePendingMinuCards({ organizationId: effectiveOrganizationId, terminalId: effectiveTerminalId });
+      // An unresolved invoice belongs to its original checkout. It must not
+      // prevent a different customer from starting another card payment.
       if (!minuAgentContext) throw toApiError(422, "Minu merchant тохиргоо дутуу байна. Төлбөр эхлээгүй.");
       try { minuToken = await getMinuAgentToken(minuAgentContext, { forceRefresh: true, timeoutMs: 8_000 }); }
       catch (error: unknown) {
@@ -402,17 +385,6 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
         if (pending) throw toApiError(409, "Өмнөх автомат картын төлбөрийн төлөвийг эхлээд шалгана уу.");
       }
       if (!manualCardAttempt && isMinuAgent) {
-        // This guard owns invoices created by the serialized dispatch flow.
-        // Historical unknown payments remain recoverable; their age or missing
-        // bank response does not prove cancellation or permanently lock a till.
-        // Roll out only after terminals have no payment currently in progress.
-        const active = await tx.cardPaymentAttempt.findFirst({ where: { organizationId: effectiveOrganizationId,
-          terminalId: effectiveTerminalId, status: { in: [PosPaymentStatus.PENDING, PosPaymentStatus.FAILED] }, consumedAt: null,
-          AND: [
-            { providerPayload: { path: ["provider"], equals: "MINU_AGENT" } },
-            { providerPayload: { path: ["terminalGuardVersion"], equals: 1 } },
-          ] } });
-        if (active) throw toApiError(409, MINU_CARD_PENDING_MESSAGE);
         if (saleIdentity) {
           if (!effectiveOrganizationId || !registerId) throw toApiError(400, "Кассын мэдээлэл дутуу байна.");
           await lockOrganizationInventory(tx, effectiveOrganizationId);
@@ -446,6 +418,7 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
         terminalId: isMinuAgent ? effectiveTerminalId : terminalId,
         bridgeUrl: usesLocalBridge ? effectiveBridgeUrl : null,
         amount,
+        ...(isMinuAgent ? { createdAt: authorizationStartedAt } : {}),
         status: manualCardAttempt ? PosPaymentStatus.APPROVED : PosPaymentStatus.PENDING,
         transactionId: manualCardAttempt ? `manual-card-${attemptId}` : null,
         message: manualCardAttempt ? "Гараар авсан картын төлбөр бүртгэгдлээ" : null,
@@ -605,6 +578,7 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
             amount,
             invoice,
             purchaseType: "card",
+            deadline: authorizationStartedAt.getTime() + MINU_CARD_WAIT_MS,
           });
 
           await prisma.cardPaymentAttempt.updateMany({

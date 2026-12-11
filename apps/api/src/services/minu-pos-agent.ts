@@ -206,11 +206,15 @@ export async function createMinuAgentInvoice(params: {
   invoice: string;
   branchId?: string | null;
   purchaseType?: "card" | "qr";
+  deadline?: number;
 }): Promise<MinuInvoiceResult> {
   const context = assertMinuAgentContext(params.context);
   const branchId = (params.branchId || "").trim() || context.branchId;
+  const remaining = (params.deadline ?? Date.now() + 30_000) - Date.now();
+  if (remaining <= 0) throw new Error("Картын 30 секундийн хүлээлт дууссан.");
 
   const data = await fetchMinu<MinuAgentResponse>("/agent/invoice", {
+    signal: AbortSignal.timeout(Math.min(30_000, remaining)),
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -374,10 +378,14 @@ export function parseMinuAgentTransactionResponse(
   };
 }
 
-export async function checkMinuAgentTransaction(contextInput: MinuAgentContext, invoice: string): Promise<MinuTxnResult> {
+export async function checkMinuAgentTransaction(contextInput: MinuAgentContext, invoice: string, options: { deadline?: number } = {}): Promise<MinuTxnResult> {
   const context = assertMinuAgentContext(contextInput);
-  const token = await getMinuAgentToken(context);
+  const remaining = () => Math.max(1, Math.min(30_000, (options.deadline ?? Date.now() + 30_000) - Date.now()));
+  if (options.deadline !== undefined && Date.now() >= options.deadline) throw new Error("Картын 30 секундийн хүлээлт дууссан.");
+  const token = await getMinuAgentToken(context, { timeoutMs: remaining() });
+  if (options.deadline !== undefined && Date.now() >= options.deadline) throw new Error("Картын 30 секундийн хүлээлт дууссан.");
   const data = await fetchMinu<MinuAgentResponse<MinuTxnEntity>>("/agent/checkTxn", {
+    signal: AbortSignal.timeout(remaining()),
     method: "POST",
     headers: {
       "Content-Type": "application/json",

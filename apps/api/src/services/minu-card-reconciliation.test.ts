@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Prisma, type CardPaymentAttempt } from "@prisma/client";
-import { minuCardInvoice, minuCardStatusUpdate } from "./minu-card-reconciliation";
+import { minuCardInvoice, minuCardStatusUpdate, minuCardPollingExpired } from "./minu-card-reconciliation";
 import { parseMinuAgentTransactionResponse } from "./minu-pos-agent";
 
 function attempt(overrides: Partial<CardPaymentAttempt> = {}): CardPaymentAttempt {
@@ -79,4 +79,12 @@ test("a verified cycle-limit refusal declines the original guarded attempt witho
   const pending = minuCardStatusUpdate(original, parseMinuAgentTransactionResponse({ status: "000", entity: { invoice: "MGL-original", status: null, error: "true", rrn: null, message: null } }));
   assert.equal(pending?.status, "PENDING");
   assert.equal(pending?.transactionId, undefined);
+});
+
+test("automatic Minu inquiries stop exactly 30 seconds after authorization starts", () => {
+  const started = new Date("2026-12-11T09:00:00Z");
+  const row = attempt({ createdAt: started });
+  assert.equal(minuCardPollingExpired(row, started.getTime() + 29_999), false);
+  assert.equal(minuCardPollingExpired(row, started.getTime() + 30_000), true);
+  assert.equal(minuCardPollingExpired(row, started.getTime() + 90_000), true);
 });

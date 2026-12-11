@@ -674,7 +674,7 @@ test(
         const card = await prisma.cardPaymentAttempt.create({ data: {
           organizationId: organization.id, registerId: register.id,
           terminalId: "TEST-TERMINAL", amount: 6500, status: "PENDING",
-          updatedAt: new Date(Date.now() - 60_000),
+          updatedAt: new Date(Date.now() - 20_000),
           providerPayload: { provider: "MINU_AGENT", invoice: "browser-offline-invoice" },
         } });
         await reconcilePendingMinuCards();
@@ -784,8 +784,7 @@ test(
         const list = async () => (await fetch(`${base}/pos/payments/card/deferred?registerId=${f.register.id}`, { headers })).json() as Promise<{
           terminalBlock: { attemptId: string } | null; checkouts: { attemptId: string; status: string }[];
         }>;
-        assert.deepEqual((await list()).terminalBlock, { attemptId: id, amount: f.body.amount },
-          "guards without a saved cart are visible without a PIN requirement");
+        assert.equal((await list()).terminalBlock, null, "prior payments do not lock the cashier");
         assert.equal((await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ registerId: f.register.id, confirmedTerminalRelease: true }) })).status, 401,
           "removing a second password prompt must not remove authenticated cashier access");
@@ -856,8 +855,7 @@ test(
         const list = () => fetch(`${base}/pos/payments/card/deferred?registerId=${sharedRegister.id}`, { headers });
         const blocked = await list();
         assert.equal(blocked.status, 200);
-        assert.deepEqual((await blocked.json() as { terminalBlock: unknown }).terminalBlock,
-          { attemptId: payment.attemptId, amount: payment.amount });
+        assert.equal((await blocked.json() as { terminalBlock: unknown }).terminalBlock, null);
         const before = invoiceCalls;
         const released = await fetch(`${base}/pos/payments/card/terminal-block/${payment.attemptId}/release`, {
           method: "POST", headers, body: JSON.stringify({
@@ -990,7 +988,7 @@ test(
         }
       });
 
-      await t.test("a new request automatically clears a confirmed old refusal without a cashier unlock", async () => {
+      await t.test("the original refusal is checked on its own invoice before a deliberate retry", async () => {
         const f = await fixture();
         paid = false;
         assert.equal((await f.authorize()).status, 201);
@@ -998,6 +996,7 @@ test(
         const before = invoiceCalls;
         terminalRefusal = "Пин буруу";
         try {
+          await f.status();
           const retryId = crypto.randomUUID();
           const response = await f.authorize({ ...f.body, attemptId: retryId });
           assert.equal(response.status, 201, await response.clone().text());
@@ -1023,6 +1022,7 @@ test(
           assert.equal(invoiceCalls, before + 1);
           assert.equal((await prisma.cardPaymentAttempt.findUniqueOrThrow({ where: { id: f.body.attemptId } })).status, "PENDING");
           paid = true;
+          await f.status();
           assert.equal((await retry()).status, 409, "late bank approval is retained instead of charged again");
           assert.equal((await prisma.cardPaymentAttempt.findUniqueOrThrow({ where: { id: f.body.attemptId } })).status, "APPROVED");
           assert.equal(invoiceCalls, before + 1);
@@ -1343,16 +1343,61 @@ test(
         assert.equal(invoiceCalls, before + 1);
       });
 
-      await t.test("simultaneous different requests on one terminal dispatch only one invoice", async () => {
+      await t.test("independent orders on one terminal dispatch without a cashier lock", async () => {
         const f = await fixture();
+        paid = false;
+        await prisma.product.update({ where: { id: f.product.id }, data: { stock: 3 } });
         const before = invoiceCalls;
-        const responses = await Promise.all([f.authorize(), f.authorize({ ...f.body, attemptId: crypto.randomUUID() })]);
-        assert.deepEqual(responses.map(r => r.status).sort(), [201, 409]);
-        // Wait for the background provider dispatch to finish before counting.
-        const accepted = await prisma.cardPaymentAttempt.findFirstOrThrow({ where: { terminalId: f.body.terminalId } });
-        await fetch(`${base}/pos/payments/card/status/${accepted.id}`, { headers });
-        assert.equal(invoiceCalls, before + 1);
+        const next = { ...f.body, attemptId: crypto.randomUUID(),
+          checkout: { ...f.body.checkout, clientSaleId: crypto.randomUUID() } };
+        const responses = await Promise.all([f.authorize(), f.authorize(next)]);
+        assert.deepEqual(responses.map(r => r.status), [201, 201]);
+        await f.status();
+        await fetch(`${base}/pos/payments/card/status/${next.attemptId}`, { headers });
+        assert.equal(invoiceCalls, before + 2);
+        assert.equal(await prisma.posCardStockReservation.count({ where: { productId: f.product.id } }), 2);
+        await prisma.cardPaymentAttempt.update({ where: { id: f.body.attemptId }, data: { status: "FAILED" } });
+        const third = { ...f.body, attemptId: crypto.randomUUID(),
+          checkout: { ...f.body.checkout, clientSaleId: crypto.randomUUID() } };
+        const response = await f.authorize(third);
+        assert.equal(response.status, 201, await response.text());
+        await fetch(`${base}/pos/payments/card/status/${third.attemptId}`, { headers });
+        assert.equal(invoiceCalls, before + 3);
+        assert.equal((await prisma.cardPaymentAttempt.findUniqueOrThrow({ where: { id: f.body.attemptId } })).status, "FAILED");
+        assert.equal((await f.authorize({ ...f.body, attemptId: crypto.randomUUID() })).status, 409,
+          "the original checkout still cannot be charged again");
+        assert.equal(invoiceCalls, before + 3);
+        paid = true;
+      });
+
+      await t.test("30-second expiry stops all automatic inquiries, releases provisional stock and starts a new order", async () => {
+        const f = await fixture();
+        paid = false;
+        assert.equal((await f.authorize()).status, 201);
+        await f.status();
         assert.equal(await prisma.posCardStockReservation.count({ where: { productId: f.product.id } }), 1);
+        await prisma.cardPaymentAttempt.update({ where: { id: f.body.attemptId }, data: {
+          createdAt: new Date(Date.now() - 30_001), updatedAt: new Date(Date.now() - 20_000),
+        } });
+        const calls = providerCalls.length;
+        const invoices = invoiceCalls;
+        await reconcilePendingMinuCards();
+        const response = await f.status();
+        assert.equal(response.status, 200);
+        assert.equal(providerCalls.length, calls, "expired invoices never contact Minu again");
+        const expired = await prisma.cardPaymentAttempt.findUniqueOrThrow({ where: { id: f.body.attemptId } });
+        assert.equal(expired.status, "PENDING", "timeout does not invent a declined or paid result");
+        assert.ok((expired.providerPayload as Record<string, unknown>).pollingStoppedAt);
+        assert.equal(await prisma.posCardStockReservation.count({ where: { productId: f.product.id } }), 0);
+        const list = await fetch(`${base}/pos/payments/card/deferred?registerId=${f.register.id}`, { headers });
+        assert.deepEqual(await list.json(), { checkouts: [], terminalBlock: null });
+        const next = { ...f.body, attemptId: crypto.randomUUID(),
+          checkout: { ...f.body.checkout, clientSaleId: crypto.randomUUID() } };
+        assert.equal((await f.authorize(next)).status, 201);
+        await fetch(`${base}/pos/payments/card/status/${next.attemptId}`, { headers });
+        assert.equal(invoiceCalls, invoices + 1);
+        assert.equal((await prisma.cardPaymentAttempt.findUniqueOrThrow({ where: { id: f.body.attemptId } })).status, "PENDING");
+        paid = true;
       });
 
       await t.test("simultaneous retries of the same request return the same attempt and never charge twice", async () => {

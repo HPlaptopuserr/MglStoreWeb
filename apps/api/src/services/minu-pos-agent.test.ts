@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   describeMinuAgentInvoiceError,
+  createMinuAgentInvoice,
+  checkMinuAgentTransaction,
   parseMinuAgentTransactionResponse,
   isMinuTerminalCancellation,
   isMinuInsufficientFunds,
@@ -309,4 +311,12 @@ test("the exact cycle transaction limit refusal resolves only a matching strict 
   assert.equal(unknown.pending, true);
   assert.equal(unknown.declined, false);
   assert.equal(unknown.approved, false);
+});
+
+test("expired card deadlines cannot send an invoice or start an inquiry login", async () => {
+  const context = { username: "test", password: "test", branchId: "1", baseUrl: "https://must-not-contact.invalid" };
+  const deadline = Date.now() - 1;
+  await assert.rejects(createMinuAgentInvoice({ context, token: "test", terminalId: "terminal", amount: 1000,
+    invoice: "expired-invoice", deadline }), /30 секунд/);
+  await assert.rejects(checkMinuAgentTransaction(context, "expired-invoice", { deadline }), /30 секунд/);
 });

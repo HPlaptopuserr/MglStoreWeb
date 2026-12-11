@@ -42,3 +42,8 @@ export function verifyCardRecovery(
     },
   );
 }
+
+export const expireCardCheckout = (registerId: string, attemptId: string) =>
+  posRequest<{ attemptId: string }>(`/pos/payments/card/timeout/${encodeURIComponent(attemptId)}`, {
+    method: "POST", body: { registerId },
+  });

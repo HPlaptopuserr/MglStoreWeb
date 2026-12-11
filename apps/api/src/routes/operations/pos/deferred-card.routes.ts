@@ -2,10 +2,10 @@ import { Router, type Router as ExpressRouter } from "express";
 import rateLimit from "express-rate-limit";
 import { AuditAction, prisma, Prisma } from "@mgl/database";
 import type { CardPaymentAttempt } from "@prisma/client";
-import { MINU_CARD_WAIT_MS, type DeferredCardCheckout, type MinuTerminalBlock } from "@mgl/types";
+import { MINU_CARD_WAIT_MS, type DeferredCardCheckout } from "@mgl/types";
 import { canAccessPosOrganization, requirePosUser, type AuthUser } from "./_shared";
 import { CardRecoveryError } from "../../../services/card-payment-recovery";
-import { minuCardInvoice } from "../../../services/minu-card-reconciliation";
+import { expireMinuCardAttempt, minuCardInvoice } from "../../../services/minu-card-reconciliation";
 import { isPaymentRequestId } from "../../../services/payment-request-identity";
 import { randomUUID } from "node:crypto";
 import { isUsableCardConfig, resolveOrganizationCardTerminalFallback } from "./card-terminal-config";
@@ -64,17 +64,29 @@ router.get("/pos/payments/card/deferred", async (req, res) => {
       registerId: register.id, organizationId: register.organizationId, consumedAt: null, saleReference: null,
       providerPayload: { path: ["deferredCheckout", "active"], equals: true },
     }, orderBy: { createdAt: "asc" }, take: 100 });
-    const terminalId = await resolveMinuTerminalId(register);
-    const terminalBlock: MinuTerminalBlock | null = terminalId
-      ? await prisma.cardPaymentAttempt.findFirst({
-          where: terminalBlockFilter(register.organizationId, terminalId), orderBy: { createdAt: "asc" },
-          select: { id: true, amount: true },
-        }).then(row => row ? { attemptId: row.id, amount: Number(row.amount) } : null)
-      : null;
-    return res.json({ checkouts: attempts.map(deferred).filter(item => item !== null), terminalBlock });
+    // Keep the explicit null for existing cashiers: prior invoices do not lock
+    // the terminal. Saved checkout evidence remains available for reconciliation.
+    return res.json({ checkouts: attempts.map(deferred).filter(item => item !== null), terminalBlock: null });
   } catch (error: unknown) {
     return res.status(error instanceof CardRecoveryError ? error.status : 500).json({
       message: error instanceof CardRecoveryError ? error.message : "Хүлээгдэж буй сагсыг авч чадсангүй.",
+    });
+  }
+});
+
+router.post("/pos/payments/card/timeout/:attemptId", async (req, res) => {
+  const actor = await requirePosUser(req, res);
+  if (!actor) return;
+  try {
+    const register = await registerFor(req.body?.registerId, actor);
+    const attempt = await prisma.cardPaymentAttempt.findUnique({ where: { id: String(req.params.attemptId) } });
+    if (!attempt || attempt.registerId !== register.id || attempt.organizationId !== register.organizationId)
+      throw new CardRecoveryError(404, "Төлбөр олдсонгүй.");
+    await expireMinuCardAttempt(attempt);
+    return res.json({ attemptId: attempt.id });
+  } catch (error: unknown) {
+    return res.status(error instanceof CardRecoveryError ? error.status : 500).json({
+      message: error instanceof CardRecoveryError ? error.message : "Картын хүлээлтийг дуусгаж чадсангүй.",
     });
   }
 });

@@ -1,4 +1,5 @@
-import { prisma, PosPaymentStatus, type Prisma } from "@mgl/database";
+import { MINU_CARD_WAIT_MS } from "@mgl/types";
+import { prisma, PosPaymentStatus, Prisma } from "@mgl/database";
 import type { CardPaymentAttempt } from "@prisma/client";
 import { getMinuAgentContextForRegister } from "./minu-register-context";
 import { checkMinuAgentTransaction, type MinuTxnResult } from "./minu-pos-agent";
@@ -39,12 +40,64 @@ export function minuCardStatusUpdate(
   };
 }
 
+export function minuCardPollingExpired(attempt: Pick<CardPaymentAttempt, "createdAt">, now = Date.now()) {
+  return now >= attempt.createdAt.getTime() + MINU_CARD_WAIT_MS;
+}
+
+/** End the cashier wait without claiming that an unknown bank transaction failed. */
+export async function expireMinuCardAttempt(attempt: CardPaymentAttempt) {
+  if (!minuCardInvoice(attempt) || !minuCardPollingExpired(attempt)) return attempt;
+  const payload = attempt.providerPayload as Prisma.JsonObject;
+  if (payload.pollingStoppedAt) return attempt;
+  return prisma.$transaction(async tx => {
+    if (attempt.organizationId) {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${attempt.organizationId}:${attempt.terminalId}`}, 0))`;
+      await lockOrganizationInventory(tx, attempt.organizationId);
+    }
+    const current = await tx.cardPaymentAttempt.findUniqueOrThrow({ where: { id: attempt.id } });
+    if (!minuCardInvoice(current)) return current;
+    const currentPayload = current.providerPayload as Prisma.JsonObject;
+    if (currentPayload.pollingStoppedAt) return current;
+    const checkout = checkoutFromPayload(currentPayload);
+    const deferred = currentPayload.deferredCheckout;
+    const changed = await tx.cardPaymentAttempt.updateMany({ where: {
+      id: current.id, updatedAt: current.updatedAt, consumedAt: null, saleReference: null,
+      status: { in: [PosPaymentStatus.PENDING, PosPaymentStatus.FAILED] },
+    }, data: { providerPayload: {
+      ...currentPayload, terminalGuardVersion: 0, pollingStoppedAt: new Date().toISOString(),
+      requiresPaymentReconciliation: true,
+      ...(deferred && typeof deferred === "object" && !Array.isArray(deferred)
+        ? { deferredCheckout: { ...deferred, active: false } } : {}),
+    } } });
+    if (changed.count && checkout && current.organizationId) {
+      await tx.posCardStockReservation.deleteMany({ where: {
+        organizationId: current.organizationId, clientSaleId: checkout.clientSaleId,
+      } });
+    }
+    return tx.cardPaymentAttempt.findUniqueOrThrow({ where: { id: current.id } });
+  });
+}
+
+export async function expirePendingMinuCards(scope: { organizationId?: string; terminalId?: string } = {}) {
+  const attempts = await prisma.cardPaymentAttempt.findMany({ where: {
+    ...scope, status: { in: [PosPaymentStatus.PENDING, PosPaymentStatus.FAILED] }, consumedAt: null, saleReference: null,
+    createdAt: { lte: new Date(Date.now() - MINU_CARD_WAIT_MS) },
+    AND: [
+      { providerPayload: { path: ["provider"], equals: "MINU_AGENT" } },
+      { providerPayload: { path: ["pollingStoppedAt"], equals: Prisma.AnyNull } },
+    ],
+  }, take: 100, orderBy: { createdAt: "asc" } });
+  for (const attempt of attempts) await expireMinuCardAttempt(attempt);
+}
+
 async function reconcileAttempt(attempt: CardPaymentAttempt) {
   const invoice = minuCardInvoice(attempt);
   if (!invoice) return { attempt, result: null };
+  if (minuCardPollingExpired(attempt)) return { attempt: await expireMinuCardAttempt(attempt), result: null };
   const context = await getMinuAgentContextForRegister(attempt.registerId);
   if (!context) throw new Error("Minu Agent merchant тохиргоо олдсонгүй");
-  const result = await checkMinuAgentTransaction(context, invoice);
+  const result = await checkMinuAgentTransaction(context, invoice, { deadline: attempt.createdAt.getTime() + MINU_CARD_WAIT_MS });
+  if (minuCardPollingExpired(attempt)) return { attempt: await expireMinuCardAttempt(attempt), result: null };
   const data = minuCardStatusUpdate(attempt, result);
   if (data) {
     const checkout = checkoutFromPayload(attempt.providerPayload);
@@ -96,18 +149,14 @@ export function reconcileMinuCardAttempt(attempt: CardPaymentAttempt) {
 
 /** Reconcile bank state even while the cashier's browser is offline. Never charge. */
 export async function reconcilePendingMinuCards() {
+  await expirePendingMinuCards();
   const now = Date.now();
   const attempts = await prisma.cardPaymentAttempt.findMany({
     where: {
       status: { in: [PosPaymentStatus.PENDING, PosPaymentStatus.FAILED] },
       consumedAt: null,
       saleReference: null,
-      OR: [
-        { createdAt: { gte: new Date(now - 7 * 24 * 60 * 60 * 1000) } },
-        // A guarded invoice can block the terminal indefinitely; never age it
-        // out of reconciliation while authorization still considers it active.
-        { providerPayload: { path: ["terminalGuardVersion"], equals: 1 } },
-      ],
+      createdAt: { gt: new Date(now - MINU_CARD_WAIT_MS) },
       updatedAt: { lt: new Date(now - 15_000) },
       providerPayload: { path: ["provider"], equals: "MINU_AGENT" },
     },
