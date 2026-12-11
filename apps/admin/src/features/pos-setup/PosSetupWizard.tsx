@@ -166,11 +166,15 @@ export function PosSetupWizard({ organizationId }: { organizationId: string }) {
     }, 15_000);
     return () => window.clearInterval(timer);
   }, [sessionId, loadSession]);
-  // Polling refreshes evidence without overwriting unsaved input in the active step.
+  const initializedInputs = useRef<string | null>(null);
+  // Initialize when the asynchronous view arrives; polling must preserve edits.
   useEffect(() => {
-    if (!view) return;
+    if (!view || view.session.id !== sessionId) return;
+    const key = `${sessionId}:${step}`;
+    if (initializedInputs.current === key) return;
+    initializedInputs.current = key;
     setMode(view.session.mode);
-    setServices(view.session.services);
+    setServices(view.suggestedServices ?? view.session.services);
     setBranchId(view.session.branchId ?? "");
     setSelectedRegister(view.session.registerId ?? "");
     const register = context?.registers.find(
@@ -185,9 +189,7 @@ export function PosSetupWizard({ organizationId }: { organizationId: string }) {
     });
     setTakeawayOnly(view.preparation?.takeawayOnly ?? false);
     setPrinted(false);
-    // Only initialize on navigation/session change; live evidence may update independently.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [sessionId, step]);
+  }, [view, sessionId, step, context?.registers]);
 
   function operationId(fingerprint: string) {
     const existing = pendingOperations.current.get(fingerprint);

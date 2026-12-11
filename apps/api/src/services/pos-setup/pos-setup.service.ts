@@ -1,5 +1,9 @@
 import { prisma, Prisma } from "@mgl/database";
 import {
+  currentSetupPayments,
+  prefillSetupServices,
+} from "./pos-setup.current-payments";
+import {
   canTransitionPosSetup,
   type PosSetupMode,
   type PosSetupServices,
@@ -446,7 +450,13 @@ export async function createSession(input: {
           mode,
           status: "DRAFT",
           steps,
-          services: json(DEFAULT_SERVICES),
+          services: json(
+            prefillSetupServices(
+              DEFAULT_SERVICES,
+              (await currentSetupPayments(tx, input.organizationId, registerId))
+                .services,
+            ),
+          ),
           currentStep: "BUSINESS",
           createdById: input.actor.id,
           updatedById: input.actor.id,

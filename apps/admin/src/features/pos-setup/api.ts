@@ -45,6 +45,10 @@ export interface SetupIssue {
   nextAction?: string;
 }
 export interface SetupView {
+  suggestedServices?: PosSetupServices;
+  currentPayments?: {
+    qr: { connected: boolean; scope: "REGISTER" | "ORGANIZATION" | null };
+  };
   session: PosSetupSession;
   readiness: {
     ready: boolean;

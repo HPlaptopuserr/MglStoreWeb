@@ -488,6 +488,75 @@ test(
       );
 
       await t.test(
+        "existing QR connection seeds new setups and recovers untouched drafts without changing payment flags",
+        async () => {
+          const organization = await mkOrg("connected-qr");
+          await prisma.organization.update({
+            where: { id: organization.id },
+            data: { qpayEnabled: true, qpayMerchantId: `qr-${unique}` },
+          });
+          const path = `${organization.id}/pos-setup/sessions`;
+          const created = await call(
+            "POST",
+            path,
+            { mode: "RETAIL" },
+            { key: crypto.randomUUID() },
+          );
+          assert.equal(created.status, 201);
+          const seeded = await prisma.posSetupSession.findUniqueOrThrow({
+            where: { id: created.body.session.id },
+          });
+          assert.equal((seeded.services as { qr: boolean }).qr, true);
+          // Model an untouched draft created by the previous release.
+          await prisma.posSetupSession.update({
+            where: { id: seeded.id },
+            data: {
+              services: {
+                qr: false,
+                ebarimt: false,
+                cardProvider: null,
+                printer: false,
+                kitchen: false,
+              },
+            },
+          });
+          const response = await call("GET", `${path}/${seeded.id}`);
+          assert.equal(response.status, 200);
+          const view = response.body as unknown as {
+            suggestedServices?: { qr: boolean };
+            currentPayments: { qr: { connected: boolean; scope: string } };
+          };
+          assert.equal(view.currentPayments.qr.connected, true);
+          assert.equal(view.currentPayments.qr.scope, "ORGANIZATION");
+          assert.equal(view.suggestedServices?.qr, true);
+          assert.equal(
+            (
+              await prisma.organization.findUniqueOrThrow({
+                where: { id: organization.id },
+              })
+            ).qpayEnabled,
+            true,
+          );
+          await prisma.posSetupSession.update({
+            where: { id: seeded.id },
+            data: {
+              steps: {
+                ...(seeded.steps as Record<string, string>),
+                SERVICES: "COMPLETED",
+              },
+            },
+          });
+          const saved = await call("GET", `${path}/${seeded.id}`);
+          assert.equal(
+            (saved.body as unknown as { suggestedServices?: unknown })
+              .suggestedServices,
+            undefined,
+            "explicitly saved off choices must be retained",
+          );
+        },
+      );
+
+      await t.test(
         "audit rows carry organization and session, never secrets",
         async () => {
           const rows = await prisma.auditLog.findMany({

@@ -83,6 +83,25 @@ export function ServicesStep({
         void saveStep(services);
       }}
     >
+      {view.currentPayments && (
+        <div
+          className={`rounded-xl border p-4 text-sm ${view.currentPayments.qr.connected ? "border-emerald-200 bg-emerald-50 text-emerald-900" : "border-slate-200 bg-slate-50 text-slate-700"}`}
+        >
+          <p className="font-semibold">
+            QR төлбөрийн одоогийн холболт:{" "}
+            {view.currentPayments.qr.connected ? "Бүртгэлтэй" : "Бүртгэлгүй"}
+          </p>
+          <p className="mt-1">
+            {view.currentPayments.qr.scope === "ORGANIZATION"
+              ? "Байгууллагын QR холболтыг энэ касст ашиглаж болно."
+              : view.currentPayments.qr.scope === "REGISTER"
+                ? "Энэ кассын QR холболт бүртгэлтэй."
+                : "QR үйлчилгээний холболт бүртгэгдээгүй байна."}{" "}
+            Доорх сонголт нь энэ касст ашиглах тохиргоо бөгөөд банкны холболтын
+            шалгалт биш.
+          </p>
+        </div>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         {serviceToggles
           .filter(
@@ -126,7 +145,7 @@ export function ServicesStep({
         </select>
       </Field>
       <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
-        Хадгалах сонголт: eBarimt{" "}
+        Энэ касст ашиглахаар сонгосон: eBarimt{" "}
         {services.ebarimt ? "асаалттай" : "унтраалттай"}, карт{" "}
         {services.cardProvider ?? "ашиглахгүй"}, QR{" "}
         {services.qr ? "асаалттай" : "унтраалттай"}, принтер{" "}
@@ -138,30 +157,32 @@ export function ServicesStep({
         Хадгалах нь сонголтыг бүртгэнэ. Доорх өөрчлөлтийг баталсны дараа кассын
         төлбөрийн тохиргоо шинэчлэгдэнэ.
       </p>
-      {view.paymentPreview && view.paymentPreview.changes.length > 0 && (
-        <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
-          <h3 className="text-sm font-semibold">
-            Касст орох төлбөрийн өөрчлөлт
-          </h3>
-          <ul className="space-y-2 text-sm">
-            {view.paymentPreview.changes.map((change) => (
-              <li key={change.field}>
-                <strong>{paymentFieldLabel(change.field)}</strong>:{" "}
-                {paymentValueLabel(change.before)} →{" "}
-                {paymentValueLabel(change.after)}
-              </li>
-            ))}
-          </ul>
-          <button
-            type="button"
-            className={primaryClass}
-            disabled={readOnly || !choicesSaved}
-            onClick={() => void confirmPayment()}
-          >
-            Төлбөрийн тохиргоог баталгаажуулах
-          </button>
-        </div>
-      )}{" "}
+      {choicesSaved &&
+        view.paymentPreview &&
+        view.paymentPreview.changes.length > 0 && (
+          <div className="space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+            <h3 className="text-sm font-semibold">
+              Касст орох төлбөрийн өөрчлөлт
+            </h3>
+            <ul className="space-y-2 text-sm">
+              {view.paymentPreview.changes.map((change) => (
+                <li key={change.field}>
+                  <strong>{paymentFieldLabel(change.field)}</strong>:{" "}
+                  {paymentValueLabel(change.before)} →{" "}
+                  {paymentValueLabel(change.after)}
+                </li>
+              ))}
+            </ul>
+            <button
+              type="button"
+              className={primaryClass}
+              disabled={readOnly || !choicesSaved}
+              onClick={() => void confirmPayment()}
+            >
+              Төлбөрийн тохиргоог баталгаажуулах
+            </button>
+          </div>
+        )}{" "}
       {!choicesSaved && view.paymentPreview && (
         <p className="text-sm text-amber-800">
           Өөрчилсөн сонголтоо эхлээд хадгална уу.

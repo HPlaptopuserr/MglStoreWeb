@@ -1,4 +1,8 @@
 import crypto from "node:crypto";
+import {
+  currentSetupPayments,
+  prefillSetupServices,
+} from "./pos-setup.current-payments";
 import { prisma, type Prisma } from "@mgl/database";
 import type { PosRegister } from "@prisma/client";
 import {
@@ -261,11 +265,22 @@ async function viewInTransaction(tx: Tx, row: Row) {
     ...(await preparation(tx, row)),
     takeawayOnly: facts.takeawayOnly === true,
   };
+  const currentPayments = await currentSetupPayments(
+    tx,
+    row.organizationId,
+    row.registerId,
+  );
   const services = readServices(row.services);
   const steps = readSteps(row.steps);
+  const suggestedServices =
+    steps.SERVICES === "NOT_STARTED"
+      ? prefillSetupServices(services, currentPayments.services)
+      : undefined;
   if (!row.registerId)
     return {
       session: dto,
+      suggestedServices,
+      currentPayments: { qr: currentPayments.qr },
       readiness: { ready: false, blockers: ["REGISTER"], invalidPolicy: false },
       device: null,
       issues: [],
@@ -513,6 +528,8 @@ async function viewInTransaction(tx: Tx, row: Row) {
     : [];
   return {
     session: { ...dto, steps, deviceId: enrolled?.deviceId ?? null },
+    suggestedServices,
+    currentPayments: { qr: currentPayments.qr },
     paymentPreview: { changes: preview.changes, diffHash: preview.diffHash },
     readiness: { ...readiness, ready: fullReady, blockers },
     device: enrolled?.deviceId
