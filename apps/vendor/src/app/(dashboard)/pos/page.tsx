@@ -63,6 +63,8 @@ import { CardPaymentCountdown } from "@mgl/ui";
 import { persistPosCart } from "@/features/pos/hooks/usePosCart";
 import { useDeferredCardCheckouts } from "@/features/pos/hooks/useDeferredCardCheckouts";
 import { deferCurrentCardCheckout } from "@/features/pos/utils/defer-current-card-checkout";
+import { CardTerminalReleaseNotice } from "@/features/pos/components/CardTerminalReleaseNotice";
+import { isDeferredTerminalBlocked } from "@/features/pos/utils/deferred-terminal-block";
 import { DeferredCardCheckouts } from "@/features/pos/components/DeferredCardCheckouts";
 import { deferCardCheckout, acknowledgeDeferredCardCheckout } from "@/features/pos/api/card-payment-recovery";
 import { detachReviewedQPayCheckout, detachDeferredQPayCheckout, restoreDeferredQPayCheckout, parseQPayCheckoutSnapshot } from "@/features/pos/utils/qpay-checkout-recovery";
@@ -2743,10 +2745,14 @@ export default function PosDemoPage() {
     const confirmedCash = normalizeCashPayment(method, safeAmount, cash);
     clearPaymentFeedback(method);
 
-    if (method === "CARD" && deferredCards.checkouts.some(item =>
-      item.terminalId === registerConfig?.cardTerminalId && ["PENDING", "FAILED"].includes(item.status))) {
+    if (method === "CARD" && isDeferredTerminalBlocked({
+      terminalStateKnown: deferredCards.terminalStateKnown,
+      terminalBlock: deferredCards.terminalBlock,
+      terminalId: registerConfig?.cardTerminalId,
+      checkouts: deferredCards.checkouts,
+    })) {
       setScanStatus("not-found");
-      setScanMessage("Minu терминал өмнөх төлбөрийн хариуг хүлээж байна. Энэ шинэ сагсыг бэлэн/QR-аар төлнө үү.");
+      setScanMessage("Minu терминал өмнөх төлбөрийн хариуг хүлээж байна. “Картын түгжээ тайлах” хэсгээс терминалаа шалгаж чөлөөлөх эсвэл бэлэн/QR-аар үйлчилнэ үү.");
       return;
     }
     if (method === "CARD") {
@@ -4114,6 +4120,19 @@ export default function PosDemoPage() {
     );
   }
 
+  const cardTerminalRelease = registerConfig && deferredCards.terminalBlock ? (
+    <CardTerminalReleaseNotice key={`${registerConfig.id}:${deferredCards.terminalBlock.attemptId}`}
+      registerId={registerConfig.id} block={deferredCards.terminalBlock}
+      disabled={isCardProcessing || deferringCheckout || saleLoading || autoFinalizing || qpayCreating ||
+        paymentEntries.some(entry => entry.status === "pending" || entry.status === "confirmed")}
+      onRefresh={deferredCards.refresh}
+      onReleased={() => {
+        deferredCards.refresh();
+        setScanStatus("success");
+        setScanMessage("Картын түгжээ тайлагдлаа. Шинэ захиалгаар картаа ашиглаж болно. Өмнөх төлбөрийн тулгалт үргэлжилнэ.");
+      }} />
+  ) : null;
+
   return (
     <>
       <MobileBlock />
@@ -4289,6 +4308,7 @@ export default function PosDemoPage() {
       )}
     <div className={`${registerLayout.shell} hidden bg-slate-50 md:block`}>
       <div className={registerLayout.frame}>
+      {view !== "checkout" ? cardTerminalRelease : null}
       <DeferredCardCheckouts checkouts={deferredCards.checkouts.filter(item => item.clientSaleId !== clientSaleIdRef.current)}
         disabled={state.cart.length > 0 || paymentEntries.length > 0 || deferringCheckout || saleLoading}
         onRestore={record => void restoreDeferredCard(record)} />
@@ -4808,6 +4828,7 @@ export default function PosDemoPage() {
 
       {view === "checkout" && registerConfig?.isActive !== false && (
         <PosCheckoutView
+          cardTerminalRelease={cardTerminalRelease}
           organizationId={organizationId}
           lines={state.cart}
           totals={totals}

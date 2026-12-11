@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { PaymentFeedback } from "../types/payment-status.types";
 import { SplitPaymentPlanner } from "./SplitPaymentPlanner";
 import { CheckoutPaymentNotice } from "./CheckoutPaymentNotice";
@@ -38,6 +38,7 @@ import { PaymentKeypad } from "./PaymentKeypad";
 import { useCashPayment } from "../hooks/useCashPayment";
 
 export type PosCheckoutProps = {
+  cardTerminalRelease?: ReactNode;
   organizationId: string;
   lines: CartLine[];
   totals: CartTotals;
@@ -144,6 +145,7 @@ export type CheckoutLoyaltyRedeemSession = {
 const PAYMENT_OPTIONS = PAYMENT_METHODS;
 
 export function PosCheckoutView({
+  cardTerminalRelease,
   organizationId,
   lines,
   totals,
@@ -567,6 +569,7 @@ export function PosCheckoutView({
             />
           )}
 
+          {paymentMethod === "CARD" ? cardTerminalRelease : null}
           {!qpayModal?.open && <CheckoutPaymentError
             method={paymentMethod}
             message={statusMessage}

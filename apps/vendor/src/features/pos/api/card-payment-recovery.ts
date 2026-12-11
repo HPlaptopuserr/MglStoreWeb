@@ -1,8 +1,13 @@
-import type { RecoverableCardPayment, VerifiedCardRecovery, DeferredCardCheckout } from "@mgl/types";
+import type { RecoverableCardPayment, VerifiedCardRecovery, DeferredCardCheckout, MinuTerminalBlock } from "@mgl/types";
 import { posRequest } from "./_pos-client";
 
 export const getDeferredCardCheckouts = (registerId: string) =>
-  posRequest<{ checkouts: DeferredCardCheckout[] }>(`/pos/payments/card/deferred?${new URLSearchParams({ registerId })}`);
+  posRequest<{ checkouts: DeferredCardCheckout[]; terminalBlock?: MinuTerminalBlock | null }>(`/pos/payments/card/deferred?${new URLSearchParams({ registerId })}`);
+export const releaseCardTerminal = (registerId: string, attemptId: string, credential: string) =>
+  posRequest<{ attemptId: string }>(`/pos/payments/card/terminal-block/${encodeURIComponent(attemptId)}/release`, {
+    method: "POST", body: { registerId, confirmedTerminalClosedAndUnpaid: true, credential },
+    signal: AbortSignal.timeout(40_000),
+  });
 export const deferCardCheckout = (registerId: string, attemptId: string, clientSaleId: string, snapshot: string) =>
   posRequest<DeferredCardCheckout>(`/pos/payments/card/deferred/${encodeURIComponent(attemptId)}`, {
     method: "POST", body: { registerId, clientSaleId, snapshot, kind: "RETAIL" },
