@@ -175,9 +175,11 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
   const isLocalBridgeProvider = Boolean(
     cardProviderType && LOCAL_BRIDGE_CARD_PROVIDERS.has(cardProviderType)
   );
-  const effectiveBridgeUrl = standaloneCards && registerId
-    ? (isLocalBridgeProvider ? inheritedTerminalBridgeUrl : null)
-    : bridgeUrl || (isLocalBridgeProvider ? inheritedTerminalBridgeUrl : null);
+  const effectiveBridgeUrl = cardProviderType === "MANUAL"
+    ? null
+    : standaloneCards && registerId
+      ? (isLocalBridgeProvider ? inheritedTerminalBridgeUrl : null)
+      : bridgeUrl || (isLocalBridgeProvider ? inheritedTerminalBridgeUrl : null);
 
   if (effectiveBridgeUrl !== null) {
     try {

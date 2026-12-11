@@ -164,7 +164,7 @@ test(
       for (const endpoint of ["authorize", "authorize-v2"]) {
         const response = await fetch(`${base}/pos/payments/card/${endpoint}`, {
           method: "POST", headers: authHeaders,
-          body: JSON.stringify({ registerId: register.id, amount: 1500 }),
+          body: JSON.stringify({ registerId: register.id, amount: 1500, bridgeUrl: "http://127.0.0.1:1/stale-terminal" }),
         });
         assert.equal(response.status, 201, await response.clone().text());
         const payment = await response.json();
