@@ -132,6 +132,17 @@ async function resolveOrganizationCardTerminalConfig(input: {
   } | null;
 }): Promise<EffectiveCardTerminalConfig> {
   const own = input.currentRegister;
+  if (own?.cardProviderType === "MANUAL") {
+    return {
+      cardEnabled: own.cardEnabled,
+      cardProviderType: "MANUAL",
+      cardTerminalId: null,
+      terminalBridgeUrl: null,
+      cardTerminalSource: null,
+      cardTerminalSourceRegisterId: null,
+      cardTerminalSourceRequestId: null,
+    };
+  }
   if (own && isUsableCardConfig(own)) {
     return mapCardConfig(own, "REGISTER", { sourceRegisterId: own.id });
   }
@@ -289,7 +300,7 @@ router.get("/pos/register-config", async (req, res) => {
       ...safeRegister,
       bridgePairingRequired,
       cardFlowVersion: 2,
-      cardPaymentMode: register.cardEnabled ? "API" : "MANUAL",
+      cardPaymentMode: register.cardEnabled && register.cardProviderType !== "MANUAL" ? "API" : "MANUAL",
       cardEnabled: register.cardEnabled || effectiveCardTerminal.cardEnabled,
       cardProviderType: register.cardProviderType ?? effectiveCardTerminal.cardProviderType,
       cardTerminalId: register.cardTerminalId ?? effectiveCardTerminal.cardTerminalId,
@@ -547,7 +558,7 @@ router.get("/pos/registers/mine", async (req, res) => {
         });
         return {
           ...register,
-          cardPaymentMode: register.cardEnabled ? "API" : "MANUAL",
+          cardPaymentMode: register.cardEnabled && register.cardProviderType !== "MANUAL" ? "API" : "MANUAL",
           cardEnabled: register.cardEnabled || effectiveCardTerminal.cardEnabled,
           cardProviderType: register.cardProviderType ?? effectiveCardTerminal.cardProviderType,
           cardTerminalId: register.cardTerminalId ?? effectiveCardTerminal.cardTerminalId,

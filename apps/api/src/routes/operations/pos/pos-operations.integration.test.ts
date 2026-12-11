@@ -7,6 +7,7 @@ import express, { type Router } from "express";
 import jwt from "jsonwebtoken";
 import { prisma } from "@mgl/database";
 import { operationsFeatures } from "../../../services/pos-operations.policy";
+import { paymentPreview } from "../../../services/pos-setup/pos-setup.steps";
 const database = new URL(process.env.DATABASE_URL || "http://disabled");
 const enabled =
   process.env.POS_SETUP_INTEGRATION === "1" &&
@@ -26,6 +27,7 @@ test(
     app.use(routes);
     app.use((load("./qpay.routes") as { default: Router }).default);
     app.use((load("./card-payments.routes") as { default: Router }).default);
+    app.use((load("./registers.routes") as { default: Router }).default);
     const server = app.listen(0, "127.0.0.1");
     await new Promise<void>((resolve) => server.once("listening", resolve));
     const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -142,6 +144,36 @@ test(
       const manualRegister = await prisma.posRegister.findUniqueOrThrow({ where: { id: register.id } });
       assert.equal(manualRegister.cardEnabled, true);
       assert.equal(manualRegister.cardProviderType, "MANUAL");
+      assert.deepEqual(paymentPreview(manualRegister, {
+        ebarimt: false, qr: false, printer: false, kitchen: false, cardProvider: "MANUAL",
+      }).desired, { ebarimtEnabled: false, qpayEnabled: false, cardEnabled: true, cardProviderType: "MANUAL" });
+      const neighboringTerminal = await prisma.posRegister.create({ data: {
+        organizationId: org.id, branchId: branch.id, name: "Other automatic till",
+        isActive: true, activationStatus: "APPROVED", cardEnabled: true,
+        cardProviderType: "PUSH_ECR", cardTerminalId: "other-terminal",
+      } });
+      const authHeaders = {
+        Authorization: `Bearer ${jwt.sign({ userId: admin.id }, process.env.JWT_SECRET!)}`,
+        "Content-Type": "application/json",
+      };
+      const manualConfig = await fetch(`${base}/pos/register-config?registerId=${register.id}`, { headers: authHeaders });
+      assert.equal(manualConfig.status, 200);
+      const config = await manualConfig.json();
+      assert.equal(config.cardPaymentMode, "MANUAL");
+      assert.equal(config.hasOwnCardTerminal, false);
+      for (const endpoint of ["authorize", "authorize-v2"]) {
+        const response = await fetch(`${base}/pos/payments/card/${endpoint}`, {
+          method: "POST", headers: authHeaders,
+          body: JSON.stringify({ registerId: register.id, amount: 1500 }),
+        });
+        assert.equal(response.status, 201, await response.clone().text());
+        const payment = await response.json();
+        assert.equal(payment.status, "APPROVED");
+        const stored = await prisma.cardPaymentAttempt.findUniqueOrThrow({ where: { id: payment.attemptId } });
+        assert.equal((stored.providerPayload as { mode?: string }).mode, "manual-card");
+        await prisma.cardPaymentAttempt.delete({ where: { id: stored.id } });
+      }
+      await prisma.posRegister.delete({ where: { id: neighboringTerminal.id } });
       // Exercise every editable service against persisted configuration, without providers.
       await prisma.posRegister.update({
         where: { id: register.id },
@@ -152,6 +184,12 @@ test(
           ebarimtPosNo: String(Number.parseInt(unique.slice(0, 8), 16)),
         },
       });
+      const incompleteTerminal = await fetch(`${base}/pos/payments/card/authorize-v2`, {
+        method: "POST", headers: authHeaders,
+        body: JSON.stringify({ registerId: register.id, amount: 1500 }),
+      });
+      assert.equal(incompleteTerminal.status, 422);
+      assert.equal((await incompleteTerminal.json()).code, "CARD_CONFIG_INCOMPLETE");
       const changeFeature = async (key: string, value: boolean) => {
         const current = await (await call("GET", "")).json();
         return call("PATCH", `/features/${key}`, {

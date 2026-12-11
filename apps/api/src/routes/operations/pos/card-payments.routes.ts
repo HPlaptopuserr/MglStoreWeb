@@ -158,12 +158,12 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
       cardTerminalId: regForProvider.cardTerminalId,
       terminalBridgeUrl: regForProvider.terminalBridgeUrl,
     };
-    if (!standaloneCards && !isUsableCardConfig(effectiveCardConfig)) {
+    if (!standaloneCards && effectiveCardConfig.cardProviderType !== "MANUAL" && !isUsableCardConfig(effectiveCardConfig)) {
       const fallback = await resolveOrganizationCardTerminalFallback({ organizationId: regForProvider.organizationId, currentRegisterId: registerId });
       if (fallback) effectiveCardConfig = { cardEnabled: true, ...fallback };
     }
     // Configured automatic tills never become manual because settings are broken.
-    incompleteAutomaticCardConfig = effectiveCardConfig.cardEnabled && !isUsableCardConfig(effectiveCardConfig);
+    incompleteAutomaticCardConfig = effectiveCardConfig.cardEnabled && effectiveCardConfig.cardProviderType !== "MANUAL" && !isUsableCardConfig(effectiveCardConfig);
     const terminalCardEnabled = effectiveCardConfig.cardEnabled !== false;
     cardProviderType = terminalCardEnabled ? effectiveCardConfig.cardProviderType ?? null : null;
     inheritedCardTerminalId = terminalCardEnabled ? effectiveCardConfig.cardTerminalId ?? null : null;
@@ -320,7 +320,7 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
     }
 
     const manualCardAttempt = !usesLocalBridge && !isPushEcr && !isMinuAgent;
-    if (manualCardAttempt && !standaloneCards) return res.status(422).json({ message: "Картын терминалын тохиргоо дутуу байна. Төлбөр эхлээгүй.", code: "CARD_CONFIG_INCOMPLETE" });
+    if (manualCardAttempt && !standaloneCards && cardProviderType !== "MANUAL") return res.status(422).json({ message: "Картын терминалын тохиргоо дутуу байна. Төлбөр эхлээгүй.", code: "CARD_CONFIG_INCOMPLETE" });
     if (manualCardAttempt && !registerId) return res.status(400).json({ message: "Гараар авсан картын төлбөрт касс шаардлагатай" });
     const attemptId = requestedAttemptId || randomUUID();
     const minuInvoice = `MGL-${attemptId.replace(/-/g, "").slice(0, 24).toUpperCase()}`;

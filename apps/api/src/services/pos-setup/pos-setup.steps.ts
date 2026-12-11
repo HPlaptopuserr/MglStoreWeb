@@ -225,10 +225,8 @@ export function paymentPreview(
   const desired = {
     ebarimtEnabled: services.ebarimt,
     qpayEnabled: services.qr,
-    cardEnabled:
-      services.cardProvider !== null && services.cardProvider !== "MANUAL",
-    cardProviderType:
-      services.cardProvider === "MANUAL" ? null : services.cardProvider,
+    cardEnabled: services.cardProvider !== null,
+    cardProviderType: services.cardProvider,
   };
   const current = {
     ebarimtEnabled: register.ebarimtEnabled,
@@ -999,6 +997,7 @@ export async function confirmSetupPayment(
         );
       if (
         register.cardProviderType &&
+        register.cardProviderType !== "MANUAL" &&
         register.cardProviderType !== preview.desired.cardProviderType
       )
         throw new PosSetupError(
