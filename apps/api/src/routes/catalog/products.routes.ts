@@ -1,4 +1,5 @@
 import restaurantSupplyRoutes from "./restaurant-supply.routes";
+import { parseProductImportInventory } from "../../lib/product-import-inventory";
 import productRecipeRoutes from "./product-recipes.routes";
 import { lockOrganizationInventory } from "../../services/vendor-inventory-warehouse.service";
 import {
@@ -2654,9 +2655,14 @@ router.post(
           continue;
         }
 
-        const stockNum = stock !== undefined ? parseInt(String(stock)) : 0;
-        if (isNaN(stockNum) || stockNum < 0 || stockNum > 2_147_483_647) {
-          const message = `Мөр ${rowNum}: Нөөц буруу — "${stock}"`;
+        const importedInventory = parseProductImportInventory({
+          stock,
+          unit: resolveCol(row, colMap.unit),
+          barcode,
+          barcodeAliases: resolveCol(row, colMap.barcodeAliases),
+        });
+        if ("error" in importedInventory) {
+          const message = `Мөр ${rowNum}: ${importedInventory.error}`;
           results.errors.push(message);
           results.errorRows.push(
             toProductImportErrorRow(row, rowNum, message, colMap),
@@ -2664,6 +2670,7 @@ router.post(
           results.skipped++;
           continue;
         }
+        const stockNum = importedInventory.stock;
 
         const parsedExpiryDate = isPreorderImport
           ? null
@@ -2831,6 +2838,8 @@ router.post(
 
           const productData = {
             name: String(name).trim(),
+            ...(importedInventory.unit !== undefined ? { unit: importedInventory.unit } : {}),
+            ...(importedInventory.barcodeAliases !== undefined ? { barcodeAliases: importedInventory.barcodeAliases } : {}),
             barcode: normalizedBarcode,
             description: description ? String(description).trim() : null,
             price: priceNum,
@@ -2862,6 +2871,27 @@ router.post(
           // Metadata and physical stock must roll back together on any conflict.
           const saveRow = async (tx: Tx) => {
             await lockOrganizationInventory(tx, organizationId);
+            if (normalizedBarcode || importedInventory.barcodeAliases !== undefined) {
+              const target = normalizedSku
+                ? await tx.product.findUnique({
+                    where: { organizationId_sku: { organizationId, sku: normalizedSku } },
+                    select: { id: true },
+                  })
+                : null;
+              const codes = [...(normalizedBarcode ? [normalizedBarcode] : []), ...(importedInventory.barcodeAliases ?? [])];
+              if (codes.length) {
+                const conflict = await tx.product.findFirst({
+                  where: {
+                    organizationId,
+                    deletedAt: null,
+                    ...(target ? { id: { not: target.id } } : {}),
+                    OR: [{ barcode: { in: codes } }, { barcodeAliases: { hasSome: codes } }],
+                  },
+                  select: { id: true },
+                });
+                if (conflict) throw new Error("Үндсэн эсвэл нэмэлт баркод өөр бараанд бүртгэлтэй байна");
+              }
+            }
             let product;
             let wasUpdate = false;
             if (normalizedSku) {

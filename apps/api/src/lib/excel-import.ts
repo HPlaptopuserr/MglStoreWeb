@@ -358,6 +358,8 @@ export const PRODUCT_COL_MAP = {
   ],
   costPrice: ["costPrice", "Өртөг", "өртөг", "Өртөг (costPrice)", "Өртөг үнэ"],
   stock: ["stock", "Нөөц", "нөөц", "Нөөц (stock)", "Тоо ширхэг"],
+  unit: ["unit", "Нэгж", "Нэгж (unit)", "EZstore нэгж"],
+  barcodeAliases: ["barcodeAliases", "Нэмэлт баркод", "Нэмэлт баркод (barcodeAliases)", "EZstore нэмэлт баркодууд"],
   expiryDate: [
     "expiryDate",
     "Expiry date",
