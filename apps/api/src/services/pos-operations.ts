@@ -715,9 +715,11 @@ export async function changeOrganizationOperation(
       if (!register)
         throw new PosDeviceError(404, "REGISTER_NOT_IN_ORGANIZATION");
       await lockPosDeviceRegister(tx, register.id);
-      if (input.key === "CARD") await assertBridgeCanChange(tx, register.id);
+      if (input.key === "CARD" && !input.enabled)
+        await assertBridgeCanChange(tx, register.id);
       if (
         input.key === "QR_PAYMENT" &&
+        !input.enabled &&
         (await tx.qPayInvoice.count({
           where: { registerId: register.id, status: "PENDING" },
         }))
@@ -750,12 +752,6 @@ export async function changeOrganizationOperation(
           "EBARIMT_CONFIGURATION_REQUIRED",
           "Эхлээд PosAPI хаяг, байгууллагын нэр, POS/TIN тохируулна уу",
         );
-      if (input.key === "CARD" && input.enabled && !register.cardProviderType)
-        throw new PosDeviceError(
-          422,
-          "CARD_CONFIGURATION_REQUIRED",
-          "Эхлээд картын provider тохируулна уу",
-        );
       if (
         input.key === "QR_PAYMENT" &&
         input.enabled &&
@@ -777,7 +773,12 @@ export async function changeOrganizationOperation(
           input.key === "QR_PAYMENT"
             ? { qpayEnabled: input.enabled }
             : input.key === "CARD"
-              ? { cardEnabled: input.enabled }
+              ? {
+                  cardEnabled: input.enabled,
+                  ...(input.enabled && !register.cardProviderType
+                    ? { cardProviderType: "MANUAL" }
+                    : {}),
+                }
               : { ebarimtEnabled: input.enabled },
       });
     } else if (controlled[input.key]) {

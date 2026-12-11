@@ -133,6 +133,15 @@ test(
         ).status,
         404,
       );
+      const manualCard = await call("PATCH", "/features/CARD", {
+        enabled: true,
+        expectedRevision: opened.revision,
+        registerId: register.id,
+      });
+      assert.equal(manualCard.status, 200, "card can open without a bank integration");
+      const manualRegister = await prisma.posRegister.findUniqueOrThrow({ where: { id: register.id } });
+      assert.equal(manualRegister.cardEnabled, true);
+      assert.equal(manualRegister.cardProviderType, "MANUAL");
       // Exercise every editable service against persisted configuration, without providers.
       await prisma.posRegister.update({
         where: { id: register.id },
@@ -188,6 +197,9 @@ test(
           expiresAt: new Date(Date.now() + 60000),
         },
       });
+      await prisma.posRegister.update({ where: { id: register.id }, data: { qpayEnabled: false } });
+      assert.equal((await changeFeature("QR_PAYMENT", true)).status, 200,
+        "pending QR must not prevent reopening the configured payment method");
       assert.equal((await changeFeature("QR_PAYMENT", false)).status, 409);
       assert.equal(
         (await changeFeature("CARD", false)).status,
