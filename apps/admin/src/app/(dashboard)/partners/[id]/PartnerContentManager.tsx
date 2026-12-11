@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { SERVICE_CATEGORY_OPTIONS } from "@mgl/ui";
+import { PartnerProfileSummary } from "./PartnerProfileSummary";
 import { API, adminFetch } from "@/lib/api";
 
 import {
@@ -57,11 +58,18 @@ import {
 export function PartnerContentManager({
   partner,
   onPartnerUpdated,
+  onDirtyChange,
+  initialTab = "profile",
 }: {
   partner: PartnerProfile;
   onPartnerUpdated: (next: PartnerProfile) => void;
+  onDirtyChange?: (dirty: boolean) => void;
+  initialTab?: TabKey;
 }) {
-  const [activeTab, setActiveTab] = useState<TabKey>("profile");
+  const [profileEditing, setProfileEditing] = useState(false);
+  const [productEditorOpen, setProductEditorOpen] = useState(false);
+  const [serviceEditorOpen, setServiceEditorOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<TabKey>(initialTab);
   const [profileForm, setProfileForm] = useState<ProfileForm>(() =>
     toProfileForm(partner),
   );
@@ -91,6 +99,45 @@ export function PartnerContentManager({
   );
   const [toast, setToast] = useState<Toast | null>(null);
 
+  const profileDirty =
+    profileEditing &&
+    JSON.stringify(profileForm) !== JSON.stringify(toProfileForm(partner));
+  const hasUnsavedChanges =
+    profileDirty || productEditorOpen || serviceEditorOpen;
+  useEffect(() => {
+    onDirtyChange?.(hasUnsavedChanges);
+  }, [hasUnsavedChanges, onDirtyChange]);
+  useEffect(() => {
+    if (!hasUnsavedChanges) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [hasUnsavedChanges]);
+  function changeTab(next: TabKey) {
+    if (savingProfile || savingProduct || savingService || uploadingOrgImage)
+      return;
+    if (activeTab === next) return;
+    if (
+      hasUnsavedChanges &&
+      !window.confirm("Хадгалаагүй өөрчлөлтөө орхиод өөр хэсэг рүү шилжих үү?")
+    )
+      return;
+    setProfileForm(toProfileForm(partner));
+    setProfileEditing(false);
+    setProductEditorOpen(false);
+    setServiceEditorOpen(false);
+    setActiveTab(next);
+  }
+  function cancelProfile() {
+    if (savingProfile || uploadingOrgImage) return;
+    if (profileDirty && !window.confirm("Хадгалаагүй өөрчлөлтөө болих уу?"))
+      return;
+    setProfileForm(toProfileForm(partner));
+    setProfileEditing(false);
+  }
   const categoryOptions = useMemo(
     () => flattenCategories(categories),
     [categories],
@@ -235,6 +282,7 @@ export function PartnerContentManager({
 
   const handleSaveProfile = async (event: FormEvent) => {
     event.preventDefault();
+    if (!profileEditing || savingProfile) return;
     if (!profileForm.name.trim()) {
       showToast("error", "Байгууллагын нэр оруулна уу");
       return;
@@ -292,6 +340,7 @@ export function PartnerContentManager({
         years: updatedProfile.operatingYears,
         operatingYears: updatedProfile.operatingYears,
       });
+      setProfileEditing(false);
       showToast("success", "Байгууллагын мэдээлэл хадгалагдлаа");
     } catch (error) {
       showToast(
@@ -304,11 +353,13 @@ export function PartnerContentManager({
   };
 
   const openAddProduct = () => {
+    setProductEditorOpen(true);
     setProductForm(EMPTY_PRODUCT_FORM);
     setEditingProductId(null);
   };
 
   const openEditProduct = (product: Product) => {
+    setProductEditorOpen(true);
     setProductForm({
       name: product.name,
       sku: product.sku || "",
@@ -446,7 +497,8 @@ export function PartnerContentManager({
           ? "Бүтээгдэхүүн шинэчлэгдлээ"
           : "Бүтээгдэхүүн нэмэгдлээ",
       );
-      openAddProduct();
+      setProductEditorOpen(false);
+      setEditingProductId(null);
       fetchProducts();
     } catch (error) {
       showToast(
@@ -474,7 +526,10 @@ export function PartnerContentManager({
           products: Math.max(0, (partner.stats?.products || 0) - 1),
         },
       });
-      if (editingProductId === id) openAddProduct();
+      if (editingProductId === id) {
+        setProductEditorOpen(false);
+        setEditingProductId(null);
+      }
       showToast("success", "Бүтээгдэхүүн устгагдлаа");
     } catch {
       showToast("error", "Устгахад алдаа гарлаа");
@@ -484,11 +539,13 @@ export function PartnerContentManager({
   };
 
   const openAddService = () => {
+    setServiceEditorOpen(true);
     setServiceForm(EMPTY_SERVICE_FORM);
     setEditingServiceId(null);
   };
 
   const openEditService = (post: ServicePost) => {
+    setServiceEditorOpen(true);
     setServiceForm({
       title: post.title,
       description: post.description || "",
@@ -545,7 +602,8 @@ export function PartnerContentManager({
         "success",
         editingServiceId ? "Үйлчилгээ шинэчлэгдлээ" : "Үйлчилгээ нэмэгдлээ",
       );
-      openAddService();
+      setServiceEditorOpen(false);
+      setEditingServiceId(null);
       fetchServices();
     } catch (error) {
       showToast(
@@ -566,7 +624,10 @@ export function PartnerContentManager({
       });
       if (!res.ok) throw new Error();
       setServicePosts((current) => current.filter((post) => post.id !== id));
-      if (editingServiceId === id) openAddService();
+      if (editingServiceId === id) {
+        setServiceEditorOpen(false);
+        setEditingServiceId(null);
+      }
       showToast("success", "Үйлчилгээ устгагдлаа");
     } catch {
       showToast("error", "Устгахад алдаа гарлаа");
@@ -607,7 +668,14 @@ export function PartnerContentManager({
               <button
                 key={tab.key}
                 type="button"
-                onClick={() => setActiveTab(tab.key)}
+                onClick={() => changeTab(tab.key)}
+                aria-pressed={selected}
+                disabled={
+                  savingProfile ||
+                  savingProduct ||
+                  savingService ||
+                  uploadingOrgImage !== null
+                }
                 className={`inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3 text-xs font-bold transition-colors ${
                   selected
                     ? "bg-white text-indigo-700 shadow-sm"
@@ -622,7 +690,21 @@ export function PartnerContentManager({
         </div>
       </div>
 
-      {activeTab === "profile" && (
+      {activeTab === "profile" && !profileEditing && (
+        <PartnerProfileSummary
+          partner={partner}
+          categoryLabel={
+            categoryOptions.find(
+              (category) => category.slug === partner.businessCategory,
+            )?.name
+          }
+          onEdit={() => {
+            setProfileForm(toProfileForm(partner));
+            setProfileEditing(true);
+          }}
+        />
+      )}
+      {activeTab === "profile" && profileEditing && (
         <form
           onSubmit={handleSaveProfile}
           className="overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm"
@@ -732,6 +814,8 @@ export function PartnerContentManager({
                   <div>
                     <FieldLabel>Байгууллагын нэр</FieldLabel>
                     <TextInput
+                      autoFocus
+                      aria-label="Байгууллагын нэр"
                       value={profileForm.name}
                       onChange={(event) =>
                         setProfileForm((current) => ({
@@ -744,6 +828,7 @@ export function PartnerContentManager({
                   <div>
                     <FieldLabel>Бизнес ангилал</FieldLabel>
                     <SelectInput
+                      aria-label="Бизнес ангилал"
                       value={profileForm.businessCategory}
                       onChange={(event) =>
                         setProfileForm((current) => ({
@@ -764,6 +849,7 @@ export function PartnerContentManager({
                   <div>
                     <FieldLabel>Утас</FieldLabel>
                     <TextInput
+                      aria-label="Утас"
                       value={profileForm.phone}
                       onChange={(event) =>
                         setProfileForm((current) => ({
@@ -777,6 +863,7 @@ export function PartnerContentManager({
                     <FieldLabel>И-мэйл</FieldLabel>
                     <TextInput
                       type="email"
+                      aria-label="И-мэйл"
                       value={profileForm.email}
                       onChange={(event) =>
                         setProfileForm((current) => ({
@@ -789,6 +876,7 @@ export function PartnerContentManager({
                   <div className="lg:col-span-2">
                     <FieldLabel>Хаяг</FieldLabel>
                     <TextInput
+                      aria-label="Хаяг"
                       value={profileForm.address}
                       onChange={(event) =>
                         setProfileForm((current) => ({
@@ -801,6 +889,7 @@ export function PartnerContentManager({
                   <div className="lg:col-span-2">
                     <FieldLabel>Богино танилцуулга</FieldLabel>
                     <TextInput
+                      aria-label="Богино танилцуулга"
                       value={profileForm.shortDescription}
                       onChange={(event) =>
                         setProfileForm((current) => ({
@@ -832,6 +921,7 @@ export function PartnerContentManager({
                     <FieldLabel>Байгууллагын тухай</FieldLabel>
                     <TextArea
                       rows={7}
+                      aria-label="Байгууллагын тухай"
                       value={profileForm.description}
                       onChange={(event) =>
                         setProfileForm((current) => ({
@@ -846,6 +936,7 @@ export function PartnerContentManager({
                       <FieldLabel>Ажиллах цаг</FieldLabel>
                       <TextArea
                         rows={3}
+                        aria-label="Ажиллах цаг"
                         value={profileForm.openingHours}
                         onChange={(event) =>
                           setProfileForm((current) => ({
@@ -859,6 +950,7 @@ export function PartnerContentManager({
                       <div>
                         <FieldLabel>Хүргэлтийн текст</FieldLabel>
                         <TextInput
+                          aria-label="Хүргэлтийн текст"
                           value={profileForm.deliveryText}
                           onChange={(event) =>
                             setProfileForm((current) => ({
@@ -871,6 +963,7 @@ export function PartnerContentManager({
                       <div>
                         <FieldLabel>Хүргэлтийн үнэ</FieldLabel>
                         <TextInput
+                          aria-label="Хүргэлтийн үнэ"
                           value={profileForm.deliveryPrice}
                           onChange={(event) =>
                             setProfileForm((current) => ({
@@ -885,6 +978,7 @@ export function PartnerContentManager({
                         <TextInput
                           type="number"
                           min="0"
+                          aria-label="Ажилласан жил"
                           value={profileForm.operatingYears}
                           onChange={(event) =>
                             setProfileForm((current) => ({
@@ -901,25 +995,42 @@ export function PartnerContentManager({
             </section>
           </div>
 
-          <div className="flex justify-end border-t border-slate-100 bg-slate-50 px-5 py-4">
-            <button
-              type="submit"
-              disabled={savingProfile}
-              className="inline-flex h-11 items-center gap-2 rounded-xl bg-indigo-600 px-5 text-sm font-black text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-60"
-            >
-              {savingProfile ? (
-                <Loader2 size={16} className="animate-spin" />
-              ) : (
-                <Save size={16} />
-              )}
-              Хадгалах
-            </button>
+          <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white px-5 py-4">
+            <p className="text-xs text-slate-500">
+              {profileDirty ? "Хадгалаагүй өөрчлөлт байна" : "Засах горим"}
+            </p>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={cancelProfile}
+                disabled={savingProfile || uploadingOrgImage !== null}
+                className="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600 disabled:opacity-50"
+              >
+                Болих
+              </button>
+              <button
+                type="submit"
+                disabled={
+                  savingProfile || !profileDirty || uploadingOrgImage !== null
+                }
+                className="inline-flex h-11 items-center gap-2 rounded-xl bg-indigo-600 px-5 text-sm font-black text-white shadow-sm transition hover:bg-indigo-700 disabled:opacity-60"
+              >
+                {savingProfile ? (
+                  <Loader2 size={16} className="animate-spin" />
+                ) : (
+                  <Save size={16} />
+                )}
+                Өөрчлөлт хадгалах
+              </button>
+            </div>
           </div>
         </form>
       )}
 
       {activeTab === "products" && (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
+        <div
+          className={`grid grid-cols-1 gap-4 ${productEditorOpen ? "xl:grid-cols-[minmax(0,1fr)_420px]" : ""}`}
+        >
           <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="flex flex-col gap-3 border-b border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="relative w-full sm:max-w-xs">
@@ -1043,363 +1154,378 @@ export function PartnerContentManager({
             )}
           </div>
 
-          <form
-            onSubmit={handleSaveProduct}
-            className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-          >
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-sm font-black text-slate-900">
-                {editingProductId ? "Бүтээгдэхүүн засах" : "Бүтээгдэхүүн нэмэх"}
-              </h3>
-              {editingProductId && (
-                <button
-                  type="button"
-                  onClick={openAddProduct}
-                  className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                  aria-label="Форм цэвэрлэх"
-                >
-                  <X size={16} />
-                </button>
-              )}
-            </div>
-            <div className="space-y-4">
-              <div>
-                <FieldLabel>Нэр</FieldLabel>
-                <TextInput
-                  value={productForm.name}
-                  onChange={(event) =>
-                    setProductForm((current) => ({
-                      ...current,
-                      name: event.target.value,
-                    }))
-                  }
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <FieldLabel>SKU</FieldLabel>
-                  <TextInput
-                    value={productForm.sku}
-                    onChange={(event) =>
-                      setProductForm((current) => ({
-                        ...current,
-                        sku: event.target.value,
-                      }))
-                    }
-                  />
-                </div>
-                <div>
-                  <FieldLabel>Barcode</FieldLabel>
-                  <TextInput
-                    value={productForm.barcode}
-                    onChange={(event) =>
-                      setProductForm((current) => ({
-                        ...current,
-                        barcode: event.target.value,
-                      }))
-                    }
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <FieldLabel>Зарах үнэ</FieldLabel>
-                  <TextInput
-                    type="number"
-                    min="0"
-                    value={productForm.price}
-                    onChange={(event) =>
-                      setProductForm((current) => ({
-                        ...current,
-                        price: event.target.value,
-                      }))
-                    }
-                  />
-                </div>
-                <div>
-                  <FieldLabel>Авсан үнэ</FieldLabel>
-                  <TextInput
-                    type="number"
-                    min="0"
-                    value={productForm.costPrice}
-                    onChange={(event) =>
-                      setProductForm((current) => ({
-                        ...current,
-                        costPrice: event.target.value,
-                      }))
-                    }
-                  />
-                </div>
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <FieldLabel>Нөөц</FieldLabel>
-                  <TextInput
-                    type="number"
-                    min="0"
-                    value={productForm.stock}
-                    onChange={(event) =>
-                      setProductForm((current) => ({
-                        ...current,
-                        stock: event.target.value,
-                      }))
-                    }
-                    disabled={productForm.supplyType === "CHINA_PREORDER"}
-                  />
-                </div>
-                <div>
-                  <FieldLabel>Дуусах хугацаа</FieldLabel>
-                  <TextInput
-                    type="date"
-                    value={productForm.expiryDate}
-                    onChange={(event) =>
-                      setProductForm((current) => ({
-                        ...current,
-                        expiryDate: event.target.value,
-                      }))
-                    }
-                    disabled={productForm.supplyType === "CHINA_PREORDER"}
-                  />
-                </div>
-              </div>
-              <div>
-                <FieldLabel>Ангилал</FieldLabel>
-                <SelectInput
-                  value={productForm.businessCategoryId}
-                  onChange={(event) =>
-                    setProductForm((current) => ({
-                      ...current,
-                      businessCategoryId: event.target.value,
-                    }))
-                  }
-                >
-                  <option value="">Сонгохгүй</option>
-                  {categoryOptions.map((category) => (
-                    <option key={category.id} value={category.id}>
-                      {"— ".repeat(category.depth)}
-                      {category.name}
-                    </option>
-                  ))}
-                </SelectInput>
-              </div>
-              <div>
-                <FieldLabel>Тайлбар</FieldLabel>
-                <TextArea
-                  rows={3}
-                  value={productForm.description}
-                  onChange={(event) =>
-                    setProductForm((current) => ({
-                      ...current,
-                      description: event.target.value,
-                    }))
-                  }
-                />
-              </div>
-              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
-                <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <FieldLabel>Дэлгэрэнгүй үзүүлэлт</FieldLabel>
-                    <p className="mt-1 text-xs font-medium text-slate-500">
-                      Материал, өнгө, хэмжээ, гарал үүсэл зэрэг мэдээллийг
-                      оруулна.
-                    </p>
-                  </div>
+          {productEditorOpen && (
+            <form
+              onSubmit={handleSaveProduct}
+              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+            >
+              <div className="mb-4 flex items-center justify-between">
+                <h3 className="text-sm font-black text-slate-900">
+                  {editingProductId
+                    ? "Бүтээгдэхүүн засах"
+                    : "Бүтээгдэхүүн нэмэх"}
+                </h3>
+                {productEditorOpen && (
                   <button
                     type="button"
-                    onClick={() =>
-                      setProductForm((current) => ({
-                        ...current,
-                        specifications: [
-                          ...current.specifications,
-                          { label: "", value: "" },
-                        ],
-                      }))
-                    }
-                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-bold text-white transition hover:bg-orange-600"
+                    onClick={() => {
+                      if (
+                        !savingProduct &&
+                        window.confirm("Бүтээгдэхүүний засах хэсгийг хаах уу?")
+                      )
+                        setProductEditorOpen(false);
+                    }}
+                    disabled={savingProduct}
+                    className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    aria-label="Бүтээгдэхүүний засах хэсгийг хаах"
                   >
-                    <Plus size={14} />
-                    Мөр нэмэх
+                    <X size={16} />
                   </button>
-                </div>
-
-                {productForm.specifications.length === 0 ? (
-                  <div className="mt-3 rounded-lg border border-dashed border-slate-200 bg-white px-3 py-5 text-center text-xs font-semibold text-slate-400">
-                    Үзүүлэлт нэмээгүй байна
-                  </div>
-                ) : (
-                  <div className="mt-3 space-y-2">
-                    {productForm.specifications.map((specification, index) => (
-                      <div
-                        key={index}
-                        className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_36px] gap-2"
-                      >
-                        <TextInput
-                          value={specification.label}
-                          placeholder="Жишээ: Материал"
-                          aria-label={`Үзүүлэлтийн нэр ${index + 1}`}
-                          onChange={(event) =>
-                            setProductForm((current) => ({
-                              ...current,
-                              specifications: current.specifications.map(
-                                (item, itemIndex) =>
-                                  itemIndex === index
-                                    ? { ...item, label: event.target.value }
-                                    : item,
-                              ),
-                            }))
-                          }
-                        />
-                        <TextInput
-                          value={specification.value}
-                          placeholder="Жишээ: 100% хөвөн"
-                          aria-label={`Үзүүлэлтийн утга ${index + 1}`}
-                          onChange={(event) =>
-                            setProductForm((current) => ({
-                              ...current,
-                              specifications: current.specifications.map(
-                                (item, itemIndex) =>
-                                  itemIndex === index
-                                    ? { ...item, value: event.target.value }
-                                    : item,
-                              ),
-                            }))
-                          }
-                        />
-                        <button
-                          type="button"
-                          aria-label={`Үзүүлэлт ${index + 1} устгах`}
-                          onClick={() =>
-                            setProductForm((current) => ({
-                              ...current,
-                              specifications: current.specifications.filter(
-                                (_, itemIndex) => itemIndex !== index,
-                              ),
-                            }))
-                          }
-                          className="flex h-10 w-9 items-center justify-center rounded-lg border border-red-100 bg-white text-red-500 transition hover:bg-red-50"
-                        >
-                          <X size={15} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
                 )}
               </div>
-              <div className="rounded-xl border border-amber-100 bg-amber-50/50 p-3">
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_120px]">
-                  <ToggleButton
-                    checked={Number(productForm.marketplacePriority || 0) > 0}
-                    label="Marketplace эхэнд гаргах"
-                    onClick={() =>
+              <div className="space-y-4">
+                <div>
+                  <FieldLabel>Нэр</FieldLabel>
+                  <TextInput
+                    value={productForm.name}
+                    onChange={(event) =>
                       setProductForm((current) => ({
                         ...current,
-                        marketplacePriority:
-                          Number(current.marketplacePriority || 0) > 0
-                            ? "0"
-                            : "100",
+                        name: event.target.value,
                       }))
                     }
                   />
-                  <div>
-                    <FieldLabel>Дараалал</FieldLabel>
-                    <TextInput
-                      type="number"
-                      min="0"
-                      max="1000000"
-                      step="1"
-                      value={productForm.marketplacePriority}
-                      onChange={(event) =>
-                        setProductForm((current) => ({
-                          ...current,
-                          marketplacePriority: event.target.value,
-                        }))
-                      }
-                    />
-                  </div>
                 </div>
-              </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <ToggleButton
-                  checked={productForm.supplyType === "CHINA_PREORDER"}
-                  label="Захиалгын бараа"
-                  onClick={() =>
-                    setProductForm((current) => ({
-                      ...current,
-                      supplyType:
-                        current.supplyType === "CHINA_PREORDER"
-                          ? "IN_STOCK"
-                          : "CHINA_PREORDER",
-                    }))
-                  }
-                />
-                <ToggleButton
-                  checked={productForm.isActive}
-                  label="Идэвхтэй"
-                  onClick={() =>
-                    setProductForm((current) => ({
-                      ...current,
-                      isActive: !current.isActive,
-                    }))
-                  }
-                />
-              </div>
-              {productForm.supplyType === "CHINA_PREORDER" && (
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <FieldLabel>Ирэх хоног</FieldLabel>
+                    <FieldLabel>SKU</FieldLabel>
                     <TextInput
-                      type="number"
-                      min="0"
-                      max="365"
-                      value={productForm.preorderLeadTimeDays}
+                      value={productForm.sku}
                       onChange={(event) =>
                         setProductForm((current) => ({
                           ...current,
-                          preorderLeadTimeDays: event.target.value,
+                          sku: event.target.value,
                         }))
                       }
                     />
                   </div>
                   <div>
-                    <FieldLabel>Нэмэлт тайлбар</FieldLabel>
+                    <FieldLabel>Barcode</FieldLabel>
                     <TextInput
-                      value={productForm.preorderNote}
+                      value={productForm.barcode}
                       onChange={(event) =>
                         setProductForm((current) => ({
                           ...current,
-                          preorderNote: event.target.value,
+                          barcode: event.target.value,
                         }))
                       }
                     />
                   </div>
                 </div>
-              )}
-              <ImageGrid
-                images={productForm.images}
-                uploadEndpoint={`${API}/products/upload-image`}
-                onChange={(images) =>
-                  setProductForm((current) => ({ ...current, images }))
-                }
-              />
-              <button
-                type="submit"
-                disabled={savingProduct}
-                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-60"
-              >
-                {savingProduct ? (
-                  <Loader2 size={16} className="animate-spin" />
-                ) : (
-                  <Check size={16} />
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <FieldLabel>Зарах үнэ</FieldLabel>
+                    <TextInput
+                      type="number"
+                      min="0"
+                      value={productForm.price}
+                      onChange={(event) =>
+                        setProductForm((current) => ({
+                          ...current,
+                          price: event.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                  <div>
+                    <FieldLabel>Авсан үнэ</FieldLabel>
+                    <TextInput
+                      type="number"
+                      min="0"
+                      value={productForm.costPrice}
+                      onChange={(event) =>
+                        setProductForm((current) => ({
+                          ...current,
+                          costPrice: event.target.value,
+                        }))
+                      }
+                    />
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <FieldLabel>Нөөц</FieldLabel>
+                    <TextInput
+                      type="number"
+                      min="0"
+                      value={productForm.stock}
+                      onChange={(event) =>
+                        setProductForm((current) => ({
+                          ...current,
+                          stock: event.target.value,
+                        }))
+                      }
+                      disabled={productForm.supplyType === "CHINA_PREORDER"}
+                    />
+                  </div>
+                  <div>
+                    <FieldLabel>Дуусах хугацаа</FieldLabel>
+                    <TextInput
+                      type="date"
+                      value={productForm.expiryDate}
+                      onChange={(event) =>
+                        setProductForm((current) => ({
+                          ...current,
+                          expiryDate: event.target.value,
+                        }))
+                      }
+                      disabled={productForm.supplyType === "CHINA_PREORDER"}
+                    />
+                  </div>
+                </div>
+                <div>
+                  <FieldLabel>Ангилал</FieldLabel>
+                  <SelectInput
+                    value={productForm.businessCategoryId}
+                    onChange={(event) =>
+                      setProductForm((current) => ({
+                        ...current,
+                        businessCategoryId: event.target.value,
+                      }))
+                    }
+                  >
+                    <option value="">Сонгохгүй</option>
+                    {categoryOptions.map((category) => (
+                      <option key={category.id} value={category.id}>
+                        {"— ".repeat(category.depth)}
+                        {category.name}
+                      </option>
+                    ))}
+                  </SelectInput>
+                </div>
+                <div>
+                  <FieldLabel>Тайлбар</FieldLabel>
+                  <TextArea
+                    rows={3}
+                    value={productForm.description}
+                    onChange={(event) =>
+                      setProductForm((current) => ({
+                        ...current,
+                        description: event.target.value,
+                      }))
+                    }
+                  />
+                </div>
+                <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <FieldLabel>Дэлгэрэнгүй үзүүлэлт</FieldLabel>
+                      <p className="mt-1 text-xs font-medium text-slate-500">
+                        Материал, өнгө, хэмжээ, гарал үүсэл зэрэг мэдээллийг
+                        оруулна.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setProductForm((current) => ({
+                          ...current,
+                          specifications: [
+                            ...current.specifications,
+                            { label: "", value: "" },
+                          ],
+                        }))
+                      }
+                      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-slate-900 px-3 text-xs font-bold text-white transition hover:bg-orange-600"
+                    >
+                      <Plus size={14} />
+                      Мөр нэмэх
+                    </button>
+                  </div>
+
+                  {productForm.specifications.length === 0 ? (
+                    <div className="mt-3 rounded-lg border border-dashed border-slate-200 bg-white px-3 py-5 text-center text-xs font-semibold text-slate-400">
+                      Үзүүлэлт нэмээгүй байна
+                    </div>
+                  ) : (
+                    <div className="mt-3 space-y-2">
+                      {productForm.specifications.map(
+                        (specification, index) => (
+                          <div
+                            key={index}
+                            className="grid grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)_36px] gap-2"
+                          >
+                            <TextInput
+                              value={specification.label}
+                              placeholder="Жишээ: Материал"
+                              aria-label={`Үзүүлэлтийн нэр ${index + 1}`}
+                              onChange={(event) =>
+                                setProductForm((current) => ({
+                                  ...current,
+                                  specifications: current.specifications.map(
+                                    (item, itemIndex) =>
+                                      itemIndex === index
+                                        ? { ...item, label: event.target.value }
+                                        : item,
+                                  ),
+                                }))
+                              }
+                            />
+                            <TextInput
+                              value={specification.value}
+                              placeholder="Жишээ: 100% хөвөн"
+                              aria-label={`Үзүүлэлтийн утга ${index + 1}`}
+                              onChange={(event) =>
+                                setProductForm((current) => ({
+                                  ...current,
+                                  specifications: current.specifications.map(
+                                    (item, itemIndex) =>
+                                      itemIndex === index
+                                        ? { ...item, value: event.target.value }
+                                        : item,
+                                  ),
+                                }))
+                              }
+                            />
+                            <button
+                              type="button"
+                              aria-label={`Үзүүлэлт ${index + 1} устгах`}
+                              onClick={() =>
+                                setProductForm((current) => ({
+                                  ...current,
+                                  specifications: current.specifications.filter(
+                                    (_, itemIndex) => itemIndex !== index,
+                                  ),
+                                }))
+                              }
+                              className="flex h-10 w-9 items-center justify-center rounded-lg border border-red-100 bg-white text-red-500 transition hover:bg-red-50"
+                            >
+                              <X size={15} />
+                            </button>
+                          </div>
+                        ),
+                      )}
+                    </div>
+                  )}
+                </div>
+                <div className="rounded-xl border border-amber-100 bg-amber-50/50 p-3">
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_120px]">
+                    <ToggleButton
+                      checked={Number(productForm.marketplacePriority || 0) > 0}
+                      label="Marketplace эхэнд гаргах"
+                      onClick={() =>
+                        setProductForm((current) => ({
+                          ...current,
+                          marketplacePriority:
+                            Number(current.marketplacePriority || 0) > 0
+                              ? "0"
+                              : "100",
+                        }))
+                      }
+                    />
+                    <div>
+                      <FieldLabel>Дараалал</FieldLabel>
+                      <TextInput
+                        type="number"
+                        min="0"
+                        max="1000000"
+                        step="1"
+                        value={productForm.marketplacePriority}
+                        onChange={(event) =>
+                          setProductForm((current) => ({
+                            ...current,
+                            marketplacePriority: event.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <ToggleButton
+                    checked={productForm.supplyType === "CHINA_PREORDER"}
+                    label="Захиалгын бараа"
+                    onClick={() =>
+                      setProductForm((current) => ({
+                        ...current,
+                        supplyType:
+                          current.supplyType === "CHINA_PREORDER"
+                            ? "IN_STOCK"
+                            : "CHINA_PREORDER",
+                      }))
+                    }
+                  />
+                  <ToggleButton
+                    checked={productForm.isActive}
+                    label="Идэвхтэй"
+                    onClick={() =>
+                      setProductForm((current) => ({
+                        ...current,
+                        isActive: !current.isActive,
+                      }))
+                    }
+                  />
+                </div>
+                {productForm.supplyType === "CHINA_PREORDER" && (
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <FieldLabel>Ирэх хоног</FieldLabel>
+                      <TextInput
+                        type="number"
+                        min="0"
+                        max="365"
+                        value={productForm.preorderLeadTimeDays}
+                        onChange={(event) =>
+                          setProductForm((current) => ({
+                            ...current,
+                            preorderLeadTimeDays: event.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+                    <div>
+                      <FieldLabel>Нэмэлт тайлбар</FieldLabel>
+                      <TextInput
+                        value={productForm.preorderNote}
+                        onChange={(event) =>
+                          setProductForm((current) => ({
+                            ...current,
+                            preorderNote: event.target.value,
+                          }))
+                        }
+                      />
+                    </div>
+                  </div>
                 )}
-                {editingProductId ? "Шинэчлэх" : "Нэмэх"}
-              </button>
-            </div>
-          </form>
+                <ImageGrid
+                  images={productForm.images}
+                  uploadEndpoint={`${API}/products/upload-image`}
+                  onChange={(images) =>
+                    setProductForm((current) => ({ ...current, images }))
+                  }
+                />
+                <button
+                  type="submit"
+                  disabled={savingProduct}
+                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-indigo-600 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-60"
+                >
+                  {savingProduct ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : (
+                    <Check size={16} />
+                  )}
+                  {editingProductId ? "Шинэчлэх" : "Нэмэх"}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       )}
 
       {activeTab === "services" && (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
+        <div
+          className={`grid grid-cols-1 gap-4 ${serviceEditorOpen ? "xl:grid-cols-[minmax(0,1fr)_420px]" : ""}`}
+        >
           <div className="rounded-2xl border border-slate-200 bg-white shadow-sm">
             <div className="flex items-center justify-between border-b border-slate-100 p-4">
               <h3 className="text-sm font-black text-slate-900">
@@ -1502,120 +1628,129 @@ export function PartnerContentManager({
             )}
           </div>
 
-          <form
-            onSubmit={handleSaveService}
-            className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
-          >
-            <div className="mb-4 flex items-center justify-between">
-              <h3 className="text-sm font-black text-slate-900">
-                {editingServiceId ? "Үйлчилгээ засах" : "Үйлчилгээ нэмэх"}
-              </h3>
-              {editingServiceId && (
-                <button
-                  type="button"
-                  onClick={openAddService}
-                  className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                  aria-label="Форм цэвэрлэх"
-                >
-                  <X size={16} />
-                </button>
-              )}
-            </div>
-            <div className="space-y-4">
-              <div>
-                <FieldLabel>Гарчиг</FieldLabel>
-                <TextInput
-                  value={serviceForm.title}
-                  onChange={(event) =>
-                    setServiceForm((current) => ({
-                      ...current,
-                      title: event.target.value,
-                    }))
-                  }
-                />
-              </div>
-              <div>
-                <FieldLabel>Үнийн мэдээлэл</FieldLabel>
-                <TextInput
-                  value={serviceForm.priceText}
-                  onChange={(event) =>
-                    setServiceForm((current) => ({
-                      ...current,
-                      priceText: event.target.value,
-                    }))
-                  }
-                />
-              </div>
-              <div>
-                <FieldLabel>Тайлбар</FieldLabel>
-                <TextArea
-                  rows={4}
-                  value={serviceForm.description}
-                  onChange={(event) =>
-                    setServiceForm((current) => ({
-                      ...current,
-                      description: event.target.value,
-                    }))
-                  }
-                />
-              </div>
-              <div>
-                <FieldLabel>Үйлчилгээний төрөл</FieldLabel>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                  {SERVICE_CATEGORY_OPTIONS.map((tag) => {
-                    const checked = serviceForm.tags.includes(tag);
-                    return (
-                      <button
-                        key={tag}
-                        type="button"
-                        onClick={() => toggleServiceTag(tag)}
-                        className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 text-left text-xs font-bold transition-colors ${
-                          checked
-                            ? "border-amber-300 bg-amber-50 text-amber-700"
-                            : "border-slate-200 bg-slate-50 text-slate-600 hover:border-amber-200"
-                        }`}
-                      >
-                        <span
-                          className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${checked ? "border-amber-500 bg-amber-500 text-white" : "border-slate-300 bg-white"}`}
-                        >
-                          {checked && <Check size={11} />}
-                        </span>
-                        {tag}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              <ImageGrid
-                images={serviceForm.images}
-                onChange={(images) =>
-                  setServiceForm((current) => ({ ...current, images }))
-                }
-              />
-              <ToggleButton
-                checked={serviceForm.isActive}
-                label="Идэвхтэй"
-                onClick={() =>
-                  setServiceForm((current) => ({
-                    ...current,
-                    isActive: !current.isActive,
-                  }))
-                }
-              />
-              <button
-                type="submit"
-                disabled={savingService}
-                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-amber-600 text-sm font-bold text-white hover:bg-amber-700 disabled:opacity-60"
-              >
-                {savingService ? (
-                  <Loader2 size={16} className="animate-spin" />
-                ) : (
-                  <Check size={16} />
+          {serviceEditorOpen && (
+            <form
+              onSubmit={handleSaveService}
+              className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+            >
+              <div className="mb-4 flex items-center justify-between">
+                <h3 className="text-sm font-black text-slate-900">
+                  {editingServiceId ? "Үйлчилгээ засах" : "Үйлчилгээ нэмэх"}
+                </h3>
+                {serviceEditorOpen && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (
+                        !savingService &&
+                        window.confirm("Үйлчилгээний засах хэсгийг хаах уу?")
+                      )
+                        setServiceEditorOpen(false);
+                    }}
+                    disabled={savingService}
+                    className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+                    aria-label="Форм цэвэрлэх"
+                  >
+                    <X size={16} />
+                  </button>
                 )}
-                {editingServiceId ? "Шинэчлэх" : "Нэмэх"}
-              </button>
-            </div>
-          </form>
+              </div>
+              <div className="space-y-4">
+                <div>
+                  <FieldLabel>Гарчиг</FieldLabel>
+                  <TextInput
+                    value={serviceForm.title}
+                    onChange={(event) =>
+                      setServiceForm((current) => ({
+                        ...current,
+                        title: event.target.value,
+                      }))
+                    }
+                  />
+                </div>
+                <div>
+                  <FieldLabel>Үнийн мэдээлэл</FieldLabel>
+                  <TextInput
+                    value={serviceForm.priceText}
+                    onChange={(event) =>
+                      setServiceForm((current) => ({
+                        ...current,
+                        priceText: event.target.value,
+                      }))
+                    }
+                  />
+                </div>
+                <div>
+                  <FieldLabel>Тайлбар</FieldLabel>
+                  <TextArea
+                    rows={4}
+                    value={serviceForm.description}
+                    onChange={(event) =>
+                      setServiceForm((current) => ({
+                        ...current,
+                        description: event.target.value,
+                      }))
+                    }
+                  />
+                </div>
+                <div>
+                  <FieldLabel>Үйлчилгээний төрөл</FieldLabel>
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                    {SERVICE_CATEGORY_OPTIONS.map((tag) => {
+                      const checked = serviceForm.tags.includes(tag);
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => toggleServiceTag(tag)}
+                          className={`inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 text-left text-xs font-bold transition-colors ${
+                            checked
+                              ? "border-amber-300 bg-amber-50 text-amber-700"
+                              : "border-slate-200 bg-slate-50 text-slate-600 hover:border-amber-200"
+                          }`}
+                        >
+                          <span
+                            className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${checked ? "border-amber-500 bg-amber-500 text-white" : "border-slate-300 bg-white"}`}
+                          >
+                            {checked && <Check size={11} />}
+                          </span>
+                          {tag}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+                <ImageGrid
+                  images={serviceForm.images}
+                  onChange={(images) =>
+                    setServiceForm((current) => ({ ...current, images }))
+                  }
+                />
+                <ToggleButton
+                  checked={serviceForm.isActive}
+                  label="Идэвхтэй"
+                  onClick={() =>
+                    setServiceForm((current) => ({
+                      ...current,
+                      isActive: !current.isActive,
+                    }))
+                  }
+                />
+                <button
+                  type="submit"
+                  disabled={savingService}
+                  className="inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-amber-600 text-sm font-bold text-white hover:bg-amber-700 disabled:opacity-60"
+                >
+                  {savingService ? (
+                    <Loader2 size={16} className="animate-spin" />
+                  ) : (
+                    <Check size={16} />
+                  )}
+                  {editingServiceId ? "Шинэчлэх" : "Нэмэх"}
+                </button>
+              </div>
+            </form>
+          )}
         </div>
       )}
     </section>

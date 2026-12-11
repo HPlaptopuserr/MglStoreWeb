@@ -1,9 +1,12 @@
 import { prisma, Prisma } from "@mgl/database";
+import { isPosServiceEnabled } from "./pos-service-gates";
 
 export class StoreEmployeeError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    public readonly verifiedOrganizationId?: string,
+    public readonly code?: string,
   ) {
     super(message);
   }
@@ -214,6 +217,8 @@ export async function assignStoreCashier(
         }),
       );
     }
+    if (!(await isPosServiceEnabled(organization.id, "STAFF_INVITES", db)))
+      throw new StoreEmployeeError(403, "Шинэ ажилтан нэмэх боломж түр идэвхгүй байна", organization.id, "STAFF_INVITES_DISABLED");
     await requireAvailableSeat(db, organizationId, organization.maxMembers);
     // Link the existing identity. Never write their profile, credentials or other memberships.
     return serializeEmployee(

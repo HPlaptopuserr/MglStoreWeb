@@ -51,6 +51,9 @@ import { executePosSale } from "./sales.routes";
 import { isSystemQrAuthenticationError, reconcilePosQrPayment } from "../../../services/pos-qpay-reconciliation";
 import { isQrCancellationConfirmed } from "../../../services/pos-card-checkout";
 
+import { isPosServiceEnabled } from "../../../services/pos-service-gates";
+import { posServiceObservation, observePosService, setPosServiceFailureCode } from "../../../middleware/pos-service-observation";
+
 const router: ExpressRouter = Router();
 const qrMenuCancelLimiter = rateLimit({
   windowMs: 60_000,
@@ -59,6 +62,8 @@ const qrMenuCancelLimiter = rateLimit({
   legacyHeaders: false,
   message: { message: "Түр хүлээгээд дахин оролдоно уу." },
 });
+
+router.use(posServiceObservation);
 
 const EDITABLE_TICKET_STATUSES: RestaurantTicketStatus[] = [
   RestaurantTicketStatus.OPEN,
@@ -819,6 +824,12 @@ router.get("/restaurant/menu/:token", async (req, res) => {
       return res.status(404).json({ message: "QR menu олдсонгүй" });
     }
 
+    observePosService(res, { organizationId: table.organizationId, service: "QR_MENU" });
+    if (!(await isPosServiceEnabled(table.organizationId, "QR_MENU"))) {
+      setPosServiceFailureCode(res, "QR_MENU_DISABLED");
+      return res.status(503).json({ code: "QR_MENU_DISABLED", message: "QR menu түр идэвхгүй байна" });
+    }
+
     const [products, activeShift, menuCategories] = await Promise.all([
       prisma.product.findMany({
         where: {
@@ -1215,6 +1226,12 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
       return res.status(404).json({ message: "QR menu олдсонгүй" });
     }
 
+    observePosService(res, { organizationId: table.organizationId, service: "QR_MENU" });
+    if (!(await isPosServiceEnabled(table.organizationId, "QR_MENU"))) {
+      setPosServiceFailureCode(res, "QR_MENU_DISABLED");
+      return res.status(503).json({ code: "QR_MENU_DISABLED", message: "QR menu түр идэвхгүй байна" });
+    }
+
     const activeShift = await prisma.posShift.findFirst({
       where: {
         organizationId: table.organizationId,
@@ -1532,6 +1549,10 @@ router.get(
         return res.status(404).json({ message: "Minu invoice олдсонгүй" });
       }
 
+      // Existing paid/pending invoices must remain reconcilable while new QR orders are disabled.
+      if (invoice.organizationId && invoice.organizationId === payload.organizationId)
+        observePosService(res, { organizationId: invoice.organizationId, registerId: invoice.registerId, service: "QR_MENU" });
+
       let current = invoice;
       if (invoice.status !== PosQPayStatus.PAID && !isQrCancellationConfirmed(invoice.webhookPayload)) {
         const result = await reconcilePosQrPayment({ ...invoice, register: null });
@@ -1661,6 +1682,12 @@ router.post("/restaurant/menu/:token/orders", async (req, res) => {
         });
         if (!table || !table.isActive || table.branch.deletedAt) {
           throw Object.assign(new Error("QR menu олдсонгүй"), { status: 404 });
+        }
+
+        observePosService(res, { organizationId: table.organizationId, service: "QR_MENU" });
+        if (!(await isPosServiceEnabled(table.organizationId, "QR_MENU", tx))) {
+          setPosServiceFailureCode(res, "QR_MENU_DISABLED");
+          throw Object.assign(new Error("QR menu түр идэвхгүй байна"), { status: 503 });
         }
 
         await tx.$queryRaw`
@@ -1933,6 +1960,15 @@ router.get("/restaurant/pos/kitchen-branches", async (req, res) => {
         .json({ message: "Байгууллагатай холбоогүй хэрэглэгч байна" });
     }
 
+    const access = await requireRestaurantOrganizationAccess(actor, organizationId);
+    if ("error" in access && access.error)
+      return res.status(access.error.status).json({ message: access.error.message });
+    observePosService(res, { organizationId: access.organization.id, service: "KITCHEN_DISPLAY" });
+    if (!(await isPosServiceEnabled(access.organization.id, "KITCHEN_DISPLAY"))) {
+      setPosServiceFailureCode(res, "KITCHEN_DISPLAY_DISABLED");
+      return res.status(503).json({ code: "KITCHEN_DISPLAY_DISABLED", message: "Гал тогооны дэлгэц түр идэвхгүй байна" });
+    }
+
     const branches = await prisma.branch.findMany({
       where: {
         organizationId,
@@ -1968,6 +2004,12 @@ router.get("/restaurant/pos/kitchen-tickets", async (req, res) => {
       return res
         .status(access.error.status)
         .json({ message: access.error.message });
+    }
+
+    observePosService(res, { organizationId: access.branch.organizationId, service: "KITCHEN_DISPLAY" });
+    if (!(await isPosServiceEnabled(access.branch.organizationId, "KITCHEN_DISPLAY"))) {
+      setPosServiceFailureCode(res, "KITCHEN_DISPLAY_DISABLED");
+      return res.status(503).json({ code: "KITCHEN_DISPLAY_DISABLED", message: "Гал тогооны дэлгэц түр идэвхгүй байна" });
     }
 
     const tickets = await prisma.kitchenTicket.findMany({
@@ -2021,6 +2063,9 @@ router.patch("/restaurant/pos/kitchen-tickets/:id/status", async (req, res) => {
         .status(access.error.status)
         .json({ message: access.error.message });
     }
+
+    observePosService(res, { organizationId: access.branch.organizationId, service: "KITCHEN_DISPLAY" });
+    // Do not block completion/recovery of already accepted kitchen work when display is disabled.
 
     const updated = await prisma.$transaction(
       async (tx) => {

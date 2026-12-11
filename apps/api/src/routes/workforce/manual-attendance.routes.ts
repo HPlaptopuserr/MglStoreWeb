@@ -7,15 +7,23 @@ import {
 import { object, text, date } from "../../services/workforce/validation";
 import { wallToInstant, wallNow } from "../../services/workforce/calculation";
 import { endpoint, assertMembers, audit } from "./http";
+import { observePosService, setPosServiceFailureCode } from "../../middleware/pos-service-observation";
 export const manualAttendanceRouter: ExpressRouter = Router();
 manualAttendanceRouter.post(
   "/manual-attendance",
   endpoint(async (req, res) => {
+    const body = object(req.body);
+    const closingOnly = Boolean(body.clockOut && !body.clockIn);
     const ctx = await workforceAccess(req, {
       manage: true,
       feature: "reports",
+      allowDisabledAttendanceForRecovery: closingOnly,
     });
-    const body = object(req.body);
+    observePosService(res, { organizationId: ctx.organizationId, service: "MANUAL_ATTENDANCE" });
+    if (!closingOnly && !ctx.member.organization.businessAttendanceManualEnabled) {
+      setPosServiceFailureCode(res, "MANUAL_ATTENDANCE_DISABLED");
+      return res.status(403).json({ code: "MANUAL_ATTENDANCE_DISABLED", message: "Гараар цаг бүртгэх боломж түр идэвхгүй байна" });
+    }
     const userId = text(body.userId, "Ажилтан", 100);
     const zoneId = text(body.zoneId, "Байршлын бүс", 100, true) || null;
     const reason = text(body.reason, "Шалтгаан", 1000);

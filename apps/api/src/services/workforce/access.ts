@@ -37,6 +37,7 @@ export async function workforceAccess(
     manage?: boolean;
     self?: boolean;
     feature?: WorkforceFeature;
+    allowDisabledAttendanceForRecovery?: boolean;
   } = {},
 ) {
   const user = authenticated(req);
@@ -95,7 +96,7 @@ export async function workforceAccess(
 
   if (options.manage ? !canManageScope : !options.self && !canView)
     throw new WorkforceError(403, "Цаг удирдах эрх хүрэлцэхгүй");
-  if (!member.organization.businessAttendanceEnabled)
+  if (!member.organization.businessAttendanceEnabled && !options.allowDisabledAttendanceForRecovery)
     throw new WorkforceError(
       403,
       "App Control дээр цаг бүртгэл идэвхгүй байна",

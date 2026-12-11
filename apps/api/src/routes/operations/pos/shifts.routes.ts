@@ -1,4 +1,6 @@
 import { loadUnsettledShiftPayments } from "./unsettled-shift-payments";
+
+import { readPosServiceEnabled } from "../../../services/pos-service-gates";
 import { Router, type Router as ExpressRouter } from "express";
 import {
   prisma,
@@ -297,6 +299,25 @@ router.post("/pos/shifts/open", async (req, res) => {
 
     const result = await prisma.$transaction(
       async (tx: Prisma.TransactionClient) => {
+        // Serialize activation changes and new shifts on the same organization.
+        // Existing shifts can still be reconciled and closed after access changes.
+        if (!isSelfService) {
+          await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${branch.organizationId} FOR UPDATE`;
+          const setting = await tx.siteSetting.findUnique({
+            where: {
+              key: `${requestedMode === "RESTAURANT" ? "restaurant-pos-enabled" : "pos-enabled"}-${branch.organizationId}`,
+            },
+            select: { value: true },
+          });
+          if (!readPosServiceEnabled(setting?.value)) {
+            throw toApiError(
+              403,
+              requestedMode === "RESTAURANT"
+                ? "Рестораны касс хаалттай байна. Админаас нээнэ үү."
+                : "Дэлгүүрийн касс хаалттай байна. Админаас нээнэ үү.",
+            );
+          }
+        }
         // Serialize concurrent shift-open requests for this cashier and branch.
         await tx.$queryRaw`
         SELECT "id"

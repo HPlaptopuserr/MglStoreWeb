@@ -20,7 +20,18 @@ import {
   getOrganizationAppFeatures,
 } from "../../services/business-member-capabilities";
 
+import { isPosServiceEnabled } from "../../services/pos-service-gates";
+import { observePosService, setPosServiceFailureCode } from "../../middleware/pos-service-observation";
+
 const router: ExpressRouter = Router();
+async function staffInvitesAvailable(organizationId: string, res: import("express").Response): Promise<boolean> {
+  observePosService(res, { organizationId, service: "STAFF_INVITES" });
+  if (await isPosServiceEnabled(organizationId, "STAFF_INVITES")) return true;
+  setPosServiceFailureCode(res, "STAFF_INVITES_DISABLED");
+  res.status(403).json({ code: "STAFF_INVITES_DISABLED", message: "Шинэ ажилтан нэмэх, урих боломж түр идэвхгүй байна" });
+  return false;
+}
+
 router.use(storeEmployeeRoutes);
 
 router.get(
@@ -325,6 +336,7 @@ router.post(
       });
       if (!org)
         return res.status(404).json({ message: "Байгууллага олдсонгүй" });
+      if (!(await staffInvitesAvailable(org.id, res))) return;
       const normalizedCapabilities =
         targetRole === "VIEWER" ? [] : [...new Set(capabilities)];
       const features = await getOrganizationAppFeatures(organizationId);

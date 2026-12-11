@@ -92,3 +92,5 @@ export { readPosFiscalTaxTotals } from "./domain/pos-fiscal-tax";
 export * from "./mentor-schedule";
 
 export * from "./study-teachers";
+
+export * from "./domain/pos-onboarding";

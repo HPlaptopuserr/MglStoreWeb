@@ -5,6 +5,9 @@ import { type Request, type Response } from "express";
 import jwt from "jsonwebtoken";
 import { Capability, prisma, PaymentMethod, PosPaymentStatus } from "@mgl/database";
 
+import { isPosServiceEnabled, type ObservedPosService } from "../../../services/pos-service-gates";
+import { observePosService, setPosServiceFailureCode } from "../../../middleware/pos-service-observation";
+
 export const JWT_SECRET = process.env.JWT_SECRET || "dev-secret-change-me";
 export const runtimeEnv = String(
   process.env.APP_ENV || process.env.NODE_ENV || "development",
@@ -308,6 +311,62 @@ export const requireAdminUser = async (req: Request, res: Response) => {
   return actor;
 };
 
+const recordBody = (value: unknown): Record<string, unknown> => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
+/** Explicit recovery routes never initiate a new charge or invoice. Actual route authorization still applies. */
+export function isMobilePosRecoveryPath(method: string, path: string): boolean {
+  return (method === "POST" && path === "/pos/shifts/close") ||
+    (method === "GET" && /^\/pos\/payments\/(card\/(status\/[^/]+|recovery)|(?:qpay|systemqr)\/status\/[^/]+)$/.test(path)) ||
+    (method === "POST" && /^\/pos\/payments\/(card\/(recovery\/[^/]+\/verify|client-bridge-result(?:-v2)?)|push-ecr\/(cancel|inquiry|void)|(?:qpay|systemqr)\/cancel)$/.test(path)) ||
+    (method === "POST" && /^\/pos\/sales\/[^/]+\/ebarimt$/.test(path));
+}
+async function verifiedPosServiceScope(req: Request, actor: AuthUser) {
+  const body = recordBody(req.body);
+  const registerId = typeof body.registerId === "string" ? body.registerId : typeof req.query.registerId === "string" ? req.query.registerId : null;
+  const assertedOrg = typeof body.organizationId === "string" ? body.organizationId : typeof req.query.organizationId === "string" ? req.query.organizationId : null;
+  let organizationId = assertedOrg || actor.organizationId;
+  if (registerId) {
+    const register = await prisma.posRegister.findUnique({ where: { id: registerId }, select: { id: true, organizationId: true, deletedAt: true } });
+    if (!register || register.deletedAt || assertedOrg && register.organizationId !== assertedOrg) return null;
+    organizationId = register.organizationId;
+  }
+  if (!organizationId) return null;
+  if (actor.role !== "ADMIN" && actor.role !== "SUPER_ADMIN" && organizationId !== actor.organizationId) {
+    const member = await prisma.organizationMember.findFirst({ where: { userId: actor.id, organizationId, isActive: true, deletedAt: null }, select: { id: true } });
+    if (!member) return null;
+  }
+  const organization = await prisma.organization.findUnique({ where: { id: organizationId }, select: { id: true, deletedAt: true, status: true } });
+  if (!organization || organization.deletedAt || organization.status !== "ACTIVE") return null;
+  return { organizationId, registerId };
+}
+function observedPosService(path: string): ObservedPosService {
+  if (path.includes("/shifts")) return "SHIFT";
+  if (/\/(qpay|systemqr)(\/|$)/.test(path)) return "QR_PAYMENT";
+  if (/\/(card|push-ecr)(\/|$)/.test(path)) return "CARD";
+  if (path.includes("/ebarimt")) return "EBARIMT";
+  if (path.includes("/sales")) return "SALES";
+  return "POS";
+}
+async function isExistingPaidCheckoutRecovery(req: Request, scope: { organizationId: string; registerId: string | null } | null): Promise<boolean> {
+  if (req.method !== "POST" || req.path !== "/pos/sales" || !scope?.registerId) return false;
+  const lines = recordBody(req.body).paymentBreakdown;
+  if (!Array.isArray(lines) || lines.length === 0 || lines.length > 10) return false;
+  let paid = false;
+  for (const raw of lines) {
+    const line = recordBody(raw);
+    const method = String(line.method ?? "").toUpperCase();
+    if (method === "CASH") continue;
+    if (["QPAY", "QR"].includes(method) && typeof line.invoiceId === "string") {
+      const invoice = await prisma.qPayInvoice.findFirst({ where: { id: line.invoiceId, organizationId: scope.organizationId, registerId: scope.registerId, status: "PAID" }, select: { id: true } });
+      if (!invoice) return false;
+    } else if (method === "CARD" && (typeof line.attemptId === "string" || typeof line.transactionId === "string")) {
+      const attempt = await prisma.cardPaymentAttempt.findFirst({ where: { id: String(line.attemptId || line.transactionId), organizationId: scope.organizationId, registerId: scope.registerId, status: "APPROVED" }, select: { id: true } });
+      if (!attempt) return false;
+    } else return false;
+    paid = true;
+  }
+  return paid;
+}
+
 export const requirePosUser = async (req: Request, res: Response) => {
   const actor = await getAuthUser(req);
   if (!actor || actor.deletedAt || !actor.isActive) {
@@ -326,9 +385,21 @@ export const requirePosUser = async (req: Request, res: Response) => {
     res.status(403).json({ message: "Кассчин хоол, барааны мэдээлэл засах эрхгүй" });
     return null;
   }
+
+  const serviceScope = await verifiedPosServiceScope(req, actor);
+  if (serviceScope) observePosService(res, { ...serviceScope, service: observedPosService(req.path) });
   // App Control governs the mobile POS only; Vendor has its own add-on settings.
   const isMobilePos = req.originalUrl.startsWith("/api/mobile/pos/");
-  if (isMobilePos && actor.role !== "ADMIN" && actor.role !== "SUPER_ADMIN") {
+  const recovery = isMobilePos && (isMobilePosRecoveryPath(req.method, req.path) || await isExistingPaidCheckoutRecovery(req, serviceScope));
+  if (isMobilePos && serviceScope) {
+    observePosService(res, { ...serviceScope, service: "MOBILE_API" });
+    if (!recovery && !(await isPosServiceEnabled(serviceScope.organizationId, "MOBILE_API"))) {
+      setPosServiceFailureCode(res, "MOBILE_API_DISABLED");
+      res.status(403).json({ code: "MOBILE_API_DISABLED", message: "Mobile API түр идэвхгүй байна. Өмнөх төлбөр, ээлжээ хаах боломжтой." });
+      return null;
+    }
+  }
+  if (isMobilePos && !recovery && actor.role !== "ADMIN" && actor.role !== "SUPER_ADMIN") {
     const organization = actor.organizationId
       ? await prisma.organization.findUnique({
           where: { id: actor.organizationId },

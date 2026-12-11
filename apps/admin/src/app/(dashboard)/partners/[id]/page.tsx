@@ -1,52 +1,125 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   Building2,
   MapPin,
-  Phone,
-  Mail,
-  Calendar,
   CheckCircle2,
-  XCircle,
   FileText,
-  Briefcase,
-  TrendingUp,
-  DollarSign,
   Loader2,
   Globe,
   Crown,
   Plus,
+  ChevronRight,
+  ShieldCheck,
+  LayoutDashboard,
+  Monitor,
+  Users,
+  Package,
+  Settings2,
 } from "lucide-react";
 import { API, adminFetch } from "@/lib/api";
-import {
-  PlanStatusCard,
-  PlanGrantDialog,
-  PlanGrantHistory,
-} from "@/components/organisms/plan-grant";
+import { PartnerFinancePanel } from "./PartnerFinancePanel";
+import { PartnerOperationsPanel } from "@/features/pos-setup/PartnerOperationsPanel";
 import { PartnerContentManager } from "./PartnerContentManager";
 import { MerchantDiagnosticsPanel } from "@/components/organisms/partners/merchant-diagnostics/MerchantDiagnosticsPanel";
 import { VendorLoginAccountsCard } from "@/components/organisms/partners/VendorLoginAccountsCard";
 
+import type { PartnerProfile, TabKey } from "./partner-content.shared";
+import type { VendorLoginMember } from "@/components/organisms/partners/vendor-login-types";
+type Section =
+  | "overview"
+  | "content"
+  | "payments"
+  | "branches"
+  | "access"
+  | "management";
+type PartnerDetails = PartnerProfile & {
+  slug: string;
+  status: string;
+  type: string;
+  taxId: string;
+  createdAt: string;
+  isInvestor: boolean;
+  investmentAmount: string | number | null;
+  subdomainEnabled: boolean;
+  planType: string | null;
+  planActivatedAt: string | null;
+  planExpiresAt: string | null;
+  trialUsed: boolean;
+  members: VendorLoginMember[];
+  stats: { users: number; products: number; branches: number; orders: number };
+};
+const sections = [
+  { key: "overview", label: "Тойм", icon: LayoutDashboard },
+  { key: "content", label: "Вэб контент", icon: Globe },
+  { key: "payments", label: "Касс ба төлбөр", icon: Monitor },
+  { key: "branches", label: "Салбар", icon: MapPin },
+  { key: "access", label: "Хэрэглэгч ба эрх", icon: Users },
+  { key: "management", label: "Багц ба санхүү", icon: Settings2 },
+] as const;
+function ProfileSectionDeepLink({
+  onSelect,
+}: {
+  onSelect: (section: Section, addUser: boolean) => void;
+}) {
+  const search = useSearchParams();
+  const handled = useRef<string | null>(null);
+  useEffect(() => {
+    const query = search.toString();
+    if (handled.current === query) return;
+    handled.current = query;
+    // Preserve links from the former monitoring tab.
+    const requestedSection =
+      search.get("section") === "operations"
+        ? "payments"
+        : search.get("section");
+    const requested = sections.find((item) => item.key === requestedSection);
+    if (requested)
+      onSelect(
+        requested.key,
+        requested.key === "access" && search.get("action") === "add-user",
+      );
+  }, [search, onSelect]);
+  return null;
+}
+
 export default function PartnerDetailsPage() {
   const params = useParams();
   const router = useRouter();
-  const [partner, setPartner] = useState<any>(null);
+  const [partner, setPartner] = useState<PartnerDetails | null>(null);
+  const [section, setSection] = useState<Section>("overview");
+  const [initialGrantOpen, setInitialGrantOpen] = useState(false);
+  const [merchantDetailsOpen, setMerchantDetailsOpen] = useState(false);
+  const [contentInitialTab, setContentInitialTab] = useState<TabKey>("profile");
+  const [contentDirty, setContentDirty] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const changeSection = (next: Section, contentTab: TabKey = "profile") => {
+    if (section === next) return;
+    if (
+      contentDirty &&
+      !window.confirm("Хадгалаагүй өөрчлөлтөө орхиод өөр хэсэг рүү шилжих үү?")
+    )
+      return;
+    setContentDirty(false);
+    if (next === "content") setContentInitialTab(contentTab);
+    setSection(next);
+    const url = new URL(window.location.href);
+    url.searchParams.set("section", next);
+    url.searchParams.delete("action");
+    window.history.replaceState(
+      null,
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
+  };
   const [isLoading, setIsLoading] = useState(true);
-  const [investorSaving, setInvestorSaving] = useState(false);
-  const [investmentInput, setInvestmentInput] = useState("");
-  const [showAddForm, setShowAddForm] = useState(false);
-  const [addInput, setAddInput] = useState("");
-  const [lastAdded, setLastAdded] = useState<number | null>(null);
-  const [subdomainSaving, setSubdomainSaving] = useState(false);
-
-  const [showGrantDialog, setShowGrantDialog] = useState(false);
-  const [planData, setPlanData] = useState<{ plans: any[]; history: any[] } | null>(null);
-  const [planDataLoading, setPlanDataLoading] = useState(false);
-
-  const [branches, setBranches] = useState<{ id: string; name: string; address: string }[]>([]);
+  const [branches, setBranches] = useState<
+    { id: string; name: string; address: string }[]
+  >([]);
   const [branchForm, setBranchForm] = useState({ name: "", address: "" });
   const [branchSaving, setBranchSaving] = useState(false);
   const [branchError, setBranchError] = useState<string | null>(null);
@@ -65,13 +138,12 @@ export default function PartnerDetailsPage() {
 
         const data = await res.json();
         setPartner(data);
-        if (data.investmentAmount) {
-          setInvestmentInput(String(data.investmentAmount));
-        }
-        fetchPlanData(data.id);
         fetchBranches(data.id);
       } catch (error) {
         console.error("Failed to fetch partner:", error);
+        setLoadError(
+          "Байгууллагын мэдээллийг ачаалж чадсангүй. Дахин оролдоно уу.",
+        );
       } finally {
         setIsLoading(false);
       }
@@ -82,15 +154,30 @@ export default function PartnerDetailsPage() {
     }
   }, [params?.id]);
 
+  useEffect(() => {
+    if (section === "access" && partner && initialGrantOpen) {
+      setInitialGrantOpen(false);
+      const url = new URL(window.location.href);
+      url.searchParams.delete("action");
+      window.history.replaceState(
+        null,
+        "",
+        `${url.pathname}${url.search}${url.hash}`,
+      );
+    }
+  }, [section, partner, initialGrantOpen]);
+
   const fetchBranches = async (orgId: string) => {
     try {
-      const res = await adminFetch(`${API}/admin/branches?organizationId=${orgId}`);
+      const res = await adminFetch(
+        `${API}/admin/branches?organizationId=${orgId}`,
+      );
       if (res.ok) setBranches(await res.json());
     } catch {}
   };
 
   const handleAddBranch = async () => {
-    if (!branchForm.name.trim() || !branchForm.address.trim()) {
+    if (!partner || !branchForm.name.trim() || !branchForm.address.trim()) {
       setBranchError("Нэр болон хаяг шаардлагатай");
       return;
     }
@@ -100,125 +187,34 @@ export default function PartnerDetailsPage() {
       const res = await adminFetch(`${API}/partners/${partner.id}/branches`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: branchForm.name.trim(), address: branchForm.address.trim() }),
+        body: JSON.stringify({
+          name: branchForm.name.trim(),
+          address: branchForm.address.trim(),
+        }),
       });
       const data = await res.json();
-      if (!res.ok) { setBranchError(data.message || "Алдаа гарлаа"); return; }
+      if (!res.ok) {
+        setBranchError(data.message || "Алдаа гарлаа");
+        return;
+      }
       setBranches((prev) => [...prev, data]);
-      setPartner((prev: any) => ({ ...prev, stats: { ...prev.stats, branches: (prev.stats?.branches ?? 0) + 1 } }));
+      setPartner((prev) =>
+        prev
+          ? {
+              ...prev,
+              stats: {
+                ...prev.stats,
+                branches: (prev.stats?.branches ?? 0) + 1,
+              },
+            }
+          : prev,
+      );
       setBranchForm({ name: "", address: "" });
       setShowBranchForm(false);
-    } catch { setBranchError("Сүлжээний алдаа гарлаа"); }
-    finally { setBranchSaving(false); }
-  };
-
-  const fetchPlanData = async (orgId: string) => {
-    setPlanDataLoading(true);
-    try {
-      const res = await adminFetch(`${API}/admin/vendors/${orgId}/plan-history`);
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data.success) setPlanData({ plans: data.plans, history: data.history });
     } catch {
+      setBranchError("Сүлжээний алдаа гарлаа");
     } finally {
-      setPlanDataLoading(false);
-    }
-  };
-
-  const handleInvestorToggle = async (makeInvestor: boolean) => {
-    if (makeInvestor && (!investmentInput || Number(investmentInput) <= 0)) {
-      alert("Хөрөнгө оруулсан дүнг оруулна уу");
-      return;
-    }
-    setInvestorSaving(true);
-    try {
-      const res = await adminFetch(`${API}/partners/${partner.id}/investor`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          isInvestor: makeInvestor,
-          investmentAmount: makeInvestor ? Number(investmentInput) : null,
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setPartner((prev: any) => ({
-          ...prev,
-          isInvestor: data.isInvestor,
-          investmentAmount: data.investmentAmount,
-        }));
-        if (!makeInvestor) {
-          setInvestmentInput("");
-          setLastAdded(null);
-        }
-      }
-    } catch (e) {
-      console.error(e);
-      alert("Алдаа гарлаа");
-    } finally {
-      setInvestorSaving(false);
-    }
-  };
-
-  const handleAddAmount = async () => {
-    if (!addInput || Number(addInput) <= 0) {
-      alert("Нэмэх дүнг оруулна уу");
-      return;
-    }
-    setInvestorSaving(true);
-    try {
-      const res = await adminFetch(`${API}/partners/${partner.id}/investor`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          isInvestor: true,
-          investmentAmount: Number(addInput),
-          addAmount: true,
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        setLastAdded(Number(addInput));
-        setPartner((prev: any) => ({
-          ...prev,
-          isInvestor: data.isInvestor,
-          investmentAmount: data.investmentAmount,
-        }));
-        setAddInput("");
-        setShowAddForm(false);
-      }
-    } catch (e) {
-      console.error(e);
-      alert("Алдаа гарлаа");
-    } finally {
-      setInvestorSaving(false);
-    }
-  };
-
-  const handleSubdomainToggle = async (enable: boolean) => {
-    if (!partner) return;
-    const msg = enable
-      ? `${partner.slug}.mglstore.mn субдомайн идэвхжүүлэхдээ итгэлтэй байна уу?`
-      : "Субдомайн идэвхгүй болгохдоо итгэлтэй байна уу?";
-    if (!confirm(msg)) return;
-    setSubdomainSaving(true);
-    try {
-      const res = await adminFetch(`${API}/admin/partners/${partner.id}/subdomain`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ enabled: enable }),
-      });
-      if (!res.ok) throw new Error();
-      const data = await res.json();
-      setPartner((prev: any) => ({
-        ...prev,
-        subdomainEnabled: data.subdomainEnabled,
-        planExpiresAt: data.planExpiresAt,
-      }));
-    } catch {
-      alert("Субдомайн өөрчлөхөд алдаа гарлаа");
-    } finally {
-      setSubdomainSaving(false);
+      setBranchSaving(false);
     }
   };
 
@@ -235,10 +231,11 @@ export default function PartnerDetailsPage() {
       <div className="min-h-screen bg-[#f8f9fa] px-4 py-10 sm:p-8 flex flex-col items-center justify-center text-center">
         <Building2 className="w-14 h-14 sm:w-16 sm:h-16 text-slate-300 mb-4" />
         <h2 className="text-xl sm:text-2xl font-bold text-slate-800 mb-2">
-          Түнш олдсонгүй
+          {loadError ? "Мэдээлэл ачаалж чадсангүй" : "Түнш олдсонгүй"}
         </h2>
         <p className="text-sm sm:text-base text-slate-500 mb-6 max-w-md">
-          Таны хайсан түншийн мэдээлэл олдсонгүй эсвэл устгагдсан байна.
+          {loadError ||
+            "Таны хайсан түншийн мэдээлэл олдсонгүй эсвэл устгагдсан байна."}
         </p>
         <button
           onClick={() => router.back()}
@@ -259,310 +256,480 @@ export default function PartnerDetailsPage() {
   };
 
   return (
-    <>
-    <div className="bg-[#f8f9fa] text-slate-800 font-sans px-4 py-4 sm:px-6 lg:px-8">
-      {/* Back */}
-      <div className="mb-4">
-        <button
-          onClick={() => router.back()}
-          className="inline-flex items-center gap-2 text-sm text-slate-600 hover:text-slate-800 transition-colors font-medium bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-sm"
+    <div className="min-h-screen bg-slate-50 px-4 py-5 text-slate-800 sm:px-6 lg:px-8">
+      <Suspense fallback={null}>
+        <ProfileSectionDeepLink
+          onSelect={(next, addUser) => {
+            if (
+              next !== section &&
+              contentDirty &&
+              !window.confirm(
+                "Хадгалаагүй өөрчлөлтөө орхиод өөр хэсэг рүү шилжих үү?",
+              )
+            )
+              return;
+            setContentDirty(false);
+            setSection(next);
+            if (addUser) setInitialGrantOpen(true);
+          }}
+        />
+      </Suspense>
+      <div className="mx-auto max-w-7xl space-y-5">
+        <nav
+          aria-label="Байршил"
+          className="flex items-center gap-2 text-sm text-slate-500"
         >
-          <ArrowLeft size={16} /> Буцах
-        </button>
-      </div>
-
-      {/* ── Profile header ── */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 mb-4">
-        <div className="flex flex-col sm:flex-row items-start gap-4 sm:gap-5">
-          <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0 border border-indigo-100 overflow-hidden">
-            {partner.logoUrl ? (
-              <img src={partner.logoUrl} alt={partner.name} className="w-full h-full object-cover" />
-            ) : (
-              <Building2 size={32} />
-            )}
+          <Link
+            href="/partners"
+            onClick={(event) => {
+              if (
+                contentDirty &&
+                !window.confirm("Хадгалаагүй өөрчлөлтөө орхиод буцах уу?")
+              )
+                event.preventDefault();
+            }}
+            className="inline-flex items-center gap-1.5 hover:text-indigo-600"
+          >
+            <ArrowLeft size={15} />
+            Түншүүд
+          </Link>
+          <ChevronRight size={13} />
+          <span className="truncate text-slate-800">{partner.name}</span>
+        </nav>
+        <header className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+          <div className="flex flex-wrap items-center justify-between gap-5">
+            <div className="flex min-w-0 items-center gap-4">
+              <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-slate-100 bg-indigo-50 text-indigo-600">
+                {partner.logoUrl ? (
+                  <img
+                    src={partner.logoUrl}
+                    alt=""
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <Building2 size={26} />
+                )}
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <h1 className="text-2xl font-semibold tracking-tight text-slate-950">
+                    {partner.name}
+                  </h1>
+                  <span
+                    className={`rounded-full px-2.5 py-1 text-xs font-medium ${partner.status === "ACTIVE" ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600"}`}
+                  >
+                    {partner.status === "ACTIVE" ? "Идэвхтэй" : "Идэвхгүй"}
+                  </span>
+                </div>
+                <p className="mt-1 text-sm text-slate-500">
+                  @{partner.slug}{" "}
+                  <span className="mx-1.5 text-slate-300">·</span>{" "}
+                  {partner.type === "SUPPLIER"
+                    ? "Нийлүүлэгч"
+                    : partner.type === "VENDOR"
+                      ? "Дэлгүүр"
+                      : partner.type}
+                </p>
+              </div>
+            </div>
+            <Link
+              href={`/partners/${encodeURIComponent(partner.id)}/pos-setup`}
+              onClick={(event) => {
+                if (
+                  contentDirty &&
+                  !window.confirm(
+                    "Хадгалаагүй өөрчлөлтөө орхиод касс руу шилжих үү?",
+                  )
+                )
+                  event.preventDefault();
+              }}
+              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600"
+            >
+              <Monitor size={16} />
+              Касс холбох / удирдах
+              <ChevronRight size={15} />
+            </Link>
           </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex flex-wrap items-start justify-between gap-3 mb-2">
-              <div>
-                <h1 className="text-xl sm:text-2xl font-bold text-slate-900">{partner.name}</h1>
-                <p className="text-sm text-slate-400 mt-0.5">@{partner.slug}</p>
-              </div>
-              {partner.status === "ACTIVE" ? (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-600 border border-emerald-200">
-                  <CheckCircle2 size={13} /> Идэвхтэй
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-600 border border-rose-200">
-                  <XCircle size={13} /> Идэвхгүй
-                </span>
-              )}
+          <dl className="mt-5 flex flex-wrap gap-x-7 gap-y-2 border-t border-slate-100 pt-4 text-xs">
+            <div className="flex gap-2">
+              <dt className="text-slate-500">Регистр</dt>
+              <dd className="font-medium text-slate-700">
+                {partner.taxId || "Оруулаагүй"}
+              </dd>
             </div>
-            <div className="flex flex-wrap gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-600">
-                <Briefcase size={12} className="text-slate-400" />{partner.type || "Төрөлгүй"}
-              </span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-600">
-                <FileText size={12} className="text-slate-400" />РД: {partner.taxId || "-"}
-              </span>
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-slate-50 border border-slate-200 rounded-lg text-xs font-medium text-slate-600">
-                <Calendar size={12} className="text-slate-400" />
-                {partner.createdAt ? new Date(partner.createdAt).toLocaleDateString("mn-MN") : "-"}
-              </span>
+            <div className="flex gap-2">
+              <dt className="text-slate-500">Бүртгэсэн</dt>
+              <dd className="font-medium text-slate-700">
+                {partner.createdAt
+                  ? new Date(partner.createdAt).toLocaleDateString("mn-MN")
+                  : "—"}
+              </dd>
             </div>
-          </div>
-        </div>
-
-        {/* Stats row inside profile */}
-        <div className="grid grid-cols-4 gap-3 mt-5 pt-5 border-t border-slate-100">
-          {[
-            { label: "Хэрэглэгч", value: stats.users ?? 0, color: "text-indigo-700", bg: "bg-indigo-50" },
-            { label: "Бүтээгдэхүүн", value: stats.products ?? 0, color: "text-emerald-700", bg: "bg-emerald-50" },
-            { label: "Салбар", value: stats.branches ?? 0, color: "text-amber-700", bg: "bg-amber-50" },
-            { label: "Захиалга", value: stats.orders ?? 0, color: "text-sky-700", bg: "bg-sky-50" },
-          ].map((s) => (
-            <div key={s.label} className={`${s.bg} rounded-xl px-3 py-3 text-center`}>
-              <p className={`text-xl font-black ${s.color}`}>{s.value}</p>
-              <p className="text-[11px] font-medium text-slate-500 mt-0.5">{s.label}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      <MerchantDiagnosticsPanel key={partner.id} organizationId={partner.id} />
-
-      <PartnerContentManager
-        partner={partner}
-        onPartnerUpdated={(next) => setPartner((prev: any) => ({ ...prev, ...next }))}
-      />
-
-      {/* ── Main grid ── */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-
-        {/* Left col: Contact + Credentials */}
-        <div className="xl:col-span-2 space-y-4">
-
-          {/* Contact */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
-            <h3 className="text-sm font-bold text-slate-900 mb-4 flex items-center gap-2">
-              <Phone size={15} className="text-slate-400" /> Холбоо барих мэдээлэл
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-lg bg-slate-50 flex items-center justify-center shrink-0 border border-slate-100">
-                  <Mail size={14} className="text-slate-500" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-slate-400 mb-0.5">И-мэйл</p>
-                  <p className="text-sm font-semibold text-slate-800 break-all">{partner.email || "—"}</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-lg bg-slate-50 flex items-center justify-center shrink-0 border border-slate-100">
-                  <Phone size={14} className="text-slate-500" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-slate-400 mb-0.5">Утас</p>
-                  <p className="text-sm font-semibold text-slate-800">{partner.phone || "—"}</p>
-                </div>
-              </div>
-              <div className="flex items-start gap-3">
-                <div className="w-8 h-8 rounded-lg bg-slate-50 flex items-center justify-center shrink-0 border border-slate-100">
-                  <MapPin size={14} className="text-slate-500" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-slate-400 mb-0.5">Хаяг</p>
-                  <p className="text-sm font-semibold text-slate-800 break-words">{partner.address || "—"}</p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <VendorLoginAccountsCard
-            partner={partner}
-            onMembersUpdated={(members) =>
-              setPartner((prev: any) => ({
-                ...prev,
-                members,
-                stats: { ...prev.stats, users: members.length },
-              }))
-            }
-          />
-        </div>
-
-        {/* Right col: management cards */}
-        <div className="space-y-4">
-
-          {/* Subdomain */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
-            <h3 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
-              <Globe size={15} className="text-indigo-500" /> Веб субдомайн
-            </h3>
-            <div className="mb-3 px-3 py-2 bg-slate-50 rounded-xl border border-slate-100">
-              <p className="text-[10px] font-semibold text-slate-400 mb-0.5">Хаяг</p>
-              <p className="text-xs font-bold font-mono text-slate-700 break-all">{partner.slug}.mglstore.mn</p>
-            </div>
-            {partner.subdomainEnabled ? (
-              <div className="space-y-2">
-                <div className="flex items-center gap-2 px-3 py-2 bg-emerald-50 border border-emerald-200 rounded-xl">
-                  <CheckCircle2 size={14} className="text-emerald-600 shrink-0" />
-                  <div>
-                    <p className="text-xs font-semibold text-emerald-800">Идэвхтэй</p>
-                    {partner.planExpiresAt && (
-                      <p className="text-[11px] text-emerald-600">Дуусах: {new Date(partner.planExpiresAt).toLocaleDateString("mn-MN")}</p>
-                    )}
-                  </div>
-                </div>
-                <button onClick={() => handleSubdomainToggle(false)} disabled={subdomainSaving} className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold rounded-xl transition-colors">
-                  {subdomainSaving ? "Боловсруулж байна..." : "Идэвхгүй болгох"}
-                </button>
-              </div>
-            ) : (
-              <button onClick={() => handleSubdomainToggle(true)} disabled={subdomainSaving} className="w-full flex items-center justify-center gap-2 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-indigo-300 text-white text-xs font-semibold rounded-xl transition-colors">
-                {subdomainSaving ? <Loader2 size={14} className="animate-spin" /> : <Crown size={14} />}
-                {subdomainSaving ? "Боловсруулж байна..." : "Субдомайн идэвхжүүлэх"}
-              </button>
-            )}
-          </div>
-
-          {/* Pro Plan */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <Crown size={15} className="text-violet-500" /> Pro Багц
-              </h3>
+          </dl>
+        </header>
+        <nav
+          aria-label="Байгууллагын хэсгүүд"
+          className="sticky top-0 z-20 -mx-1 overflow-x-auto rounded-2xl border border-slate-200 bg-white p-1.5 shadow-sm"
+        >
+          <div className="flex min-w-max gap-1">
+            {sections.map(({ key, label, icon: Icon }) => (
               <button
-                onClick={() => { if (partner?.id) fetchPlanData(partner.id); setShowGrantDialog(true); }}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-violet-600 hover:bg-violet-700 text-white text-[11px] font-semibold rounded-lg transition-colors"
+                key={key}
+                type="button"
+                onClick={() => changeSection(key)}
+                aria-pressed={section === key}
+                aria-controls="partner-section"
+                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-sm font-medium focus-visible:outline-2 focus-visible:outline-indigo-600 ${section === key ? "bg-indigo-50 text-indigo-700" : "text-slate-500 hover:bg-slate-50 hover:text-slate-900"}`}
               >
-                <Crown size={11} /> Төлбөргүй нэмэх
+                <Icon size={16} />
+                {label}
               </button>
-            </div>
-            <PlanStatusCard
-              planType={partner.planType ?? null}
-              planActivatedAt={partner.planActivatedAt ?? null}
-              planExpiresAt={partner.planExpiresAt ?? null}
-              subdomainEnabled={partner.subdomainEnabled ?? false}
-              trialUsed={partner.trialUsed ?? false}
-              slug={partner.slug}
-            />
-            <div className="mt-3 pt-3 border-t border-slate-100">
-              <button
-                onClick={() => { if (partner?.id) fetchPlanData(partner.id); }}
-                className="text-[11px] font-medium text-slate-400 hover:text-slate-600 transition-colors"
-              >
-                {planDataLoading ? "Ачааллаж байна..." : "Түүхийг шинэчлэх ↻"}
-              </button>
-              <div className="mt-2">
-                <PlanGrantHistory history={planData?.history ?? []} loading={planDataLoading && !planData} />
-              </div>
-            </div>
+            ))}
           </div>
-
-          {/* Branches */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
-            <div className="flex items-center justify-between mb-3">
-              <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
-                <MapPin size={15} className="text-emerald-500" /> Салбарууд
-              </h3>
-              <button onClick={() => { setShowBranchForm((v) => !v); setBranchError(null); }} className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-semibold rounded-lg transition-colors">
-                <Plus size={11} /> Нэмэх
-              </button>
-            </div>
-            {showBranchForm && (
-              <div className="mb-3 p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
-                {branchError && <p className="text-xs text-red-600">{branchError}</p>}
-                <input type="text" placeholder="Салбарын нэр *" value={branchForm.name} onChange={(e) => setBranchForm((f) => ({ ...f, name: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500" />
-                <input type="text" placeholder="Хаяг *" value={branchForm.address} onChange={(e) => setBranchForm((f) => ({ ...f, address: e.target.value }))} className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500" />
-                <div className="flex gap-2">
-                  <button onClick={handleAddBranch} disabled={branchSaving} className="flex-1 flex items-center justify-center gap-1 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors">
-                    {branchSaving ? <Loader2 size={12} className="animate-spin" /> : <Plus size={12} />} Хадгалах
+        </nav>
+        <section
+          id="partner-section"
+          aria-label={sections.find((item) => item.key === section)?.label}
+          className="space-y-5"
+        >
+          {section === "overview" && (
+            <>
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {[
+                  {
+                    label: "Хэрэглэгч",
+                    value: stats.users,
+                    icon: Users,
+                    target: "access" as const,
+                  },
+                  {
+                    label: "Бүтээгдэхүүн",
+                    value: stats.products,
+                    icon: Package,
+                    target: "content" as const,
+                  },
+                  {
+                    label: "Салбар",
+                    value: stats.branches,
+                    icon: MapPin,
+                    target: "branches" as const,
+                  },
+                  {
+                    label: "Захиалга",
+                    value: stats.orders,
+                    icon: FileText,
+                    target: "overview" as const,
+                  },
+                ].map(({ label, value, icon: Icon, target }) => (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() =>
+                      changeSection(
+                        target,
+                        target === "content" ? "products" : "profile",
+                      )
+                    }
+                    disabled={target === "overview"}
+                    className="flex items-center gap-3 rounded-2xl border border-slate-200 bg-white p-4 text-left hover:border-indigo-200 focus-visible:outline-2 focus-visible:outline-indigo-600"
+                  >
+                    <Icon size={19} className="text-slate-400" />
+                    <span>
+                      <span className="block text-2xl font-semibold tabular-nums text-slate-900">
+                        {value ?? 0}
+                      </span>
+                      <span className="text-xs text-slate-500">{label}</span>
+                    </span>
                   </button>
-                  <button onClick={() => { setShowBranchForm(false); setBranchForm({ name: "", address: "" }); setBranchError(null); }} className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs rounded-lg transition-colors">Болих</button>
-                </div>
-              </div>
-            )}
-            {branches.length === 0 ? (
-              <p className="text-xs text-slate-400 text-center py-3">Салбар бүртгэгдээгүй байна</p>
-            ) : (
-              <div className="space-y-2">
-                {branches.map((b) => (
-                  <div key={b.id} className="flex items-start gap-2 p-2.5 bg-slate-50 border border-slate-100 rounded-xl">
-                    <MapPin size={13} className="text-emerald-500 mt-0.5 shrink-0" />
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-slate-800">{b.name}</p>
-                      <p className="text-[11px] text-slate-500">{b.address}</p>
-                    </div>
-                  </div>
                 ))}
               </div>
-            )}
-          </div>
-
-          {/* Investor */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
-            <h3 className="text-sm font-bold text-slate-900 mb-3 flex items-center gap-2">
-              <TrendingUp size={15} className="text-amber-500" /> Хөрөнгө оруулагч
-            </h3>
-            {partner.isInvestor ? (
-              <div className="space-y-3">
-                <div className="bg-amber-50 border border-amber-200 rounded-xl p-3">
-                  <div className="flex items-center gap-1.5 mb-1">
-                    <DollarSign size={14} className="text-amber-600" />
-                    <span className="text-xs font-semibold text-amber-800">Хөрөнгө оруулагч</span>
+              <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
+                <section className="rounded-2xl border border-slate-200 bg-white p-5 sm:p-6">
+                  <div className="mb-6 flex items-center justify-between">
+                    <h2 className="font-semibold text-slate-900">
+                      Үндсэн мэдээлэл
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => changeSection("content")}
+                      className="text-sm font-medium text-indigo-600 hover:underline"
+                    >
+                      Профайл харах →
+                    </button>
                   </div>
-                  <p className="text-xl font-black text-amber-700">
-                    {partner.investmentAmount ? `${Number(partner.investmentAmount).toLocaleString()}₮` : "Дүн оруулаагүй"}
+                  <dl className="grid gap-6 sm:grid-cols-2">
+                    {[
+                      { label: "Утас", value: partner.phone },
+                      { label: "И-мэйл", value: partner.email },
+                      { label: "Хаяг", value: partner.address },
+                      {
+                        label: "Вэбсайт",
+                        value: partner.subdomainEnabled
+                          ? `${partner.slug}.mglstore.mn`
+                          : "Идэвхгүй",
+                      },
+                    ].map(({ label, value }) => (
+                      <div key={label}>
+                        <dt className="text-xs font-medium text-slate-500">
+                          {label}
+                        </dt>
+                        <dd className="mt-2 break-words text-sm font-medium text-slate-800">
+                          {value || "Оруулаагүй"}
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                  <p className="mt-6 border-t border-slate-100 pt-4 text-sm leading-6 text-slate-500">
+                    {partner.shortDescription ||
+                      "Байгууллагын танилцуулга оруулаагүй."}
                   </p>
-                  {lastAdded && <p className="text-xs text-emerald-600 mt-0.5 font-semibold">+{lastAdded.toLocaleString()}₮ нэмэгдлээ</p>}
-                </div>
-                {showAddForm ? (
-                  <div className="space-y-2">
-                    <input type="number" value={addInput} onChange={(e) => setAddInput(e.target.value)} placeholder="Нэмэх дүн (₮)" className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500" />
-                    <div className="flex gap-2">
-                      <button onClick={handleAddAmount} disabled={investorSaving || !addInput} className="flex-1 flex items-center justify-center gap-1 py-2 bg-amber-500 hover:bg-amber-600 disabled:bg-amber-300 text-white text-xs font-semibold rounded-xl transition-colors">
-                        {investorSaving ? <Loader2 size={13} className="animate-spin" /> : <DollarSign size={13} />}
-                        {investorSaving ? "Боловсруулж байна..." : "Нэмэх"}
+                </section>
+                <section className="rounded-2xl border border-slate-200 bg-white p-5">
+                  <h2 className="font-semibold text-slate-900">
+                    Ажлын хэсгүүд
+                  </h2>
+                  <p className="mt-1 text-sm text-slate-500">
+                    Хэрэгтэй хэсгээ сонгож удирдана.
+                  </p>
+                  <div className="mt-4 divide-y divide-slate-100">
+                    {[
+                      {
+                        label: "Касс, төлбөрийн холболт",
+                        description: "Тохиргоо, bridge, QR, оношилгоо",
+                        target: "payments" as const,
+                        icon: Monitor,
+                      },
+                      {
+                        label: "Хэрэглэгч ба нэвтрэх эрх",
+                        description: `${stats.users ?? 0} хэрэглэгч · эрхийн удирдлага`,
+                        target: "access" as const,
+                        icon: ShieldCheck,
+                      },
+                      {
+                        label: "Багц ба үйлчилгээ",
+                        description: partner.planType || "Идэвхтэй багцгүй",
+                        target: "management" as const,
+                        icon: Crown,
+                      },
+                    ].map(({ label, description, target, icon: Icon }) => (
+                      <button
+                        key={target}
+                        onClick={() => changeSection(target)}
+                        className="flex w-full items-center gap-3 py-4 text-left hover:text-indigo-600"
+                      >
+                        <Icon size={18} className="shrink-0 text-slate-400" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-sm font-medium">
+                            {label}
+                          </span>
+                          <span className="mt-0.5 block text-xs text-slate-500">
+                            {description}
+                          </span>
+                        </span>
+                        <ChevronRight size={15} className="text-slate-400" />
                       </button>
-                      <button onClick={() => { setShowAddForm(false); setAddInput(""); }} className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold rounded-xl transition-colors">Болих</button>
+                    ))}
+                  </div>
+                </section>
+              </div>
+            </>
+          )}
+          {section === "content" && (
+            <PartnerContentManager
+              initialTab={contentInitialTab}
+              partner={partner}
+              onDirtyChange={setContentDirty}
+              onPartnerUpdated={(next) =>
+                setPartner((prev) =>
+                  prev
+                    ? {
+                        ...prev,
+                        ...next,
+                        slug: next.slug ?? prev.slug,
+                        stats: {
+                          ...prev.stats,
+                          products: next.stats?.products ?? prev.stats.products,
+                        },
+                        members: prev.members,
+                      }
+                    : prev,
+                )
+              }
+            />
+          )}
+          {section === "payments" && (
+            <>
+              <details
+                open={merchantDetailsOpen}
+                onToggle={(event) =>
+                  setMerchantDetailsOpen(event.currentTarget.open)
+                }
+                className="rounded-2xl border border-slate-200 bg-white"
+              >
+                <summary className="cursor-pointer rounded-2xl px-5 py-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-indigo-600">
+                  Төлбөрийн данс ба холболтын мэдээлэл
+                  <span className="ml-2 text-xs font-normal text-slate-400">
+                    Касс / Вэб · Дэлгэрэнгүй
+                  </span>
+                </summary>
+                {merchantDetailsOpen && (
+                  <div className="border-t border-slate-100 p-3 sm:p-4">
+                    <MerchantDiagnosticsPanel
+                      key={partner.id}
+                      organizationId={partner.id}
+                    />
+                  </div>
+                )}
+              </details>
+              <PartnerOperationsPanel
+                key={partner.id}
+                organizationId={partner.id}
+              />
+            </>
+          )}
+          {section === "branches" && (
+            <div className="max-w-4xl">
+              {" "}
+              {/* Branches */}
+              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+                    <MapPin size={15} className="text-emerald-500" /> Салбарууд
+                  </h3>
+                  <button
+                    onClick={() => {
+                      setShowBranchForm((v) => !v);
+                      setBranchError(null);
+                    }}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-[11px] font-semibold rounded-lg transition-colors"
+                  >
+                    <Plus size={11} /> Нэмэх
+                  </button>
+                </div>
+                {showBranchForm && (
+                  <div className="mb-3 p-3 bg-slate-50 border border-slate-200 rounded-xl space-y-2">
+                    {branchError && (
+                      <p className="text-xs text-red-600">{branchError}</p>
+                    )}
+                    <input
+                      type="text"
+                      placeholder="Салбарын нэр *"
+                      value={branchForm.name}
+                      onChange={(e) =>
+                        setBranchForm((f) => ({ ...f, name: e.target.value }))
+                      }
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Хаяг *"
+                      value={branchForm.address}
+                      onChange={(e) =>
+                        setBranchForm((f) => ({
+                          ...f,
+                          address: e.target.value,
+                        }))
+                      }
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500"
+                    />
+                    <div className="flex gap-2">
+                      <button
+                        onClick={handleAddBranch}
+                        disabled={branchSaving}
+                        className="flex-1 flex items-center justify-center gap-1 py-2 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold rounded-lg transition-colors"
+                      >
+                        {branchSaving ? (
+                          <Loader2 size={12} className="animate-spin" />
+                        ) : (
+                          <Plus size={12} />
+                        )}{" "}
+                        Хадгалах
+                      </button>
+                      <button
+                        onClick={() => {
+                          setShowBranchForm(false);
+                          setBranchForm({ name: "", address: "" });
+                          setBranchError(null);
+                        }}
+                        className="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs rounded-lg transition-colors"
+                      >
+                        Болих
+                      </button>
                     </div>
                   </div>
-                ) : (
-                  <button onClick={() => { setShowAddForm(true); setLastAdded(null); }} className="w-full flex items-center justify-center gap-1.5 py-2.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold rounded-xl transition-colors">
-                    <DollarSign size={13} /> Хөрөнгө нэмэх
-                  </button>
                 )}
-                <button onClick={() => handleInvestorToggle(false)} disabled={investorSaving} className="w-full py-2 bg-slate-100 hover:bg-slate-200 text-slate-600 text-xs font-semibold rounded-xl transition-colors">
-                  {investorSaving ? "Боловсруулж байна..." : "Хөрөнгө оруулагч төлвийг болиулах"}
-                </button>
+                {branches.length === 0 ? (
+                  <p className="text-xs text-slate-400 text-center py-3">
+                    Салбар бүртгэгдээгүй байна
+                  </p>
+                ) : (
+                  <div className="space-y-2">
+                    {branches.map((b) => (
+                      <div
+                        key={b.id}
+                        className="flex items-start gap-2 p-2.5 bg-slate-50 border border-slate-100 rounded-xl"
+                      >
+                        <MapPin
+                          size={13}
+                          className="text-emerald-500 mt-0.5 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-slate-800">
+                            {b.name}
+                          </p>
+                          <p className="text-[11px] text-slate-500">
+                            {b.address}
+                          </p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
-            ) : (
-              <div className="space-y-3">
-                <p className="text-xs text-slate-500">Дүнг оруулж хөрөнгө оруулагч болгоно уу.</p>
-                <input type="number" value={investmentInput} onChange={(e) => setInvestmentInput(e.target.value)} placeholder="Жишээ: 50000000" className="w-full px-3 py-2 border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-amber-500/20 focus:border-amber-500" />
-                <button onClick={() => handleInvestorToggle(true)} disabled={investorSaving || !investmentInput} className="w-full flex items-center justify-center gap-1.5 py-2.5 bg-amber-500 hover:bg-amber-600 disabled:bg-amber-300 text-white text-xs font-semibold rounded-xl transition-colors">
-                  {investorSaving ? <Loader2 size={13} className="animate-spin" /> : <TrendingUp size={13} />}
-                  {investorSaving ? "Боловсруулж байна..." : "Хөрөнгө оруулагч болгох"}
-                </button>
+            </div>
+          )}
+          {section === "access" && (
+            <>
+              <div className="rounded-2xl border border-slate-200 bg-white p-5">
+                <h2 className="flex items-center gap-2 font-semibold text-slate-900">
+                  <ShieldCheck size={18} className="text-indigo-500" />
+                  Хэрэглэгч ба нэвтрэх эрх
+                </h2>
+                <p className="mt-2 text-sm text-slate-500">
+                  Байгууллагын хэрэглэгч, данс болон нэвтрэх эрхийг энэ хэсгээс
+                  удирдана.
+                </p>
               </div>
-            )}
-          </div>
-
-        </div>
+              <VendorLoginAccountsCard
+                partner={partner}
+                initialGrantOpen={initialGrantOpen}
+                onMembersUpdated={(members) =>
+                  setPartner((prev) =>
+                    prev
+                      ? {
+                          ...prev,
+                          members,
+                          stats: { ...prev.stats, users: members.length },
+                        }
+                      : prev,
+                  )
+                }
+              />
+            </>
+          )}
+          {section === "management" && (
+            <PartnerFinancePanel
+              key={partner.id}
+              partner={partner}
+              onUpdated={(fields) =>
+                setPartner((current) =>
+                  current ? { ...current, ...fields } : current,
+                )
+              }
+            />
+          )}
+        </section>
       </div>
     </div>
-
-      {showGrantDialog && partner && (
-        <PlanGrantDialog
-          orgId={partner.id}
-          orgName={partner.name}
-          plans={planData?.plans ?? []}
-          onSuccess={() => {
-            fetchPlanData(partner.id);
-            setPartner((prev: any) => ({ ...prev }));
-          }}
-          onClose={() => setShowGrantDialog(false)}
-        />
-      )}
-    </>
   );
 }

@@ -1,3 +1,6 @@
+import posOperationsRoutes from "./pos-operations.routes";
+import posDeviceRoutes from "./pos-device.routes";
+import posSetupRoutes from "./pos-setup.routes";
 import qrFiscalRecoveryRoutes from "./qr-fiscal-recovery.routes";
 import bridgePairingRoutes from "./bridge-pairing.routes";
 import checkoutRecoveryArchiveRoutes from "./checkout-recovery-archive.routes";
@@ -25,6 +28,9 @@ import creditCustomersRoutes from "./credit-customers.routes";
 import incomingDispatchesRoutes from "./incoming-dispatches.routes";
 
 const router: ExpressRouter = Router();
+router.use(posOperationsRoutes);
+router.use(posDeviceRoutes);
+router.use(posSetupRoutes);
 router.use(bridgePairingRoutes);
 router.use(checkoutRecoveryArchiveRoutes);
 router.use(ebarimtVatRecoveryRoutes);

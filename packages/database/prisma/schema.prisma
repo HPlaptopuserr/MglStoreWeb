@@ -525,6 +525,8 @@ model BusinessCategory {
 }
 
 model Organization {
+  posDeviceEnrollments PosDeviceEnrollment[]
+  posSetupSessions PosSetupSession[]
   sohAssociation SohAssociation?
   incomingManualDispatches WarehouseManualDispatch[] @relation("ManualDispatchRecipient")
   supplyMonths RestaurantSupplyMonth[]
@@ -1176,6 +1178,7 @@ enum JoinRequestStatus {
 }
 
 model Branch {
+  posSetupSessions PosSetupSession[]
   id                     String                  @id @default(uuid())
   organizationId         String
   name                   String
@@ -1207,6 +1210,8 @@ model Branch {
 }
 
 model PosRegister {
+  deviceEnrollment PosDeviceEnrollment?
+  setupSessions PosSetupSession[]
   id                  String               @id @default(uuid())
   organizationId      String
   branchId            String
@@ -5381,4 +5386,132 @@ model ReelContentReport {
   @@unique([reporterId, targetKey])
   @@index([status, createdAt])
   @@index([reelId])
+}
+
+
+model PosSetupSession {
+  id               String              @id @default(uuid())
+  organizationId   String
+  branchId         String?
+  registerId       String?
+  /// Equals registerId while the session is unfinished; null once READY/CANCELLED.
+  /// Enforces at most one unfinished session per register.
+  activeRegisterId String?             @unique
+  deviceId         String?
+  mode             String              @default("RETAIL")
+  status           String              @default("DRAFT")
+  revision         Int                 @default(0)
+  currentStep      String              @default("BUSINESS")
+  steps            Json
+  services         Json
+  /// Non-secret step facts (takeawayOnly, operator print attestation). Never credentials.
+  facts            Json                @default("{}")
+  createdById      String
+  updatedById      String
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+  readyAt          DateTime?
+  cancelledAt      DateTime?
+  cancelReason     String?
+  organization     Organization        @relation(fields: [organizationId], references: [id])
+  branch           Branch?             @relation(fields: [branchId], references: [id])
+  register         PosRegister?        @relation(fields: [registerId], references: [id])
+  operations       PosSetupOperation[]
+
+  @@index([organizationId, status])
+  @@index([registerId])
+}
+
+
+model PosSetupOperation {
+  id             String          @id @default(uuid())
+  organizationId String
+  sessionId      String
+  operation      String
+  idempotencyKey String
+  payloadHash    String
+  resultRef      Json
+  createdById    String
+  createdAt      DateTime        @default(now())
+  session        PosSetupSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, idempotencyKey])
+  @@index([sessionId])
+  @@index([createdAt])
+}
+
+
+model PosDeviceEnrollment {
+  id             String @id @default(uuid())
+  organizationId String
+  registerId     String @unique
+  deviceId       String?
+  generation     Int @default(1)
+  status         String @default("PENDING")
+  codeHash       String? @unique
+  codeExpiresAt  DateTime?
+  credentialSalt String?
+  softwareVersion String?
+  lastSequence   Int @default(0)
+  lastSeenAt     DateTime?
+  enrolledAt     DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id])
+  register       PosRegister @relation(fields: [registerId], references: [id])
+  reports        PosDeviceReport[]
+  issues         PosDeviceIssue[]
+  @@index([organizationId, status])
+}
+
+
+model PosDeviceReport {
+  id           String @id
+  enrollmentId String
+  generation   Int
+  sequence     Int
+  observedAt   DateTime
+  receivedAt   DateTime @default(now())
+  evidence     Json
+  enrollment   PosDeviceEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  @@unique([enrollmentId, generation, sequence])
+  @@index([enrollmentId, receivedAt])
+}
+
+
+model PosDeviceIssue {
+  id            String @id @default(uuid())
+  enrollmentId  String
+  code          String
+  service       String
+  severity      String
+  status        String @default("OPEN")
+  occurrences   Int @default(1)
+  healthyCount  Int @default(0)
+  firstSeenAt   DateTime @default(now())
+  lastSeenAt    DateTime @default(now())
+  resolvedAt    DateTime?
+  correlationId String
+  enrollment    PosDeviceEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  @@unique([enrollmentId, service, code])
+  @@index([status, lastSeenAt])
+}
+
+
+model PosServiceEvent {
+  id             String @id @default(uuid())
+  organizationId String
+  registerId     String?
+  service        String
+  severity       String
+  code           String
+  message        String
+  source         String @default("HTTP_OBSERVATION")
+  correlationId  String
+  observedAt     DateTime @default(now())
+  occurrences    Int @default(1)
+  windowKey      String @unique
+  @@index([organizationId, service, observedAt])
+  @@index([organizationId, observedAt])
 }

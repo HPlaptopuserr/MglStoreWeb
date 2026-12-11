@@ -43,7 +43,18 @@ import merchantDiagnosticsRouter from "./merchant-diagnostics.routes";
 
 import appControlMembersRouter from "./app-control-members.routes";
 
+import { isPosServiceEnabled } from "../../services/pos-service-gates";
+import { observePosService, setPosServiceFailureCode } from "../../middleware/pos-service-observation";
+
 const router: ExpressRouter = Router();
+async function staffInvitesAvailable(organizationId: string, res: import("express").Response): Promise<boolean> {
+  observePosService(res, { organizationId, service: "STAFF_INVITES" });
+  if (await isPosServiceEnabled(organizationId, "STAFF_INVITES")) return true;
+  setPosServiceFailureCode(res, "STAFF_INVITES_DISABLED");
+  res.status(403).json({ code: "STAFF_INVITES_DISABLED", message: "Шинэ ажилтан нэмэх, урих боломж түр идэвхгүй байна" });
+  return false;
+}
+
 router.use(appControlMembersRouter);
 router.use(merchantDiagnosticsRouter);
 const orgImagesDir = path.resolve(__dirname, "../../../uploads/organizations");
@@ -2197,6 +2208,7 @@ router.post(
       });
       if (!org)
         return res.status(404).json({ message: "Байгууллага олдсонгүй" });
+      if (!(await staffInvitesAvailable(org.id, res))) return;
 
       const existingUser = await prisma.user.findUnique({
         where: { email: normalizedEmail },
@@ -2840,6 +2852,7 @@ router.post(
       if (!organization) {
         return res.status(404).json({ message: "Байгууллага олдсонгүй" });
       }
+      if (!(await staffInvitesAvailable(organization.id, res))) return;
 
       const activeMembersCount = await prisma.organizationMember.count({
         where: { organizationId, isActive: true },
@@ -3298,6 +3311,8 @@ router.post(
           .status(404)
           .json({ message: "Энэ байгууллагын идэвхтэй login user олдсонгүй" });
       }
+
+      if (!(await staffInvitesAvailable(String(id), res))) return;
 
       const inviteToken = generateInviteToken();
       const inviteTokenExpiresAt = getInviteTokenExpiry();

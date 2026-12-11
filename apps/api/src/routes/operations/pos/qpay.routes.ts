@@ -3,12 +3,17 @@ import { processPosQrInvoiceLifecycle } from "../../../services/pos-qpay-lifecyc
 import { reconcilePosQPayInvoicePayment, reconcilePosQrPayment, observePosQrReconciliation, resolveSystemQrConfig, isSystemQrAuthenticationError } from "../../../services/pos-qpay-reconciliation";
 import type { QPayInvoice as QPayInvoiceResponse } from "@mgl/types";
 import type { CardCheckout } from "../../../services/pos-card-checkout";
+
+import { lockPosDeviceRegister } from "../../../services/pos-device";
+import { observePosService, setPosServiceFailureCode } from "../../../middleware/pos-service-observation";
 import { lockOrganizationInventory } from "../../../services/vendor-inventory-warehouse.service";
 import { parseCardCheckout, checkoutFromPayload, sameCheckout, reserveCardCheckout, releaseResolvedCheckoutReservation, isQrCancellationConfirmed } from "../../../services/pos-card-checkout";
 import { canSimulateLocalPosPayment } from "../../../services/local-pos-payment-simulation";
 import { usesOrganizationMerchant } from "../../../services/pos-merchant-scope";
 import { isPaymentRequestId, matchesPaymentRequest } from "../../../services/payment-request-identity";
 import { canReleaseCheckoutAfterCancelFailure } from "../../../services/pos-qpay-cancel-policy";
+
+import { verifiedQPayPaymentId } from "../../../services/qpay-payment-verification";
 import crypto from "crypto";
 import { Router, type Router as ExpressRouter } from "express";
 import { prisma, AuditAction, InventoryReason, PaymentMethod, PosPaymentStatus, PosQPayStatus, PosActivationStatus, ShiftStatus, PosSaleStatus } from "@mgl/database";
@@ -149,9 +154,17 @@ router.post(["/pos/payments/qpay/invoice", "/pos/payments/systemqr/invoice"], as
         }
         const payload = (existing.webhookPayload || {}) as Record<string, unknown>;
         return res.json({ invoiceId: existing.id, amount: Number(existing.amount), status: existing.status,
+          ...(payload.provider === "LOCAL_SIMULATION" && payload.simulated === true ? {simulated: true}: {}),
           qrText: existing.qrText, qrImage: typeof payload.qrImage === "string" ? payload.qrImage : "",
           expiresAt: existing.expiresAt.toISOString(), createdAt: existing.createdAt.toISOString() });
       }
+    }
+
+    // An existing request above remains recoverable; this guard applies only to NEW invoices.
+    if ((process.env.POS_ONBOARDING_ENABLED === "true" || process.env.MGL_LOCAL_DEV === "true") && registerQpayConfig?.qpayEnabled === false) {
+      if (effectiveOrganizationId && registerId) observePosService(res, { organizationId: effectiveOrganizationId, registerId, service: "QR_PAYMENT" });
+      setPosServiceFailureCode(res, "QR_PAYMENT_DISABLED");
+      return res.status(403).json({ code: "QR_PAYMENT_DISABLED", message: "Энэ кассын QR төлбөр хаалттай байна" });
     }
 
     if (canSimulateLocalPosPayment({
@@ -237,6 +250,7 @@ router.post(["/pos/payments/qpay/invoice", "/pos/payments/systemqr/invoice"], as
 
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
     const created = await prisma.$transaction(async tx => {
+      if (registerId) await lockPosDeviceRegister(tx, registerId);
       if (effectiveOrganizationId) await lockOrganizationInventory(tx, effectiveOrganizationId);
       const existing = requestId ? await tx.qPayInvoice.findUnique({ where: { id: requestId } }) : null;
       if (existing) {
@@ -247,6 +261,10 @@ router.post(["/pos/payments/qpay/invoice", "/pos/payments/systemqr/invoice"], as
           throw toApiError(409, "Төлбөрийн хүсэлтийн мэдээлэл зөрүүтэй байна");
         }
         return { invoice: existing, isNew: false };
+      }
+      if (registerId && process.env.POS_ONBOARDING_ENABLED === "true") {
+        const current = await tx.posRegister.findUnique({ where: { id: registerId }, select: { qpayEnabled: true } });
+        if (!current?.qpayEnabled) throw toApiError(403, "Энэ кассын QR төлбөр хаалттай байна");
       }
       if (checkout) {
         if (!effectiveOrganizationId || !registerId) throw toApiError(400, "Кассын мэдээлэл дутуу байна");
@@ -530,6 +548,12 @@ router.post(["/pos/payments/qpay/cancel", "/pos/payments/systemqr/cancel"], asyn
     const checkout = checkoutFromPayload(invoice.webhookPayload);
     // Frozen retail baskets remain attached until provider cancellation is proved.
     const requireProviderCancellation = requestedProviderCancellation || Boolean(checkout);
+
+    if (invoice.organizationId) observePosService(res, {
+      organizationId: invoice.organizationId,
+      registerId: invoice.registerId,
+      service: "QR_PAYMENT",
+    });
     if (invoice.status === PosQPayStatus.PAID) {
       return res
         .status(409)

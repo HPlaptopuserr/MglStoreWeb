@@ -5,6 +5,9 @@ import { isUsableCardConfig, LOCAL_BRIDGE_CARD_PROVIDERS, resolveOrganizationCar
 import { readSignedBridgeResult, signBridgePayload } from "../../../services/android-pgw-bridge";
 import { isMissingCardRequestArchived, lockCardRequest } from "./missing-card-attempt-archive";
 import { lockOrganizationInventory } from "../../../services/vendor-inventory-warehouse.service";
+
+import { lockPosDeviceRegister } from "../../../services/pos-device";
+import { observePosService, setPosServiceFailureCode } from "../../../middleware/pos-service-observation";
 import { isDatabaseUnavailable } from "../../../lib/database-availability";
 import { retryDisconnectedRead } from "../../../lib/retry-disconnected-read";
 import { randomUUID } from "node:crypto";
@@ -216,6 +219,7 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
           activationStatus: true,
           isActive: true,
           cardTerminalId: true,
+          cardEnabled: true,
           organization: {
             select: {
               minuAgentEnabled: true,
@@ -254,6 +258,13 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
           }
           return res.json(await toCardAttemptResponse(existing));
         }
+      }
+
+
+      if ((process.env.POS_ONBOARDING_ENABLED === "true" || process.env.MGL_LOCAL_DEV === "true") && !register.cardEnabled) {
+        observePosService(res, { organizationId: register.organizationId, registerId: register.id, service: "CARD" });
+        setPosServiceFailureCode(res, "CARD_DISABLED");
+        return res.status(403).json({ code: "CARD_DISABLED", message: "Энэ кассын картын төлбөр хаалттай байна" });
       }
 
       if (incompleteAutomaticCardConfig) {
@@ -365,6 +376,11 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
         const savedCheckout = checkoutFromPayload(existing.providerPayload);
         if (checkout && (!savedCheckout || !sameCheckout(checkout, savedCheckout))) throw toApiError(409, "Төлбөртэй сагсны мэдээлэл өөрчлөгдсөн байна");
         return { attempt: existing, isNew: false };
+      }
+      if (registerId && process.env.POS_ONBOARDING_ENABLED === "true") {
+        await lockPosDeviceRegister(tx, registerId);
+        const current = await tx.posRegister.findUnique({ where: { id: registerId }, select: { cardEnabled: true } });
+        if (!current?.cardEnabled) throw toApiError(403, "Энэ кассын картын төлбөр хаалттай байна");
       }
       if (await isMissingCardRequestArchived(tx, attemptId)) {
         throw toApiError(409, "Энэ картын хүсэлт серверт үүсээгүй нь шалгагдаж, тусад нь хадгалагдсан байна. Хуучин хүсэлтээр дахин төлбөр эхлүүлэхгүй.");

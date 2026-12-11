@@ -1,3 +1,4 @@
+import { posServiceObservation } from "./middleware/pos-service-observation";
 import { reconcilePendingPosQrPayments } from "./services/pos-qpay-lifecycle";
 import { reconcileResolvedPosReservations } from "./services/pos-reservation-reconciliation";
 import borrowerCreditAccountRoutes from "./routes/operations/pos/borrower-credit-account.routes";
@@ -95,6 +96,7 @@ import {
 } from "./routes";
 
 const app = express();
+app.use(posServiceObservation);
 const isProduction = process.env.NODE_ENV === "production";
 
 // Render sits behind a reverse proxy — trust it so rate-limit can see real IPs

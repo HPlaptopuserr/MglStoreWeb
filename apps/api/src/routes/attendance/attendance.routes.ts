@@ -7,10 +7,13 @@ import {
 } from "./attendance-access.policy";
 import { sendAttendanceError } from "./attendance-error";
 
+import { observePosService, setPosServiceFailureCode } from "../../middleware/pos-service-observation";
+
 const router: ExpressRouter = Router();
 type AttendanceMethod = "FINGERPRINT" | "FACE" | "PIN" | "AUTO";
 type TeamAttendanceStatus = "PRESENT" | "CLOCKED_OUT" | "ABSENT";
 type AttendanceContext = {
+  enabled: boolean;
   userId: string;
   organizationId: string;
   orgRole: string | null;
@@ -38,6 +41,7 @@ const ATTENDANCE_UTC_OFFSET_MINUTES = Number(
 
 async function resolveAttendanceContext(
   user: AuthPayload,
+  res: Response,
 ): Promise<AttendanceContext | null> {
   const baseWhere = {
     userId: user.userId,
@@ -48,7 +52,7 @@ async function resolveAttendanceContext(
   const tokenMembership = user.organizationId
     ? await prisma.organizationMember.findFirst({
         where: { ...baseWhere, organizationId: user.organizationId },
-        select: { organizationId: true, role: true, capabilities: true },
+        select: { organizationId: true, role: true, capabilities: true, organization: { select: { businessAttendanceEnabled: true } } },
       })
     : null;
 
@@ -57,16 +61,18 @@ async function resolveAttendanceContext(
     (await prisma.organizationMember.findFirst({
       where: baseWhere,
       orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
-      select: { organizationId: true, role: true, capabilities: true },
+      select: { organizationId: true, role: true, capabilities: true, organization: { select: { businessAttendanceEnabled: true } } },
     }));
 
   if (!membership) return null;
+  observePosService(res, { organizationId: membership.organizationId, service: "ATTENDANCE" });
 
   return {
     userId: user.userId,
     organizationId: membership.organizationId,
     orgRole: membership.role,
     capabilities: membership.capabilities,
+    enabled: membership.organization.businessAttendanceEnabled,
   };
 }
 
@@ -188,7 +194,7 @@ function haversineMeters(
 router.get("/attendance/zones", requireAuth, async (req, res) => {
   try {
     const user = (req as any).user as AuthPayload;
-    const context = await resolveAttendanceContext(user);
+    const context = await resolveAttendanceContext(user, res);
     if (!context) {
       return res
         .status(400)
@@ -210,7 +216,7 @@ router.get("/attendance/zones", requireAuth, async (req, res) => {
 router.post("/attendance/zones", requireAuth, async (req, res) => {
   try {
     const user = (req as any).user as AuthPayload;
-    const context = await resolveAttendanceContext(user);
+    const context = await resolveAttendanceContext(user, res);
     if (!context) {
       return res
         .status(400)
@@ -253,7 +259,7 @@ router.post("/attendance/zones", requireAuth, async (req, res) => {
 router.patch("/attendance/zones/:id", requireAuth, async (req, res) => {
   try {
     const user = (req as any).user as AuthPayload;
-    const context = await resolveAttendanceContext(user);
+    const context = await resolveAttendanceContext(user, res);
     if (!context) {
       return res
         .status(400)
@@ -291,7 +297,7 @@ router.patch("/attendance/zones/:id", requireAuth, async (req, res) => {
 router.delete("/attendance/zones/:id", requireAuth, async (req, res) => {
   try {
     const user = (req as any).user as AuthPayload;
-    const context = await resolveAttendanceContext(user);
+    const context = await resolveAttendanceContext(user, res);
     if (!context) {
       return res
         .status(400)
@@ -322,11 +328,16 @@ router.delete("/attendance/zones/:id", requireAuth, async (req, res) => {
 router.post("/attendance/clock-in", requireAuth, async (req, res) => {
   try {
     const user = (req as any).user as AuthPayload;
-    const context = await resolveAttendanceContext(user);
+    const context = await resolveAttendanceContext(user, res);
     if (!context) {
       return res
         .status(400)
         .json({ message: "Байгууллага холбогдоогүй байна" });
+    }
+
+    if (!context.enabled) {
+      setPosServiceFailureCode(res, "ATTENDANCE_DISABLED");
+      return res.status(403).json({ code: "ATTENDANCE_DISABLED", message: "Цаг бүртгэл түр идэвхгүй байна. Өмнө нээлттэй цагийг хаах боломжтой." });
     }
 
     const { zoneId, lat, lng, method, clockInAt } = req.body;
@@ -399,7 +410,7 @@ router.post("/attendance/clock-in", requireAuth, async (req, res) => {
 router.post("/attendance/clock-out", requireAuth, async (req, res) => {
   try {
     const user = (req as any).user as AuthPayload;
-    const context = await resolveAttendanceContext(user);
+    const context = await resolveAttendanceContext(user, res);
     if (!context) {
       return res
         .status(400)
@@ -483,7 +494,7 @@ router.post("/attendance/clock-out", requireAuth, async (req, res) => {
 router.get("/attendance/today", requireAuth, async (req, res) => {
   try {
     const user = (req as any).user as AuthPayload;
-    const context = await resolveAttendanceContext(user);
+    const context = await resolveAttendanceContext(user, res);
     if (!context) {
       return res
         .status(400)
@@ -514,7 +525,7 @@ router.get("/attendance/today", requireAuth, async (req, res) => {
 router.get("/attendance/history", requireAuth, async (req, res) => {
   try {
     const user = (req as any).user as AuthPayload;
-    const context = await resolveAttendanceContext(user);
+    const context = await resolveAttendanceContext(user, res);
     if (!context) {
       return res
         .status(400)
@@ -567,7 +578,7 @@ router.get("/attendance/history", requireAuth, async (req, res) => {
 router.get("/attendance/team/today", requireAuth, async (req, res) => {
   try {
     const user = (req as any).user as AuthPayload;
-    const context = await resolveAttendanceContext(user);
+    const context = await resolveAttendanceContext(user, res);
     if (!context) {
       return res
         .status(400)
@@ -666,7 +677,7 @@ router.get("/attendance/team/today", requireAuth, async (req, res) => {
 router.get("/attendance/team/report", requireAuth, async (req, res) => {
   try {
     const user = (req as any).user as AuthPayload;
-    const context = await resolveAttendanceContext(user);
+    const context = await resolveAttendanceContext(user, res);
     if (!context) {
       return sendAttendanceError(res, {
         status: 400,
