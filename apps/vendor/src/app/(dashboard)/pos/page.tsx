@@ -1986,6 +1986,7 @@ export default function PosDemoPage() {
       setQpayModal(saved.qpayModal);
       setLoyalty(saved.loyalty);
       setLoyaltyRedeemSession(saved.loyaltyRedeemSession);
+      setSalesHistoryOpen(false);
       setView("checkout");
       setAutoCheckoutActive(false);
       setPaymentMethod(record.status === "APPROVED" ? "CARD" : "CASH");
@@ -4309,9 +4310,6 @@ export default function PosDemoPage() {
     <div className={`${registerLayout.shell} hidden bg-slate-50 md:block`}>
       <div className={registerLayout.frame}>
       {view !== "checkout" ? cardTerminalRelease : null}
-      <DeferredCardCheckouts checkouts={deferredCards.checkouts.filter(item => item.clientSaleId !== clientSaleIdRef.current)}
-        disabled={state.cart.length > 0 || paymentEntries.length > 0 || deferringCheckout || saleLoading}
-        onRestore={record => void restoreDeferredCard(record)} />
       {registerConnectionError && <div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
         <p className="font-semibold">{registerConnectionError}</p>
         {paymentEntries.some((entry) => entry.status === "confirmed") && <p className="mt-1">Төлбөр аль хэдийн авсан бол дахин авахгүй. Бүртгэгдсэн төлбөрийг хадгалж байна.</p>}
@@ -5073,7 +5071,10 @@ export default function PosDemoPage() {
         />
       )}
 
-      {salesHistoryOpen && <CurrentShiftHistory receipts={receiptHistory} selectedReceipt={receiptForPreview} register={registerConfig} loading={receiptHistoryLoading} error={receiptHistoryError} onSelect={setSelectedReceiptId} onRefresh={reloadReceiptHistory} onVoided={handleReceiptVoided} onClose={() => setSalesHistoryOpen(false)} />}
+      {salesHistoryOpen && <CurrentShiftHistory receipts={receiptHistory} selectedReceipt={receiptForPreview} register={registerConfig} loading={receiptHistoryLoading} error={receiptHistoryError} onSelect={setSelectedReceiptId} onRefresh={reloadReceiptHistory} onVoided={handleReceiptVoided} onClose={() => setSalesHistoryOpen(false)}
+        paymentRecovery={<DeferredCardCheckouts checkouts={deferredCards.checkouts.filter(item => item.clientSaleId !== clientSaleIdRef.current)}
+          disabled={state.cart.length > 0 || paymentEntries.length > 0 || deferringCheckout || saleLoading}
+          onRestore={record => void restoreDeferredCard(record)} />} />}
 
       <div className={registerLayout.workspace}>
         <section className={registerLayout.column}>

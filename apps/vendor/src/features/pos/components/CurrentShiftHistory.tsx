@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { PosReceipt, RegisterConfig } from "@mgl/types";
 import { ReceiptHistoryItem } from "./ReceiptHistoryItem";
@@ -8,6 +8,7 @@ import { ReceiptPreview } from "./ReceiptPreview";
 
 interface Props {
   onClose: () => void;
+  paymentRecovery?: ReactNode;
   receipts: PosReceipt[];
   selectedReceipt: PosReceipt | null;
   register: RegisterConfig | null;
@@ -27,6 +28,7 @@ export function CurrentShiftHistory({
   onSelect,
   onRefresh,
   onVoided,
+  paymentRecovery,
 }: Props) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -95,6 +97,7 @@ export function CurrentShiftHistory({
               className="min-h-0 flex-1 space-y-2 overflow-y-auto"
               aria-busy={loading}
             >
+              {paymentRecovery}
               {!loading && !receipts.length && (
                 <p className="rounded-lg bg-slate-50 p-3 text-sm text-slate-500">
                   Энэ ээлжид борлуулалт бүртгэгдээгүй байна.
