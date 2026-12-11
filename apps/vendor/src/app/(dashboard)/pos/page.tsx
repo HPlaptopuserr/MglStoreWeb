@@ -2752,7 +2752,7 @@ export default function PosDemoPage() {
       checkouts: deferredCards.checkouts,
     })) {
       setScanStatus("not-found");
-      setScanMessage("Minu терминал өмнөх төлбөрийн хариуг хүлээж байна. “Картын түгжээ тайлах” хэсгээс терминалаа шалгаж чөлөөлөх эсвэл бэлэн/QR-аар үйлчилнэ үү.");
+      setScanMessage("Minu терминал өмнөх төлбөрийн хариуг хүлээж байна. “Түгжээ гаргах” хэсгээс терминалаа шалгаж чөлөөлөх эсвэл бэлэн/QR-аар үйлчилнэ үү.");
       return;
     }
     if (method === "CARD") {

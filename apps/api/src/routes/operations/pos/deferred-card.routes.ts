@@ -1,12 +1,11 @@
 import { Router, type Router as ExpressRouter } from "express";
-import bcrypt from "bcryptjs";
 import rateLimit from "express-rate-limit";
 import { AuditAction, prisma, Prisma } from "@mgl/database";
 import type { CardPaymentAttempt } from "@prisma/client";
 import { MINU_CARD_WAIT_MS, type DeferredCardCheckout, type MinuTerminalBlock } from "@mgl/types";
 import { canAccessPosOrganization, requirePosUser, type AuthUser } from "./_shared";
 import { CardRecoveryError } from "../../../services/card-payment-recovery";
-import { minuCardInvoice, reconcileMinuCardAttempt } from "../../../services/minu-card-reconciliation";
+import { minuCardInvoice } from "../../../services/minu-card-reconciliation";
 import { isPaymentRequestId } from "../../../services/payment-request-identity";
 import { randomUUID } from "node:crypto";
 import { isUsableCardConfig, resolveOrganizationCardTerminalFallback } from "./card-terminal-config";
@@ -86,8 +85,9 @@ router.post("/pos/payments/card/terminal-block/:attemptId/release", releaseAttem
   try {
     const register = await registerFor(req.body?.registerId, actor);
     const id = String(req.params.attemptId);
-    if (!isPaymentRequestId(id) || req.body?.confirmedTerminalClosedAndUnpaid !== true)
-      throw new CardRecoveryError(400, "Терминал дээр өмнөх хүсэлт хаагдсан, суутгал хийгдээгүйг баталгаажуулна уу.");
+    if (!isPaymentRequestId(id) ||
+        (req.body?.confirmedTerminalRelease !== true && req.body?.confirmedTerminalClosedAndUnpaid !== true))
+      throw new CardRecoveryError(400, "Кассын түгжээг гаргахыг баталгаажуулна уу.");
     const terminalId = await resolveMinuTerminalId(register);
     if (!terminalId)
       throw new CardRecoveryError(409, "Minu картын терминалаа шалгана уу.");
@@ -96,31 +96,17 @@ router.post("/pos/payments/card/terminal-block/:attemptId/release", releaseAttem
     if (!original) throw new CardRecoveryError(409, "Өмнөх хүсэлтийн төлөв өөрчлөгдсөн. Дахин шалгана уу.");
     if (Date.now() - original.createdAt.getTime() < MINU_CARD_WAIT_MS)
       throw new CardRecoveryError(409, "Картын хүсэлт ажиллаж байна. Терминал дээр шалгаад түр хүлээнэ үү.");
-    const credential: unknown = req.body?.credential;
-    const user = await prisma.user.findUnique({
-      where: { id: actor.id }, select: { passwordHash: true },
-    });
-    if (!user?.passwordHash)
-      throw new CardRecoveryError(403, "Кассын нэвтрэх нууц үг тохируулна уу.");
-    if (typeof credential !== "string" || !credential || credential.length > 256 ||
-        !(await bcrypt.compare(credential, user.passwordHash)))
-      throw new CardRecoveryError(403, "Кассын нэвтрэх нууц үг буруу байна.");
-    const observation = await reconcileMinuCardAttempt(original).catch(() => null);
-    if (!observation?.result) throw new CardRecoveryError(409, "Өмнөх төлбөрийг шалгаж чадсангүй. Дахин оролдоно уу.");
-    if (observation.attempt.status === "DECLINED") return res.json({ attemptId: id });
-    if (observation.attempt.status === "APPROVED")
-      throw new CardRecoveryError(409, "Өмнөх төлбөр баталгаажсан. Тэр захиалгыг дуусгана уу.");
     const invoice = minuCardInvoice(original);
-    const entity = observation.result.entity;
-    if (!invoice || observation.result.apiStatus !== "000" || entity?.invoice !== invoice ||
-        String(entity.rrn ?? "").trim() || String(entity.payerRrn ?? "").trim())
-      throw new CardRecoveryError(409, "Өмнөх төлбөрийг тулгаж чадсангүй. Терминалын гүйлгээг шалгана уу.");
+    if (!invoice) throw new CardRecoveryError(409, "Өмнөх картын хүсэлтийг шалгана уу.");
+    // The signed-in cashier confirms an operational release only. Keep the
+    // original financial outcome and checkout protected for reconciliation.
+    // Provider outages and invoice-not-found responses must not block this action.
 
     await prisma.$transaction(async tx => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${register.organizationId}:${terminalId}`}, 0))`;
       const current = await tx.cardPaymentAttempt.findFirst({ where: filter });
       const payload = object(current?.providerPayload);
-      if (!current || !payload || current.updatedAt.getTime() !== observation.attempt.updatedAt.getTime() ||
+      if (!current || !payload ||
           current.transactionId || current.traceno || minuCardInvoice(current) !== invoice)
         throw new CardRecoveryError(409, "Өмнөх хүсэлтийн төлөв өөрчлөгдсөн. Дахин шалгана уу.");
       const auditId = randomUUID();
@@ -129,7 +115,7 @@ router.post("/pos/payments/card/terminal-block/:attemptId/release", releaseAttem
         where: { ...filter, updatedAt: current.updatedAt },
         data: { providerPayload: {
           ...payload, terminalGuardVersion: 0, requiresPaymentReconciliation: true,
-          manualRelease: { auditId, releasedAt, actorId: actor.id, reason: "TERMINAL_CLOSED_AND_UNPAID_CONFIRMED", financialOutcome: "UNRESOLVED" },
+          manualRelease: { auditId, releasedAt, actorId: actor.id, reason: "CASHIER_CONFIRMED_TERMINAL_RELEASE", financialOutcome: "UNRESOLVED" },
         } as Prisma.InputJsonObject },
       });
       if (changed.count !== 1) throw new CardRecoveryError(409, "Төлбөрийн төлөв өөрчлөгдсөн. Дахин шалгана уу.");

@@ -3,9 +3,9 @@ import { posRequest } from "./_pos-client";
 
 export const getDeferredCardCheckouts = (registerId: string) =>
   posRequest<{ checkouts: DeferredCardCheckout[]; terminalBlock?: MinuTerminalBlock | null }>(`/pos/payments/card/deferred?${new URLSearchParams({ registerId })}`);
-export const releaseCardTerminal = (registerId: string, attemptId: string, credential: string) =>
+export const releaseCardTerminal = (registerId: string, attemptId: string) =>
   posRequest<{ attemptId: string }>(`/pos/payments/card/terminal-block/${encodeURIComponent(attemptId)}/release`, {
-    method: "POST", body: { registerId, confirmedTerminalClosedAndUnpaid: true, credential },
+    method: "POST", body: { registerId, confirmedTerminalRelease: true },
     signal: AbortSignal.timeout(40_000),
   });
 export const deferCardCheckout = (registerId: string, attemptId: string, clientSaleId: string, snapshot: string) =>

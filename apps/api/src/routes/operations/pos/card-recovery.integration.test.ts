@@ -779,17 +779,16 @@ test(
         assert.equal((await f.authorize()).status, 201);
         const id = f.body.attemptId;
         const path = `${base}/pos/payments/card/terminal-block/${id}/release`;
-        const release = (registerId = f.register.id, confirmedTerminalClosedAndUnpaid = true, credential = cashierPassword) =>
-          fetch(path, { method: "POST", headers, body: JSON.stringify({ registerId, confirmedTerminalClosedAndUnpaid, credential }) });
+        const release = (registerId = f.register.id, confirmedTerminalRelease = true) =>
+          fetch(path, { method: "POST", headers, body: JSON.stringify({ registerId, confirmedTerminalRelease }) });
         const list = async () => (await fetch(`${base}/pos/payments/card/deferred?registerId=${f.register.id}`, { headers })).json() as Promise<{
           terminalBlock: { attemptId: string } | null; checkouts: { attemptId: string; status: string }[];
         }>;
-        const organizationPin = "1234";
-        await prisma.organization.update({
-          where: { id: organization.id }, data: { accessPinHash: await bcrypt.hash(organizationPin, 4) },
-        });
         assert.deepEqual((await list()).terminalBlock, { attemptId: id, amount: f.body.amount },
           "guards without a saved cart are visible without a PIN requirement");
+        assert.equal((await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ registerId: f.register.id, confirmedTerminalRelease: true }) })).status, 401,
+          "removing a second password prompt must not remove authenticated cashier access");
         assert.equal((await release(other.register.id)).status, 409);
         assert.equal((await release(f.register.id, false)).status, 400);
         assert.equal((await release()).status, 409, "do not interrupt an active card wait");
@@ -800,16 +799,23 @@ test(
           method: "POST", headers, body: JSON.stringify({ registerId: f.register.id, kind: "RETAIL", clientSaleId: f.body.checkout.clientSaleId, snapshot }),
         });
         assert.equal(saved.status, 200, await saved.clone().text());
-        assert.equal((await release(f.register.id, true, "")).status, 403, "the kiosk session alone cannot unlock the terminal");
-        assert.equal((await release(f.register.id, true, organizationPin)).status, 403,
-          "an organization PIN does not authorize terminal release");
+        const pending = await prisma.cardPaymentAttempt.findUniqueOrThrow({ where: { id } });
+        const pendingPayload = pending.providerPayload as Record<string, unknown>;
+        await prisma.cardPaymentAttempt.update({ where: { id }, data: { providerPayload: {
+          ...pendingPayload, checkTxn: { status: "0064", message: "Гүйлгээ олдсонгүй" },
+        } } });
         const before = invoiceCalls;
-        const released = await release();
+        const beforeChecks = providerCalls.length;
+        providerUnavailable = true;
+        const released = await release().finally(() => { providerUnavailable = false; });
+        assert.equal(providerCalls.length, beforeChecks, "OK releases locally without passwords or provider I/O");
         assert.equal(released.status, 200, await released.clone().text());
         const after = await list();
         assert.equal(after.terminalBlock, null);
         assert.deepEqual(after.checkouts.map(item => [item.attemptId, item.status]), [[id, "PENDING"]]);
         const persisted = await prisma.cardPaymentAttempt.findUniqueOrThrow({ where: { id } });
+        assert.equal(persisted.status, "PENDING", "release must not invent a bank outcome");
+        assert.equal((persisted.providerPayload as { checkTxn: { status: string } }).checkTxn.status, "0064");
         const audit = (persisted.providerPayload as { manualRelease: { auditId: string } }).manualRelease;
         assert.equal((await prisma.auditLog.findUniqueOrThrow({ where: { id: audit.auditId } })).userId, user.id);
         assert.equal((await f.authorize({ ...f.body, attemptId: crypto.randomUUID() })).status, 409,
