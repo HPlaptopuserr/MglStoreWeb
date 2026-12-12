@@ -170,6 +170,27 @@ test("failed provider cancellation cannot detach an 8300 frozen QR and recovery 
       assert.equal((await cancelled.json() as { providerCancellationConfirmed: boolean }).providerCancellationConfirmed, false);
       assert.equal((await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: legacyId } })).status, "EXPIRED");
     });
+    await t.test("deferring a pending QR frees the till for a new basket without losing the original payment", async () => {
+      paid = false;
+      const nextProduct = await prisma.product.create({ data: { organizationId: organization.id, name: "Next customer", price: 8300, stock: 2 } });
+      const firstCheckout = { ...checkout, clientSaleId: randomUUID(), lines: [{ productId: nextProduct.id, qty: 1, unitPrice: 8300, discountAmount: 0, priceType: "UNIT" }] };
+      const firstBody = { ...invoiceBody, requestId: randomUUID(), checkout: firstCheckout };
+      const first = await post("/pos/payments/qpay/invoice", firstBody);
+      assert.equal(first.status, 201, await first.clone().text());
+      const snapshot = JSON.stringify({ clientSaleId: firstCheckout.clientSaleId, registerId: register.id, cart: firstCheckout.lines,
+        paymentEntries: [{ method: "QR", status: "pending", invoiceId: firstBody.requestId, amount: 8300 }] });
+      const paused = await post("/pos/payments/qpay/review", { invoiceId: firstBody.requestId, snapshot, deferPending: true });
+      assert.equal(paused.status, 200, await paused.clone().text());
+      const pending = await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: firstBody.requestId } });
+      assert.equal(pending.status, "PENDING");
+      assert.equal(pending.paidAt, null);
+      assert.equal(pending.consumedAt, null);
+      assert.equal((await post("/pos/payments/qpay/invoice", { ...firstBody, requestId: randomUUID() })).status, 409, "original basket cannot be charged twice");
+      const next = await post("/pos/payments/qpay/invoice", { ...firstBody, requestId: randomUUID(), checkout: { ...firstCheckout, clientSaleId: randomUUID() } });
+      assert.equal(next.status, 201, await next.clone().text());
+      assert.equal((await prisma.product.findUniqueOrThrow({ where: { id: nextProduct.id } })).stock, 2);
+      assert.equal(await prisma.posCardStockReservation.count({ where: { productId: nextProduct.id } }), 2);
+    });
   } finally {
     envKeys.forEach((key, index) => { const value = previous[index]; if (value === undefined) delete process.env[key]; else process.env[key] = value; });
     await close(server);

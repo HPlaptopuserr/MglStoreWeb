@@ -57,3 +57,10 @@ export function archiveExpiredQPayCheckout(invoiceId: string, snapshot: string, 
     method: "POST", body: { invoiceId, snapshot, ...(cancelMissingQr ? { cancelMissingQr: true } : {}) }, signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
 }
+
+/** Preserve the pending invoice and basket; this never cancels or confirms a payment. */
+export function deferPendingQPayCheckout(invoiceId: string, snapshot: string): Promise<{ archiveId: string }> {
+  return posRequest("/pos/payments/qpay/review", {
+    method: "POST", body: { invoiceId, snapshot, deferPending: true }, signal: AbortSignal.timeout(15_000),
+  });
+}

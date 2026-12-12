@@ -75,9 +75,9 @@ beforeEach(() => {
   });
   stub(prisma.qPayInvoice, "update", async ({ data }: { data: Record<string, unknown> }) => { writes.push(data); return invoice(); });
 });
-const post = (cancelMissingQr = false) => fetch(base, { method: "POST", headers: { "Content-Type": "application/json",
+const post = (cancelMissingQr = false, deferPending = false) => fetch(base, { method: "POST", headers: { "Content-Type": "application/json",
   Authorization: `Bearer ${jwt.sign({ userId: "cashier", organizationId: "org" }, JWT_SECRET)}` },
-  body: JSON.stringify({ invoiceId: "invoice", snapshot, cancelMissingQr }) });
+  body: JSON.stringify({ invoiceId: "invoice", snapshot, cancelMissingQr, deferPending }) });
 test("archives unpaid expired checkout without claiming cancellation, releasing stock, or consuming payment", async () => {
   const response = await post(); assert.equal(response.status, 200); assert.deepEqual(await response.json(), { archiveId: "audit" });
   assert.equal(writes.length, 2);
@@ -132,5 +132,29 @@ test("missing-QR cancellation cannot detach a created QR or a payment that compl
   currentStatus = "PENDING";
   qrArrived = true;
   assert.equal((await post(true)).status, 503);
+  assert.equal(writes.length, 0);
+});
+
+
+test("a pending QR can be deferred during a provider outage without changing financial state", async () => {
+  status = currentStatus = "PENDING";
+  providerFails = true;
+  const response = await post(false, true);
+  assert.equal(response.status, 200);
+  assert.equal(writes.length, 2);
+  assert.equal((writes[0].meta as Record<string, unknown>).event, "PENDING_QR_CHECKOUT_DEFERRED");
+  assert.deepEqual(Object.keys(writes[1]), ["webhookPayload"]);
+  const payload = writes[1].webhookPayload as Record<string, unknown>;
+  assert.equal(typeof payload.checkoutDeferredAt, "string");
+  assert.equal(payload.providerCancellationConfirmed, undefined);
+  assert.equal(payload.requiresPaymentReconciliation, true);
+  assert.deepEqual(payload.checkout, checkout);
+});
+test("deferral never removes a payment that is paid or changes concurrently", async () => {
+  status = currentStatus = "PAID";
+  assert.equal((await post(false, true)).status, 409);
+  assert.equal(writes.length, 0);
+  status = "PENDING";
+  assert.equal((await post(false, true)).status, 503);
   assert.equal(writes.length, 0);
 });

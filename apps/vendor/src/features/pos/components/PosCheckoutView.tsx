@@ -91,6 +91,8 @@ export type PosCheckoutProps = {
   paymentFeedback?: PaymentFeedback;
   onCheckCard?: (id: string) => void;
   onArchivePaidCardCheckout?: () => void;
+  onDeferPendingQrCheckout?: () => void;
+  deferPendingQrDisabled?: boolean;
   archivingPaidCardCheckout?: boolean;
 };
 
@@ -190,6 +192,8 @@ export function PosCheckoutView({
   paymentFeedback = {},
   onCheckCard,
   onArchivePaidCardCheckout,
+  onDeferPendingQrCheckout,
+  deferPendingQrDisabled = false,
   archivingPaidCardCheckout = false,
 }: PosCheckoutProps) {
   const [enteredAmount, setEnteredAmount] = useState("");
@@ -569,6 +573,15 @@ export function PosCheckoutView({
             />
           )}
 
+          {hasPendingQPay && onDeferPendingQrCheckout && (
+            <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-sm">
+              <p className="text-xs leading-5 text-slate-600">QR хүлээгдэж байсан ч дараагийн үйлчлүүлэгчид үйлчилж болно. Энэ сагс, хүсэлт серверт хадгалагдана.</p>
+              <button type="button" disabled={deferPendingQrDisabled || archivingPaidCardCheckout} onClick={onDeferPendingQrCheckout}
+                className="mt-2 min-h-11 w-full rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
+                {archivingPaidCardCheckout ? "Сагсыг хадгалж байна…" : "Сагсыг хадгалаад дараагийн үйлчлүүлэгч"}
+              </button>
+            </div>
+          )}
           {paymentMethod === "CARD" ? cardTerminalRelease : null}
           {!qpayModal?.open && <CheckoutPaymentError
             method={paymentMethod}

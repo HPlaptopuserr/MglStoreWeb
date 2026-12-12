@@ -272,7 +272,7 @@ test(
       await prisma.posRegister.update({ where: { id: register.id }, data: { qpayEnabled: false } });
       assert.equal((await changeFeature("QR_PAYMENT", true)).status, 200,
         "pending QR must not prevent reopening the configured payment method");
-      assert.equal((await changeFeature("QR_PAYMENT", false)).status, 409);
+      assert.equal((await changeFeature("QR_PAYMENT", false)).status, 200, "pending QR does not block switching off new requests");
       assert.equal(
         (await changeFeature("CARD", false)).status,
         200,
@@ -294,7 +294,7 @@ test(
           status: "PENDING",
         },
       });
-      assert.equal((await changeFeature("CARD", false)).status, 409);
+      assert.equal((await changeFeature("CARD", false)).status, 200, "pending card does not block switching off new requests");
       assert.equal(
         (await changeFeature("QR_PAYMENT", false)).status,
         200,

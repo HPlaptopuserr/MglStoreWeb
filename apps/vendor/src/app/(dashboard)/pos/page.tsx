@@ -40,7 +40,7 @@ import { ReceiptPrintNotice } from "@/features/pos/components/ReceiptPrintNotice
 import { reconcilePaymentEntry } from "@/features/pos/utils/reconcile-payment-entry";
 import { isQPayCancellationConfirmed, type QPayCancellationProof, canClearCheckoutAfterCancelFailure } from "@/features/pos/utils/qpay-cancel-policy";
 import { hasProtectedCheckoutPayment, hasUnresolvedCardPayment } from "@/features/pos/utils/checkout-cart-guard";
-import { archiveExpiredQPayCheckout, getQPayCheckoutRecovery, cancelQPayInvoice } from "@/features/pos/api/qpay";
+import { deferPendingQPayCheckout, archiveExpiredQPayCheckout, getQPayCheckoutRecovery, cancelQPayInvoice } from "@/features/pos/api/qpay";
 
 import { normalizeCashPayment, summarizeCashPayments, type CashPaymentDetails } from "@mgl/types";
 import { VendorNavigationActions } from "@/features/session/VendorNavigationActions";
@@ -3360,6 +3360,30 @@ export default function PosDemoPage() {
     return true;
   });
 
+  const deferCurrentPendingQrCheckout = async () => {
+    const invoiceId = paymentEntries.find(entry => entry.method === "QR" && entry.status === "pending")?.invoiceId;
+    if (!invoiceId || !registerConfig?.id || deferringCheckoutRef.current || qpayCreatingRef.current || cardPaymentRunRef.current || isCardProcessing || saleLoading || autoFinalizing ||
+      !canReleaseReviewedUnpaidQr({ invoiceId, entries: paymentEntries, basketTotal: payableTotal,
+        loyaltyMode: loyalty.mode, hasLoyaltyRedeemSession: Boolean(loyaltyRedeemSession),
+        creditRepayment: Boolean(selectedCreditRepayment), companyReceipt })) return;
+    const scope = currentPaymentCheckoutScope();
+    deferringCheckoutRef.current = true;
+    setDeferringCheckout(true);
+    try {
+      const saved = loadQPayCheckoutRecovery(organizationId, registerConfig.id);
+      if (!saved || saved.clientSaleId !== scope.clientSaleId) throw new Error("Сагсны мэдээлэл өөрчлөгдсөн байна. Дахин шалгана уу.");
+      const archived = await deferPendingQPayCheckout(invoiceId, JSON.stringify(saved));
+      if (!isCurrentPaymentCheckout(scope, currentPaymentCheckoutScope())) return;
+      if (releaseReviewedQrCheckout(invoiceId, archived.archiveId)) {
+        setPaymentMethod("CASH");
+        setScanMessage("Хүлээгдэж буй QR сагсыг хадгаллаа. Дараагийн борлуулалтаа эхлүүлнэ үү. Өмнөх төлбөрийн хариуг сервер үргэлжлүүлэн шалгана.");
+      }
+    } catch (error: unknown) {
+      setScanStatus("not-found");
+      setScanMessage(error instanceof Error ? error.message : "Сагсыг хадгалж чадсангүй. Дахин оролдоно уу.");
+    } finally { deferringCheckoutRef.current = false; setDeferringCheckout(false); }
+  };
+
   const cancelCheckoutAndClearCart = async () => {
     // A pending card is a cancellation target, never permission to clear its cart.
     if (getEffectiveCardProvider(registerConfig) === "ANDROID_PGW" &&
@@ -4793,6 +4817,12 @@ export default function PosDemoPage() {
           }}
           onArchivePaidCardCheckout={!selectedCreditRepayment && !qpayModal && canArchivePaidCardCheckout(paymentEntries)
             ? () => { void archiveCurrentPaidCardCheckout(); } : undefined}
+          deferPendingQrDisabled={qpayCreating || saleLoading || autoFinalizing || isCardProcessing || creditRepaymentSubmitting}
+          onDeferPendingQrCheckout={paymentEntries[0]?.invoiceId && canReleaseReviewedUnpaidQr({
+            invoiceId: paymentEntries[0].invoiceId, entries: paymentEntries, basketTotal: payableTotal,
+            loyaltyMode: loyalty.mode, hasLoyaltyRedeemSession: Boolean(loyaltyRedeemSession),
+            creditRepayment: Boolean(selectedCreditRepayment), companyReceipt,
+          }) ? () => { void deferCurrentPendingQrCheckout(); } : undefined}
           archivingPaidCardCheckout={deferringCheckout}
           finalizationBlocker={finalizationBlocker}
           canFinalize={canFinalizeSale}

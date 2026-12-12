@@ -723,20 +723,6 @@ export async function changeOrganizationOperation(
       if (!register)
         throw new PosDeviceError(404, "REGISTER_NOT_IN_ORGANIZATION");
       await lockPosDeviceRegister(tx, register.id);
-      if (input.key === "CARD" && !input.enabled)
-        await assertBridgeCanChange(tx, register.id);
-      if (
-        input.key === "QR_PAYMENT" &&
-        !input.enabled &&
-        (await tx.qPayInvoice.count({
-          where: { registerId: register.id, status: "PENDING" },
-        }))
-      )
-        throw new PosDeviceError(
-          409,
-          "PAYMENT_PENDING",
-          "Хүлээгдэж буй QR төлбөрийг эхлээд тулгана уу",
-        );
       if (
         input.enabled &&
         (!register.isActive || register.activationStatus !== "APPROVED")
