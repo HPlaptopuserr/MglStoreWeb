@@ -17,3 +17,12 @@ test("request processing disables QR actions and a fresh request has no stale er
   assert.match(html, /disabled=""/);
   assert.doesNotMatch(html, /role="alert"/);
 });
+
+test("abandoning a pending order offers a new basket without claiming bank cancellation", () => {
+  const html = renderToStaticMarkup(<CheckoutQPayPanel invoice={invoice} pendingId="invoice" busy={false}
+    abandonOrder onCancel={async () => {}} onCheck={() => {}} />);
+  assert.match(html, /Захиалгыг орхиод шинээр эхлүүлэх/);
+  assert.match(html, /Өмнөх хүсэлтийн төлөвийг сервер үргэлжлүүлэн шалгана/);
+  assert.doesNotMatch(html, /Төлбөр цуцлах/);
+  assert.doesNotMatch(html, /disabled=""/);
+});

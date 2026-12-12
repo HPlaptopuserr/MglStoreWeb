@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { isCurrentPaymentCheckout, verifiedQPayObservation, verifiedQPayCancellation, canReleaseReviewedUnpaidQr } from "./payment-checkout-scope";
+import { isCurrentPaymentCheckout, verifiedQPayObservation, verifiedQPayCancellation, canReleaseReviewedUnpaidQr, canDeferPendingQrCheckout } from "./payment-checkout-scope";
 import type { CheckoutPaymentEntry } from "../components/PosCheckoutView";
 
 const scope = { organizationId: "org", registerId: "register", clientSaleId: "original-sale" };
@@ -63,4 +63,14 @@ test("only positive bank cancellation can resolve a pending QR observation", () 
   assert.equal(verifiedQPayCancellation({ ...base, current: { ...scope, clientSaleId: "next" }, invoice: cancelled }), null);
   assert.equal(verifiedQPayCancellation({ ...base, entries: [{ ...entry, status: "confirmed" }], invoice: cancelled }), null);
   assert.throws(() => verifiedQPayCancellation({ ...base, invoice: { ...cancelled, amount: 1 } }), /зөрүүтэй/);
+});
+
+test("explicit order abandonment preserves only a single pending QR, never confirmed or mixed payments", () => {
+  assert.equal(canDeferPendingQrCheckout([entry]), true);
+  assert.equal(canDeferPendingQrCheckout([entry], true), false);
+  for (const entries of [[], [{ ...entry, status: "confirmed" as const }],
+    [{ ...entry, method: "CARD" as const }], [entry, { ...entry, id: "cash", method: "CASH" as const }],
+    [{ ...entry, invoiceId: undefined }], [{ ...entry, amount: 0 }], [{ ...entry, amount: NaN }]]) {
+    assert.equal(canDeferPendingQrCheckout(entries), false);
+  }
 });

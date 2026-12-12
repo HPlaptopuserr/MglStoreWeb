@@ -10,6 +10,7 @@ interface Props {
   pendingId?: string;
   busy: boolean;
   errorMessage?: string;
+  abandonOrder?: boolean;
   onCheck: (id: string) => void;
   onCancel: () => void | Promise<void>;
 }
@@ -19,6 +20,7 @@ export function CheckoutQPayPanel({
   pendingId,
   busy,
   errorMessage,
+  abandonOrder = false,
   onCheck,
   onCancel,
 }: Props) {
@@ -66,8 +68,9 @@ export function CheckoutQPayPanel({
       {pendingId && (
         <>
           <p className="text-xs leading-5 text-slate-500">
-            Банк баталгаажуулмагц энэ төлбөр үлдэгдлээс хасагдана. Үлдэгдэлтэй
-            бол дараагийн хэсгээ төлнө. Төлсөн бол дахин төлөхгүй хүлээнэ үү.
+            {abandonOrder
+              ? "Төлбөрийг хүлээхгүй бол энэ захиалгыг хадгалаад шинэ сагс эхлүүлж болно. Өмнөх хүсэлтийн төлөвийг сервер үргэлжлүүлэн шалгана."
+              : "Банк баталгаажуулмагц энэ төлбөр үлдэгдлээс хасагдана. Төлсөн бол дахин төлөхгүй хүлээнэ үү."}
           </p>
           <div className="flex justify-center gap-2">
             <button
@@ -90,7 +93,8 @@ export function CheckoutQPayPanel({
               }}
               className="min-h-10 rounded-lg border border-rose-200 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
             >
-              {cancelling ? "Цуцалж байна…" : "Төлбөр цуцлах"}
+              {abandonOrder ? (cancelling ? "Захиалгыг хадгалж байна…" : "Захиалгыг орхиод шинээр эхлүүлэх")
+                : (cancelling ? "Цуцалж байна…" : "Төлбөр цуцлах")}
             </button>
           </div>
         </>

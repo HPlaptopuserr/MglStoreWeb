@@ -91,7 +91,7 @@ export type PosCheckoutProps = {
   paymentFeedback?: PaymentFeedback;
   onCheckCard?: (id: string) => void;
   onArchivePaidCardCheckout?: () => void;
-  onDeferPendingQrCheckout?: () => void;
+  onDeferPendingQrCheckout?: () => void | Promise<void>;
   deferPendingQrDisabled?: boolean;
   qrActionDisabled?: boolean;
   archivingPaidCardCheckout?: boolean;
@@ -563,10 +563,12 @@ export function PosCheckoutView({
                     entry.method === "QR" && entry.status === "pending",
                 )?.invoiceId
               }
-              busy={qrActionDisabled ?? Boolean(disabled)}
+              busy={onDeferPendingQrCheckout ? Boolean(deferPendingQrDisabled || archivingPaidCardCheckout) : qrActionDisabled ?? Boolean(disabled)}
+              abandonOrder={Boolean(onDeferPendingQrCheckout)}
               errorMessage={statusTone === "not-found" ? statusMessage : undefined}
               onCheck={onMarkQPayPaid}
               onCancel={() => {
+                if (onDeferPendingQrCheckout) return onDeferPendingQrCheckout();
                 const pending = paymentEntries.find(
                   (entry) =>
                     entry.method === "QR" && entry.status === "pending",
@@ -576,15 +578,6 @@ export function PosCheckoutView({
             />
           )}
 
-          {hasPendingQPay && onDeferPendingQrCheckout && (
-            <div className="rounded-xl border border-indigo-200 bg-indigo-50 p-3 text-sm">
-              <p className="text-xs leading-5 text-slate-600">QR хүлээгдэж байсан ч дараагийн үйлчлүүлэгчид үйлчилж болно. Энэ сагс, хүсэлт серверт хадгалагдана.</p>
-              <button type="button" disabled={deferPendingQrDisabled || archivingPaidCardCheckout} onClick={onDeferPendingQrCheckout}
-                className="mt-2 min-h-11 w-full rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700 disabled:opacity-50">
-                {archivingPaidCardCheckout ? "Сагсыг хадгалж байна…" : "Сагсыг хадгалаад дараагийн үйлчлүүлэгч"}
-              </button>
-            </div>
-          )}
           {paymentMethod === "CARD" ? cardTerminalRelease : null}
           {!qpayModal?.open && <CheckoutPaymentError
             method={paymentMethod}

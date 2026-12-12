@@ -34,6 +34,13 @@ export function verifiedQPayObservation(input: {
   return { entryId: entry.id, amount: input.invoice.amount };
 }
 
+/** An explicit cashier action archives one pending QR without changing its bank state. */
+export function canDeferPendingQrCheckout(entries: CheckoutPaymentEntry[], creditRepayment = false): boolean {
+  const entry = entries[0];
+  return !creditRepayment && entries.length === 1 && entry?.method === "QR" &&
+    entry.status === "pending" && Boolean(entry.invoiceId) && Number.isFinite(entry.amount) && entry.amount > 0;
+}
+
 /** Automatic cleanup is restricted to one entirely unpaid, ordinary QR basket. */
 export function canReleaseReviewedUnpaidQr(input: {
   invoiceId: string;

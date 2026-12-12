@@ -4,7 +4,7 @@ import { archivePaidCardCheckout, canArchivePaidCardCheckout } from "@/features/
 import { resolveMissingQrCancellationTarget } from "@/features/pos/utils/missing-qr-cancellation";
 import { issueClaimedQrFiscalReceipt } from "@/features/pos/utils/qr-fiscal-recovery";
 import { usePendingQrFiscalReceipts } from "@/features/pos/hooks/usePendingQrFiscalReceipts";
-import { isCurrentPaymentCheckout, verifiedQPayObservation, verifiedQPayCancellation, canReleaseReviewedUnpaidQr, type PaymentCheckoutScope } from "@/features/pos/utils/payment-checkout-scope";
+import { isCurrentPaymentCheckout, verifiedQPayObservation, verifiedQPayCancellation, canReleaseReviewedUnpaidQr, canDeferPendingQrCheckout, type PaymentCheckoutScope } from "@/features/pos/utils/payment-checkout-scope";
 import { CUSTOMER_DISPLAY_REQUEST, createCustomerDisplayChannel, publishCustomerDisplayPayload, readDisplayStorage, sendCustomerDisplayPayload } from "@/features/pos/utils/customer-display-sync";
 
 import type { PosCreditListLine, PosCreditListItem, PosCreditRepaymentSelection } from "@/features/pos/types/credit-repayment";
@@ -3311,11 +3311,9 @@ export default function PosDemoPage() {
       if (!isCurrentPaymentCheckout(cancellationScope, currentPaymentCheckoutScope())) return;
       setScanStatus("not-found");
       const message = error instanceof Error ? error.message.replace(/\s*\(HTTP \d+\)$/, "") : "QR цуцлалтыг баталгаажуулж чадсангүй.";
-      const canDefer = target.invoiceId && canReleaseReviewedUnpaidQr({ invoiceId: target.invoiceId,
-        entries: paymentEntries, basketTotal: payableTotal, loyaltyMode: loyalty.mode,
-        hasLoyaltyRedeemSession: Boolean(loyaltyRedeemSession), creditRepayment: Boolean(selectedCreditRepayment), companyReceipt });
+      const canDefer = canDeferPendingQrCheckout(paymentEntries, Boolean(selectedCreditRepayment));
       setScanMessage(`${message} Хүсэлт хэвээр хадгалагдсан. Төлсөн бол дахин төлөхгүй. ${canDefer
-        ? "«Сагсыг хадгалаад дараагийн үйлчлүүлэгч» товчоор кассаа чөлөөлж болно."
+        ? "«Захиалгыг орхиод шинээр эхлүүлэх» товчоор кассаа чөлөөлж болно."
         : "«Төлөв шалгах» товчоор өмнөх төлбөрийн хариуг шалгана уу."}`);
     } finally { paymentRemovalRef.current.delete(id); }
   };
@@ -3372,9 +3370,7 @@ export default function PosDemoPage() {
   const deferCurrentPendingQrCheckout = async () => {
     const invoiceId = paymentEntries.find(entry => entry.method === "QR" && entry.status === "pending")?.invoiceId;
     if (!invoiceId || !registerConfig?.id || deferringCheckoutRef.current || qpayCreatingRef.current || cardPaymentRunRef.current || isCardProcessing || saleLoading || autoFinalizing ||
-      !canReleaseReviewedUnpaidQr({ invoiceId, entries: paymentEntries, basketTotal: payableTotal,
-        loyaltyMode: loyalty.mode, hasLoyaltyRedeemSession: Boolean(loyaltyRedeemSession),
-        creditRepayment: Boolean(selectedCreditRepayment), companyReceipt })) return;
+      !canDeferPendingQrCheckout(paymentEntries, Boolean(selectedCreditRepayment))) return;
     const scope = currentPaymentCheckoutScope();
     deferringCheckoutRef.current = true;
     setDeferringCheckout(true);
@@ -3394,6 +3390,10 @@ export default function PosDemoPage() {
   };
 
   const cancelCheckoutAndClearCart = async () => {
+    if (canDeferPendingQrCheckout(paymentEntries, Boolean(selectedCreditRepayment))) {
+      await deferCurrentPendingQrCheckout();
+      return;
+    }
     // A pending card is a cancellation target, never permission to clear its cart.
     if (getEffectiveCardProvider(registerConfig) === "ANDROID_PGW" &&
         (cardPaymentRunRef.current || unresolvedCardPayment)) {
@@ -4828,11 +4828,8 @@ export default function PosDemoPage() {
             ? () => { void archiveCurrentPaidCardCheckout(); } : undefined}
           qrActionDisabled={qpayCreating || saleLoading || autoFinalizing || isCardProcessing || methodSwitch.resolving}
           deferPendingQrDisabled={qpayCreating || saleLoading || autoFinalizing || isCardProcessing || creditRepaymentSubmitting}
-          onDeferPendingQrCheckout={paymentEntries[0]?.invoiceId && canReleaseReviewedUnpaidQr({
-            invoiceId: paymentEntries[0].invoiceId, entries: paymentEntries, basketTotal: payableTotal,
-            loyaltyMode: loyalty.mode, hasLoyaltyRedeemSession: Boolean(loyaltyRedeemSession),
-            creditRepayment: Boolean(selectedCreditRepayment), companyReceipt,
-          }) ? () => { void deferCurrentPendingQrCheckout(); } : undefined}
+          onDeferPendingQrCheckout={canDeferPendingQrCheckout(paymentEntries, Boolean(selectedCreditRepayment))
+            ? deferCurrentPendingQrCheckout : undefined}
           archivingPaidCardCheckout={deferringCheckout}
           finalizationBlocker={finalizationBlocker}
           canFinalize={canFinalizeSale}
