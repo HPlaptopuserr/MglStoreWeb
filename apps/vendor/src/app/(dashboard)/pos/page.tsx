@@ -3291,10 +3291,12 @@ export default function PosDemoPage() {
       await cancelCheckoutAndClearCart();
       return;
     }
+    const cancellationScope = currentPaymentCheckoutScope();
     paymentRemovalRef.current.add(id);
     try {
       if (target.method === "QR" && target.invoiceId) {
         const cancellation = await cancelQPayInvoice(target.invoiceId, true);
+        if (!isCurrentPaymentCheckout(cancellationScope, currentPaymentCheckoutScope())) return;
         if (!isQPayCancellationConfirmed(cancellation)) throw new Error("QR цуцлалтыг банк баталгаажуулаагүй. Нэхэмжлэлийг хэвээр үлдээлээ.");
         if (registerConfig?.id && clientSaleIdRef.current) {
           acknowledgeCancelledQPayRecovery(organizationId, registerConfig.id, clientSaleIdRef.current, target.invoiceId, cancellation);
@@ -3305,9 +3307,16 @@ export default function PosDemoPage() {
       if (target.invoiceId === qpayModal?.invoiceId) setQpayModal(null);
       setScanStatus("idle");
       setScanMessage("Төлөгдөөгүй нэхэмжлэл цуцлагдлаа. Төлбөрийн хэлбэрээ сонгоно уу.");
-    } catch {
+    } catch (error: unknown) {
+      if (!isCurrentPaymentCheckout(cancellationScope, currentPaymentCheckoutScope())) return;
       setScanStatus("not-found");
-      setScanMessage("Цуцлалт баталгаажаагүй тул төлбөрийг хадгаллаа. Төлсөн бол дахин төлөхгүй; төлөвийг шалгана уу.");
+      const message = error instanceof Error ? error.message.replace(/\s*\(HTTP \d+\)$/, "") : "QR цуцлалтыг баталгаажуулж чадсангүй.";
+      const canDefer = target.invoiceId && canReleaseReviewedUnpaidQr({ invoiceId: target.invoiceId,
+        entries: paymentEntries, basketTotal: payableTotal, loyaltyMode: loyalty.mode,
+        hasLoyaltyRedeemSession: Boolean(loyaltyRedeemSession), creditRepayment: Boolean(selectedCreditRepayment), companyReceipt });
+      setScanMessage(`${message} Хүсэлт хэвээр хадгалагдсан. Төлсөн бол дахин төлөхгүй. ${canDefer
+        ? "«Сагсыг хадгалаад дараагийн үйлчлүүлэгч» товчоор кассаа чөлөөлж болно."
+        : "«Төлөв шалгах» товчоор өмнөх төлбөрийн хариуг шалгана уу."}`);
     } finally { paymentRemovalRef.current.delete(id); }
   };
 
@@ -4817,6 +4826,7 @@ export default function PosDemoPage() {
           }}
           onArchivePaidCardCheckout={!selectedCreditRepayment && !qpayModal && canArchivePaidCardCheckout(paymentEntries)
             ? () => { void archiveCurrentPaidCardCheckout(); } : undefined}
+          qrActionDisabled={qpayCreating || saleLoading || autoFinalizing || isCardProcessing || methodSwitch.resolving}
           deferPendingQrDisabled={qpayCreating || saleLoading || autoFinalizing || isCardProcessing || creditRepaymentSubmitting}
           onDeferPendingQrCheckout={paymentEntries[0]?.invoiceId && canReleaseReviewedUnpaidQr({
             invoiceId: paymentEntries[0].invoiceId, entries: paymentEntries, basketTotal: payableTotal,

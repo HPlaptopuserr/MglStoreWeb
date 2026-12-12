@@ -93,6 +93,7 @@ export type PosCheckoutProps = {
   onArchivePaidCardCheckout?: () => void;
   onDeferPendingQrCheckout?: () => void;
   deferPendingQrDisabled?: boolean;
+  qrActionDisabled?: boolean;
   archivingPaidCardCheckout?: boolean;
 };
 
@@ -194,6 +195,7 @@ export function PosCheckoutView({
   onArchivePaidCardCheckout,
   onDeferPendingQrCheckout,
   deferPendingQrDisabled = false,
+  qrActionDisabled,
   archivingPaidCardCheckout = false,
 }: PosCheckoutProps) {
   const [enteredAmount, setEnteredAmount] = useState("");
@@ -561,14 +563,15 @@ export function PosCheckoutView({
                     entry.method === "QR" && entry.status === "pending",
                 )?.invoiceId
               }
-              busy={Boolean(disabled)}
+              busy={qrActionDisabled ?? Boolean(disabled)}
+              errorMessage={statusTone === "not-found" ? statusMessage : undefined}
               onCheck={onMarkQPayPaid}
               onCancel={() => {
                 const pending = paymentEntries.find(
                   (entry) =>
                     entry.method === "QR" && entry.status === "pending",
                 );
-                if (pending) void onRemovePayment(pending.id);
+                if (pending) return onRemovePayment(pending.id);
               }}
             />
           )}

@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Loader2, RefreshCw } from "lucide-react";
 import type { CheckoutQPayInvoice } from "./PosCheckoutView";
@@ -8,17 +9,20 @@ interface Props {
   invoice?: CheckoutQPayInvoice | null;
   pendingId?: string;
   busy: boolean;
+  errorMessage?: string;
   onCheck: (id: string) => void;
-  onCancel: () => void;
+  onCancel: () => void | Promise<void>;
 }
 
 export function CheckoutQPayPanel({
   invoice,
   pendingId,
   busy,
+  errorMessage,
   onCheck,
   onCancel,
 }: Props) {
+  const [cancelling, setCancelling] = useState(false);
   return (
     <section aria-label="QR төлбөр" className="space-y-3 text-center">
       {invoice?.open && (invoice.qrText || invoice.qrImage) ? (
@@ -58,6 +62,7 @@ export function CheckoutQPayPanel({
           Нэхэмжлэлийн төлөв шалгаж байна…
         </div>
       ) : null}
+      {errorMessage && <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-left text-sm leading-6 text-rose-800">{errorMessage}</p>}
       {pendingId && (
         <>
           <p className="text-xs leading-5 text-slate-500">
@@ -67,7 +72,7 @@ export function CheckoutQPayPanel({
           <div className="flex justify-center gap-2">
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || cancelling}
               onClick={() => onCheck(pendingId)}
               className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-200 px-3 text-xs font-semibold hover:bg-slate-50 disabled:opacity-50"
             >
@@ -76,11 +81,16 @@ export function CheckoutQPayPanel({
             </button>
             <button
               type="button"
-              disabled={busy}
-              onClick={onCancel}
+              disabled={busy || cancelling}
+              onClick={async () => {
+                if (cancelling) return;
+                setCancelling(true);
+                try { await onCancel(); }
+                finally { setCancelling(false); }
+              }}
               className="min-h-10 rounded-lg border border-rose-200 px-3 text-xs font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
             >
-              Төлбөр цуцлах
+              {cancelling ? "Цуцалж байна…" : "Төлбөр цуцлах"}
             </button>
           </div>
         </>
