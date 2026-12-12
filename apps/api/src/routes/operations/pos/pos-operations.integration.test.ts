@@ -7,6 +7,7 @@ import express, { type Router } from "express";
 import jwt from "jsonwebtoken";
 import { prisma } from "@mgl/database";
 import { operationsFeatures } from "../../../services/pos-operations.policy";
+import { registerQrOverrideKey } from "../../../services/pos-qr-availability";
 import { paymentPreview } from "../../../services/pos-setup/pos-setup.steps";
 const database = new URL(process.env.DATABASE_URL || "http://disabled");
 const enabled =
@@ -150,7 +151,7 @@ test(
       const neighboringTerminal = await prisma.posRegister.create({ data: {
         organizationId: org.id, branchId: branch.id, name: "Other automatic till",
         isActive: true, activationStatus: "APPROVED", cardEnabled: true,
-        cardProviderType: "PUSH_ECR", cardTerminalId: "other-terminal",
+        cardProviderType: "PUSH_ECR", cardTerminalId: `other-terminal-${unique}`,
       } });
       const authHeaders = {
         Authorization: `Bearer ${jwt.sign({ userId: admin.id }, process.env.JWT_SECRET!)}`,
@@ -173,6 +174,28 @@ test(
         assert.equal((stored.providerPayload as { mode?: string }).mode, "manual-card");
         await prisma.cardPaymentAttempt.delete({ where: { id: stored.id } });
       }
+      // Historical manual tills have no provider and cardEnabled=false.
+      await prisma.posRegister.update({ where: { id: register.id }, data: {
+        cardEnabled: false, cardProviderType: null, cardTerminalId: null, terminalBridgeUrl: null,
+      } });
+      const legacyConfig = await fetch(`${base}/pos/register-config?registerId=${register.id}`, { headers: authHeaders });
+      const legacy = await legacyConfig.json();
+      assert.equal(legacy.cardPaymentMode, "MANUAL");
+      assert.equal(legacy.hasOwnCardTerminal, false);
+      assert.equal(legacy.cardProviderType, null, "manual till must not inherit the neighboring bank terminal");
+      for (const endpoint of ["authorize", "authorize-v2"]) {
+        const response = await fetch(`${base}/pos/payments/card/${endpoint}`, {
+          method: "POST", headers: authHeaders,
+          body: JSON.stringify({ registerId: register.id, amount: 1500, bridgeUrl: "http://127.0.0.1:1/stale-terminal" }),
+        });
+        assert.equal(response.status, 201, await response.clone().text());
+        const payment = await response.json();
+        assert.equal(payment.status, "APPROVED");
+        const saved = await prisma.cardPaymentAttempt.findUniqueOrThrow({ where: { id: payment.attemptId } });
+        assert.equal((saved.providerPayload as { mode?: string }).mode, "manual-card");
+        await prisma.cardPaymentAttempt.delete({ where: { id: saved.id } });
+      }
+      await prisma.posRegister.update({ where: { id: register.id }, data: { cardEnabled: true, cardProviderType: "MANUAL" } });
       await prisma.posRegister.delete({ where: { id: neighboringTerminal.id } });
       // Exercise every editable service against persisted configuration, without providers.
       await prisma.posRegister.update({
@@ -446,6 +469,8 @@ test(
               qpayEnabled: false,
             },
           });
+        const overrideKey = registerQrOverrideKey(registerId);
+        await prisma.siteSetting.upsert({ where: { key: overrideKey }, create: { key: overrideKey, value: "false" }, update: { value: "false" } });
         const blocked: Awaited<ReturnType<typeof fetch>> = await fetch(
           `${base}/pos/payments/qpay/invoice`,
           {

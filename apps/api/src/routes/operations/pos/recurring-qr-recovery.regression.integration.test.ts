@@ -7,6 +7,8 @@ import express from "express";
 import jwt from "jsonwebtoken";
 import { prisma } from "@mgl/database";
 import qpayRoutes from "./qpay.routes";
+import registerRoutes from "./registers.routes";
+import { registerQrOverrideKey } from "../../../services/pos-qr-availability";
 import salesRoutes from "./sales.routes";
 import { JWT_SECRET } from "./_shared";
 
@@ -57,16 +59,16 @@ test("failed provider cancellation cannot detach an 8300 frozen QR and recovery 
   process.env.SYSTEMQR_USERNAME = `qr-regression-${randomUUID()}`;
   process.env.SYSTEMQR_PASSWORD = "local-test-password";
   const app = express();
-  app.use(express.json(), qpayRoutes, salesRoutes);
+  app.use(express.json(), qpayRoutes, salesRoutes, registerRoutes);
   const server = createServer(app);
   const base = await listen(server);
   try {
     const key = randomUUID();
-    const organization = await prisma.organization.create({ data: { name: "Recurring QR test", slug: key, taxId: key, status: "ACTIVE" } });
+    const organization = await prisma.organization.create({ data: { name: "Recurring QR test", slug: key, taxId: key, status: "ACTIVE", qpayEnabled: true, qpayMerchantId: `merchant-${key}`, qpayInvoiceCode: "SYSTEMQR" } });
     const user = await prisma.user.create({ data: { email: `${key}@qr-regression.invalid` } });
     await prisma.organizationMember.create({ data: { organizationId: organization.id, userId: user.id, role: "STAFF", capabilities: ["POS_CASHIER"], isPrimary: true } });
     const branch = await prisma.branch.create({ data: { organizationId: organization.id, name: "Test", address: "Test" } });
-    const register = await prisma.posRegister.create({ data: { organizationId: organization.id, branchId: branch.id, name: "Test", isActive: true, activationStatus: "APPROVED", qpayEnabled: true, qpayMerchantId: `merchant-${key}`, qpayTerminalId: "SYSTEMQR" } });
+    const register = await prisma.posRegister.create({ data: { organizationId: organization.id, branchId: branch.id, name: "Test", isActive: true, activationStatus: "APPROVED", qpayEnabled: false, qpayMerchantId: null, qpayTerminalId: null } });
     const shift = await prisma.posShift.create({ data: { organizationId: organization.id, branchId: branch.id, registerId: register.id, cashierId: user.id, openingCash: 0 } });
     const product = await prisma.product.create({ data: { organizationId: organization.id, name: "8300 basket", price: 8300, stock: 1 } });
     const clientSaleId = randomUUID();
@@ -75,6 +77,19 @@ test("failed provider cancellation cannot detach an 8300 frozen QR and recovery 
     const post = (path: string, body: object, auth = headers) => fetch(`${base}${path}`, { method: "POST", headers: auth, body: JSON.stringify(body) });
     const requestId = randomUUID();
     const invoiceBody = { requestId, organizationId: organization.id, registerId: register.id, amount: 8300, checkout };
+    await t.test("legacy register uses organization QR, while explicit closure is respected", async () => {
+      const config = await fetch(`${base}/pos/register-config?registerId=${register.id}`, { headers });
+      assert.equal(config.status, 200);
+      assert.equal((await config.json() as { effectiveQpayEnabled: boolean }).effectiveQpayEnabled, true);
+      const key = registerQrOverrideKey(register.id);
+      await prisma.siteSetting.create({ data: { key, value: "false" } });
+      try {
+        const disabled = await post("/pos/payments/qpay/invoice", invoiceBody);
+        assert.equal(disabled.status, 403);
+        assert.equal((await disabled.json() as { code: string }).code, "QR_PAYMENT_DISABLED");
+        assert.equal(invoiceCalls, 0);
+      } finally { await prisma.siteSetting.delete({ where: { key } }); }
+    });
     const created = await post("/pos/payments/qpay/invoice", invoiceBody);
     assert.equal(created.status, 201, await created.clone().text());
     assert.equal((await created.json() as { invoiceId: string }).invoiceId, requestId);

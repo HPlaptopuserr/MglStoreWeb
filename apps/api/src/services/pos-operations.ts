@@ -1,3 +1,4 @@
+import { isRegisterQrEnabled, registerQrOverrideKey } from "./pos-qr-availability";
 import crypto from "node:crypto";
 import { prisma, type Prisma } from "@mgl/database";
 import {
@@ -70,6 +71,8 @@ async function configuration(db: Database, id: string) {
       orderBy: { key: "asc" },
     }),
   ]);
+  const qrSettings = await db.siteSetting.findMany({ where: { key: { in: registers.map(register => registerQrOverrideKey(register.id)) } }, orderBy: { key: "asc" } });
+  settings.push(...qrSettings);
   const values = Object.fromEntries(settings.map((s) => [s.key, s.value]));
   const revision = operationsRevision({
     organizationId: id,
@@ -449,7 +452,7 @@ export async function getOrganizationOperations(id: string) {
       "QR_PAYMENT",
       `${register.name} · QR төлбөр`,
       "QR төлбөрийн тохиргоо болон сүүлийн төлбөрийн үр дүн.",
-      register.qpayEnabled,
+      await isRegisterQrEnabled(prisma, register),
       "Банкны холболт төлбөрийн үр дүнгээр батлагдана; simulation тусдаа.",
       {
         scope: "REGISTER",
@@ -767,6 +770,10 @@ export async function changeOrganizationOperation(
           "QR_CONFIGURATION_REQUIRED",
           "Эхлээд банкны QR merchant тохируулна уу",
         );
+      if (input.key === "QR_PAYMENT") {
+        const key = registerQrOverrideKey(register.id);
+        await tx.siteSetting.upsert({ where: { key }, create: { key, value: String(input.enabled) }, update: { value: String(input.enabled) } });
+      }
       await tx.posRegister.update({
         where: { id: register.id },
         data:

@@ -1,4 +1,6 @@
+import { isRegisterQrEnabled } from "../../../services/pos-qr-availability";
 import { Router, type Router as ExpressRouter } from "express";
+import { isLegacyManualCardConfig } from "./card-terminal-config";
 import { prisma, AuditAction, InventoryReason, PaymentMethod, PosPaymentStatus, PosQPayStatus, PosActivationStatus, ShiftStatus, PosSaleStatus, CardTerminalRequestStatus } from "@mgl/database";
 import type { Prisma } from "@mgl/database";
 import { adjustStock, resolveOrgWarehouse } from "../../../services/inventory.service";
@@ -132,10 +134,10 @@ async function resolveOrganizationCardTerminalConfig(input: {
   } | null;
 }): Promise<EffectiveCardTerminalConfig> {
   const own = input.currentRegister;
-  if (own?.cardProviderType === "MANUAL") {
+  if (own && (own.cardProviderType === "MANUAL" || isLegacyManualCardConfig(own))) {
     return {
       cardEnabled: own.cardEnabled,
-      cardProviderType: "MANUAL",
+      cardProviderType: own.cardProviderType,
       cardTerminalId: null,
       terminalBridgeUrl: null,
       cardTerminalSource: null,
@@ -276,11 +278,7 @@ router.get("/pos/register-config", async (req, res) => {
     }
 
     // Merge org-level QPay availability so frontend shows accurate status
-    const org = await prisma.organization.findUnique({
-      where: { id: register.organizationId },
-      select: { qpayEnabled: true },
-    });
-    const effectiveQpayEnabled = register.qpayEnabled || (org?.qpayEnabled ?? false);
+    const effectiveQpayEnabled = await isRegisterQrEnabled(prisma, register);
 
     const { organization, ...safeRegister } = register;
     const effectiveCardTerminal = await resolveOrganizationCardTerminalConfig({

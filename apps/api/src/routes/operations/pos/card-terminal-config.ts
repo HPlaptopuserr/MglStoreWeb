@@ -11,6 +11,15 @@ const normalizeNullableString = (value: unknown) => {
 const isSupportedCardProvider = (provider: string | null | undefined) =>
   Boolean(provider && (LOCAL_BRIDGE_CARD_PROVIDERS.has(provider) || CLOUD_CARD_PROVIDERS.has(provider)));
 
+/** Older manual tills predate the explicit MANUAL provider value. */
+export const isLegacyManualCardConfig = (config: {
+  cardEnabled: boolean;
+  cardProviderType: string | null;
+  cardTerminalId: string | null;
+  terminalBridgeUrl: string | null;
+}) => !config.cardEnabled && !normalizeNullableString(config.cardProviderType) &&
+  !normalizeNullableString(config.cardTerminalId) && !normalizeNullableString(config.terminalBridgeUrl);
+
 export const isUsableCardConfig = (config: {
   cardEnabled?: boolean;
   cardProviderType?: string | null;

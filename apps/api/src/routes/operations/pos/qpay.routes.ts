@@ -1,3 +1,4 @@
+import { isRegisterQrEnabled } from "../../../services/pos-qr-availability";
 import { recordPosQrProviderResponse } from "../../../services/pos-qr-provider-response";
 import { processPosQrInvoiceLifecycle } from "../../../services/pos-qpay-lifecycle";
 import { reconcilePosQPayInvoicePayment, reconcilePosQrPayment, observePosQrReconciliation, resolveSystemQrConfig, isSystemQrAuthenticationError } from "../../../services/pos-qpay-reconciliation";
@@ -119,7 +120,7 @@ router.post(["/pos/payments/qpay/invoice", "/pos/payments/systemqr/invoice"], as
       }
 
       registerQpayConfig = {
-        qpayEnabled: register.qpayEnabled,
+        qpayEnabled: await isRegisterQrEnabled(prisma, register),
         qpayMerchantId: register.qpayMerchantId,
         qpayTerminalId: register.qpayTerminalId,
       };
@@ -263,8 +264,8 @@ router.post(["/pos/payments/qpay/invoice", "/pos/payments/systemqr/invoice"], as
         return { invoice: existing, isNew: false };
       }
       if (registerId && process.env.POS_ONBOARDING_ENABLED === "true") {
-        const current = await tx.posRegister.findUnique({ where: { id: registerId }, select: { qpayEnabled: true } });
-        if (!current?.qpayEnabled) throw toApiError(403, "Энэ кассын QR төлбөр хаалттай байна");
+        const current = await tx.posRegister.findUnique({ where: { id: registerId }, select: { id: true, organizationId: true, qpayEnabled: true, qpayMerchantId: true } });
+        if (!current || !(await isRegisterQrEnabled(tx, current))) throw toApiError(403, "Энэ кассын QR төлбөр хаалттай байна");
       }
       if (checkout) {
         if (!effectiveOrganizationId || !registerId) throw toApiError(400, "Кассын мэдээлэл дутуу байна");

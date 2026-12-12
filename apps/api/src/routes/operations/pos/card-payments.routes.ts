@@ -1,7 +1,7 @@
 import { MINU_CARD_WAIT_MS } from "@mgl/types";
 import { attemptBridgeKey, BridgePairingError, lockBridgeRegister, registerBridgeKey } from "../../../services/pos-bridge-keys";
 import androidPgwRoutes from "./android-pgw.routes";
-import { isUsableCardConfig, LOCAL_BRIDGE_CARD_PROVIDERS, resolveOrganizationCardTerminalFallback } from "./card-terminal-config";
+import { isLegacyManualCardConfig, isUsableCardConfig, LOCAL_BRIDGE_CARD_PROVIDERS, resolveOrganizationCardTerminalFallback } from "./card-terminal-config";
 import { readSignedBridgeResult, signBridgePayload } from "../../../services/android-pgw-bridge";
 import { isMissingCardRequestArchived, lockCardRequest } from "./missing-card-attempt-archive";
 import { lockOrganizationInventory } from "../../../services/vendor-inventory-warehouse.service";
@@ -135,6 +135,7 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
   let inheritedCardTerminalId: string | null = null;
   let inheritedTerminalBridgeUrl: string | null = null;
   let incompleteAutomaticCardConfig = false;
+  let manualCardConfigured = false;
   if (registerId) {
     const regForProvider = await prisma.posRegister.findUnique({
       where: { id: registerId },
@@ -150,6 +151,8 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
     if (!regForProvider) {
       return res.status(404).json({ message: "POS register олдсонгүй" });
     }
+    manualCardConfigured = isLegacyManualCardConfig(regForProvider) ||
+      (regForProvider.cardEnabled && regForProvider.cardProviderType === "MANUAL");
     // Old open tills retain the legacy integration until they load the new UI.
     // Only the v2 endpoint enables standalone cards and own-register routing.
     let effectiveCardConfig = {
@@ -158,14 +161,14 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
       cardTerminalId: regForProvider.cardTerminalId,
       terminalBridgeUrl: regForProvider.terminalBridgeUrl,
     };
-    if (!standaloneCards && effectiveCardConfig.cardProviderType !== "MANUAL" && !isUsableCardConfig(effectiveCardConfig)) {
+    if (!manualCardConfigured && !standaloneCards && effectiveCardConfig.cardProviderType !== "MANUAL" && !isUsableCardConfig(effectiveCardConfig)) {
       const fallback = await resolveOrganizationCardTerminalFallback({ organizationId: regForProvider.organizationId, currentRegisterId: registerId });
       if (fallback) effectiveCardConfig = { cardEnabled: true, ...fallback };
     }
     // Configured automatic tills never become manual because settings are broken.
     incompleteAutomaticCardConfig = effectiveCardConfig.cardEnabled && effectiveCardConfig.cardProviderType !== "MANUAL" && !isUsableCardConfig(effectiveCardConfig);
     const terminalCardEnabled = effectiveCardConfig.cardEnabled !== false;
-    cardProviderType = terminalCardEnabled ? effectiveCardConfig.cardProviderType ?? null : null;
+    cardProviderType = manualCardConfigured ? "MANUAL" : terminalCardEnabled ? effectiveCardConfig.cardProviderType ?? null : null;
     inheritedCardTerminalId = terminalCardEnabled ? effectiveCardConfig.cardTerminalId ?? null : null;
     inheritedTerminalBridgeUrl = terminalCardEnabled ? effectiveCardConfig.terminalBridgeUrl ?? null : null;
     isPushEcr = cardProviderType === "PUSH_ECR";
@@ -263,7 +266,7 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
       }
 
 
-      if ((process.env.POS_ONBOARDING_ENABLED === "true" || process.env.MGL_LOCAL_DEV === "true") && !register.cardEnabled) {
+      if ((process.env.POS_ONBOARDING_ENABLED === "true" || process.env.MGL_LOCAL_DEV === "true") && !register.cardEnabled && !manualCardConfigured) {
         observePosService(res, { organizationId: register.organizationId, registerId: register.id, service: "CARD" });
         setPosServiceFailureCode(res, "CARD_DISABLED");
         return res.status(403).json({ code: "CARD_DISABLED", message: "Энэ кассын картын төлбөр хаалттай байна" });
@@ -381,8 +384,13 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
       }
       if (registerId && process.env.POS_ONBOARDING_ENABLED === "true") {
         await lockPosDeviceRegister(tx, registerId);
-        const current = await tx.posRegister.findUnique({ where: { id: registerId }, select: { cardEnabled: true } });
-        if (!current?.cardEnabled) throw toApiError(403, "Энэ кассын картын төлбөр хаалттай байна");
+        const current = await tx.posRegister.findUnique({ where: { id: registerId }, select: {
+          cardEnabled: true, cardProviderType: true, cardTerminalId: true, terminalBridgeUrl: true,
+        } });
+        if (!current || (!current.cardEnabled && !(manualCardAttempt && isLegacyManualCardConfig(current))))
+          throw toApiError(403, "Энэ кассын картын төлбөр хаалттай байна");
+        if (manualCardAttempt && !isLegacyManualCardConfig(current) && current.cardProviderType !== "MANUAL")
+          throw toApiError(409, "Картын тохиргоо өөрчлөгдсөн байна. Кассын тохиргоог шинэчилнэ үү.");
       }
       if (await isMissingCardRequestArchived(tx, attemptId)) {
         throw toApiError(409, "Энэ картын хүсэлт серверт үүсээгүй нь шалгагдаж, тусад нь хадгалагдсан байна. Хуучин хүсэлтээр дахин төлбөр эхлүүлэхгүй.");

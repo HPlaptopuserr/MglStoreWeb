@@ -1,3 +1,4 @@
+import { registerQrOverrideKey } from "../pos-qr-availability";
 import crypto from "node:crypto";
 import {
   currentSetupPayments,
@@ -1019,6 +1020,8 @@ export async function confirmSetupPayment(
         where: { id: register.id },
         data: preview.desired,
       });
+      const qrKey = registerQrOverrideKey(register.id);
+      await tx.siteSetting.upsert({ where: { key: qrKey }, create: { key: qrKey, value: String(services.qr) }, update: { value: String(services.qr) } });
       const steps = readSteps(row.steps);
       steps.SERVICES = "COMPLETED";
       for (const key of ["DEVICE", "INTEGRATIONS", "VERIFICATION"] as const)
