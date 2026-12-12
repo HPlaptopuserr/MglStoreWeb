@@ -1,3 +1,4 @@
+import { isLegacyManualCardConfig } from "../routes/operations/pos/card-terminal-config";
 import { isRegisterQrEnabled, registerQrOverrideKey } from "./pos-qr-availability";
 import crypto from "node:crypto";
 import { prisma, type Prisma } from "@mgl/database";
@@ -460,6 +461,7 @@ export async function getOrganizationOperations(id: string) {
         actionPath: `/partners/${id}/pos-setup`,
       },
     );
+    const manualCard = register.cardProviderType === "MANUAL" || isLegacyManualCardConfig(register);
     const cardIssue = unsettledCards.find(
       (attempt) => attempt.registerId === register.id,
     );
@@ -468,17 +470,20 @@ export async function getOrganizationOperations(id: string) {
       : null;
     feature(
       "CARD",
-      `${register.name} · Карт`,
-      "Одоогийн provider-ийг солихгүйгээр картын боломжийг нээх/хаах.",
-      register.cardEnabled,
-      cardDiagnostic?.message ??
-        `Provider: ${register.cardProviderType ?? "Тохируулаагүй"}`,
+      `${register.name} · Карт${manualCard ? " · гараар" : " · терминал"}`,
+      manualCard ? "Тусдаа карт уншигчаар авсан төлбөрийг касст гараар бүртгэнэ." : "Холбогдсон карт уншигчаар төлбөр авч, терминалын хариугаар баталгаажуулна.",
+      register.cardEnabled || isLegacyManualCardConfig(register),
+      cardDiagnostic?.message ?? (manualCard
+        ? "Карт дарж төлбөрийг гараар бүртгэнэ. Касс терминал руу хүсэлт явуулахгүй."
+        : "Терминалын холболтыг Тохируулах хэсгээс шалгана."),
       {
         scope: "REGISTER",
         registerId: register.id,
         health: cardDiagnostic
           ? "ATTENTION"
-          : register.cardEnabled && bridge.hasUnresolvedOperation
+          : manualCard && (register.cardEnabled || isLegacyManualCardConfig(register))
+            ? "MANUAL"
+            : register.cardEnabled && bridge.hasUnresolvedOperation
             ? "ERROR"
             : register.cardEnabled &&
                 register.cardProviderType === "ANDROID_PGW" &&
@@ -491,7 +496,7 @@ export async function getOrganizationOperations(id: string) {
         issueCode: cardDiagnostic?.code ?? null,
         source: cardIssue
           ? "TRANSACTION"
-          : bridge.lastSeenAt
+          : manualCard ? "CONFIGURATION" : bridge.lastSeenAt
             ? "DEVICE_HEARTBEAT"
             : "NO_OBSERVATION",
         actionPath: `/partners/${id}/pos-setup`,
@@ -782,7 +787,7 @@ export async function changeOrganizationOperation(
             : input.key === "CARD"
               ? {
                   cardEnabled: input.enabled,
-                  ...(input.enabled && !register.cardProviderType
+                  ...(!register.cardProviderType
                     ? { cardProviderType: "MANUAL" }
                     : {}),
                 }

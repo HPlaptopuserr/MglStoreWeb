@@ -195,6 +195,17 @@ test(
         assert.equal((saved.providerPayload as { mode?: string }).mode, "manual-card");
         await prisma.cardPaymentAttempt.delete({ where: { id: saved.id } });
       }
+      const legacyOperations = await (await call("GET", "")).json();
+      const legacyFeature = legacyOperations.features.find((feature: { key: string; registerId?: string }) => feature.key === "CARD" && feature.registerId === register.id);
+      assert.equal(legacyFeature.enabled, true);
+      assert.equal(legacyFeature.health, "MANUAL");
+      const closedManual = await call("PATCH", "/features/CARD", { enabled: false, registerId: register.id, expectedRevision: legacyOperations.revision });
+      assert.equal(closedManual.status, 200);
+      const closedConfig = await prisma.posRegister.findUniqueOrThrow({ where: { id: register.id } });
+      assert.equal(closedConfig.cardEnabled, false);
+      assert.equal(closedConfig.cardProviderType, "MANUAL");
+      const closedPayment = await fetch(`${base}/pos/payments/card/authorize-v2`, { method: "POST", headers: authHeaders, body: JSON.stringify({ registerId: register.id, amount: 1500 }) });
+      assert.equal(closedPayment.status, 403);
       await prisma.posRegister.update({ where: { id: register.id }, data: { cardEnabled: true, cardProviderType: "MANUAL" } });
       await prisma.posRegister.delete({ where: { id: neighboringTerminal.id } });
       // Exercise every editable service against persisted configuration, without providers.

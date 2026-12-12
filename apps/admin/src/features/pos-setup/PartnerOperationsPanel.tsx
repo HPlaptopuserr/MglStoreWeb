@@ -30,6 +30,7 @@ import {
   type PartnerOperations,
 } from "./api";
 import { primaryClass, secondaryClass } from "./SetupFields";
+import { operationHealthLabel, operationIssueText } from "./operation-presentation";
 
 type FeatureGroup = "all" | "cashier" | "restaurant" | "payments" | "people";
 const groups: { key: FeatureGroup; label: string; icon: typeof Monitor }[] = [
@@ -62,6 +63,12 @@ function serviceLabel(value: string): string {
     CARD: "Карт",
     QR: "QR төлбөр",
     QPAY: "QR төлбөр",
+    QR_PAYMENT: "QR төлбөр",
+    SALES: "Борлуулалт",
+    SHIFT: "Кассын ээлж",
+    INVENTORY: "Бараа, үлдэгдэл",
+    ORDERS: "Захиалга",
+    TASKS: "Ажлын даалгавар",
     POS: "Касс",
     EBARIMT: "eBarimt",
     PRINTER: "Принтер",
@@ -96,18 +103,7 @@ function sourceLabel(value: string): string {
   return labels[value.toUpperCase()] ?? value;
 }
 function HealthBadge({ health, source }: { health: string; source?: string }) {
-  const label =
-    health === "HEALTHY" && source === "HTTP_OBSERVATION"
-      ? "Сүүлийн хүсэлт амжилттай"
-      : health === "UNPAIRED"
-        ? "Холбогдоогүй"
-        : health === "UNKNOWN"
-          ? "Мэдээлэл ирээгүй"
-          : health === "CONNECTED"
-            ? "Холбогдсон"
-            : health === "DISCONNECTED"
-              ? "Холболтгүй"
-              : displayStatus(health);
+  const label = operationHealthLabel(health, source) ?? displayStatus(health);
   const color = ["HEALTHY", "CONNECTED"].includes(health)
     ? "bg-emerald-50 text-emerald-700"
     : ["ERROR", "FAILED"].includes(health)
@@ -290,7 +286,7 @@ export function PartnerOperationsPanel({
       setData(result);
       setUpdatedAt(new Date().toISOString());
       setNotice(
-        `${change.feature.label}: ${change.enabled ? "асаалттай" : "унтраалттай"} болголоо. Одоогийн ажиллагааг ажиглалтын төлвөөс тусад нь шалгана.`,
+        `${change.feature.label}: ${change.enabled ? "нээлээ. Касс дээр ашиглаж болно." : "хаалаа. Касс дээр ашиглахгүй."}`,
       );
       setChange(null);
     } catch (cause: unknown) {
@@ -320,7 +316,6 @@ export function PartnerOperationsPanel({
   const shiftsSectionId = `operations-shifts-${organizationId}`;
   const features = (data?.features ?? []).filter(
     (feature) =>
-      feature.enabled === true &&
       (group === "all" || featureGroup(feature) === group) &&
       `${feature.label} ${feature.description} ${feature.detail}`
         .toLocaleLowerCase()
@@ -434,18 +429,18 @@ export function PartnerOperationsPanel({
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             {[
               {
-                label: "Ашиглах эрх нээлттэй",
+                label: "Асаалттай үйлчилгээ",
                 value: data.features.filter(
                   (feature) => feature.enabled === true,
                 ).length,
                 icon: Settings2,
-                note: "Энэ байгууллагад ашиглаж болох боломжууд",
+                note: "Касст ашиглахаар нээсэн боломжууд",
               },
               {
-                label: "Илэрсэн алдаа, анхааруулга",
+                label: "Шалгах шаардлагатай",
                 value: issueCount,
                 icon: AlertCircle,
-                note: `${data.features.filter((feature) => feature.enabled === true && feature.health === "UNKNOWN").length} үйлчилгээний ажиллагаа тодорхойгүй`,
+                note: "Төлбөр, холболтын анхааруулгатай үйлчилгээ",
               },
               {
                 label: "Нээлттэй кассын ээлж",
@@ -484,11 +479,10 @@ export function PartnerOperationsPanel({
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h3 className="font-semibold text-slate-900">
-                    Нээлттэй үйлчилгээнүүд
+                    Кассын үйлчилгээний тохиргоо
                   </h3>
                   <p className="mt-1 text-xs text-slate-500">
-                    Ашиглах эрх нь нээлттэй үйлчилгээнүүд. Кассын ээлж болон
-                    холболтын төлөвийг тусад нь харуулна.
+                    Үйлчилгээ бүрийг эндээс нээж, хаана. Асаалттай эсэх, холболт, төлбөрийн анхааруулгыг тусад нь харуулна.
                   </p>
                 </div>
                 <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
@@ -519,7 +513,7 @@ export function PartnerOperationsPanel({
                       setAddServicesOpen(true);
                     }}
                   >
-                    <Plus size={15} /> Үйлчилгээ нэмэх
+                    <Plus size={15} /> Хаалттай үйлчилгээг нээх
                     <span className="rounded-md bg-white/15 px-1.5 py-0.5 text-[11px] tabular-nums">
                       {availableFeatures.length}
                     </span>
@@ -555,13 +549,13 @@ export function PartnerOperationsPanel({
                       Үйлчилгээ
                     </th>
                     <th scope="col" className="px-3 py-2.5">
-                      Ашиглах эрх
+                      Касст ашиглах
                     </th>
                     <th scope="col" className="px-3 py-2.5">
-                      Холболт / ажиллагаа
+                      Одоогийн төлөв
                     </th>
                     <th scope="col" className="px-3 py-2.5">
-                      Мэдээлэл ирсэн цаг
+                      Сүүлд шалгасан
                     </th>
                     <th scope="col" className="px-5 py-2.5 text-right">
                       Удирдлага
@@ -614,7 +608,7 @@ export function PartnerOperationsPanel({
                             className="w-[38%] px-5 py-3 font-normal"
                           >
                             <p className="text-sm font-semibold text-slate-900">
-                              {feature.label}
+                              {feature.label.replace("Bridge / agent", "Төхөөрөмжийн холболт")}
                             </p>
                             {shiftMode && (
                               <p className="mt-1 text-[11px] text-slate-500">
@@ -634,6 +628,7 @@ export function PartnerOperationsPanel({
                                   </p>
                                 )}
                                 <p>{feature.description}</p>
+                                {feature.issueCode && <p className="text-[11px] text-slate-400">Тусламжийн код: <code>{feature.issueCode}</code></p>}
                                 <p className="text-slate-600">
                                   {feature.detail}
                                 </p>
@@ -648,7 +643,7 @@ export function PartnerOperationsPanel({
                               <span
                                 className={`inline-flex rounded-full px-2 py-0.5 text-[11px] font-medium ${feature.enabled ? "bg-indigo-50 text-indigo-700" : "bg-slate-100 text-slate-500"}`}
                               >
-                                {feature.enabled ? "Нээлттэй" : "Хаалттай"}
+                                {feature.editable ? (feature.enabled ? "Асаалттай" : "Унтраалттай") : "Зөвхөн төлөв"}
                               </span>
                             ) : (
                               <span className="text-xs text-slate-400">—</span>
@@ -660,15 +655,16 @@ export function PartnerOperationsPanel({
                               source={feature.source}
                             />
                             {feature.issueCode && (
-                              <p className="mt-1 max-w-40 break-words text-[11px] font-medium text-rose-700">
-                                {feature.issueCode}
-                              </p>
+                              <div className="mt-2 max-w-64 space-y-1 text-xs leading-relaxed text-amber-900">
+                                <p className="font-medium">{operationIssueText(feature.issueCode, feature.detail).title}</p>
+                                <p className="text-[11px] text-slate-600">{operationIssueText(feature.issueCode, feature.detail).action}</p>
+                              </div>
                             )}
                           </td>
                           <td className="whitespace-nowrap px-3 py-3 text-[11px] text-slate-500">
                             {feature.observedAt
                               ? displayTime(feature.observedAt)
-                              : "Мэдээлэл ирээгүй"}
+                              : "Шалгагдаагүй"}
                           </td>
                           <td className="px-5 py-3">
                             <div className="flex items-center justify-end gap-3 whitespace-nowrap">
@@ -1166,7 +1162,7 @@ export function PartnerOperationsPanel({
               </p>
             )}
             <p className="mt-3 text-xs text-slate-400">
-              Ажиллагааны төлөвийг шинэ тохиргооноос тусад нь ажиглана.
+              Кассын тохиргоо хадгалагдана. Төлбөрийн үр дүнг кассын гүйлгээнээс шалгана.
             </p>
             <div className="mt-6 flex justify-end gap-2">
               <button
