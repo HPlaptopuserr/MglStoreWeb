@@ -75,6 +75,7 @@ afterEach(() => {
   mock.restoreAll();
 });
 beforeEach(() => {
+  stub(prisma.siteSetting, "findUnique", async () => null);
   stub(prisma.organization, "findUnique", async () => ({ businessPosEnabled: true }));
   stub(prisma.user, "findUnique", async () => ({
     id: "owner",
@@ -234,6 +235,9 @@ test("owner reconciliation preserves the cashier and records the closer and vari
     (audit.mock.calls[0]?.arguments[0] as Prisma.AuditLogCreateArgs).data.meta,
     {
       event: "POS_SHIFT_CLOSED",
+      unsettledPayments: { cardCount: 0, qrCount: 0 },
+      paymentReconciliationRequired: false,
+      financialStateUnchanged: true,
       shiftId: shift.id,
       registerId: "register",
       organizationId: "store",
@@ -584,19 +588,28 @@ test("explicit retail shift context keeps the mode filter", async () => {
 for (const counts of [
   { cardCount: 1n, qrCount: 0n },
   { cardCount: 0n, qrCount: 2n },
+  { cardCount: 1n, qrCount: 2n },
 ]) {
-  test(`retail shift closure preserves unresolved bank payments (${counts.cardCount} card, ${counts.qrCount} QR)`, async () => {
+  test(`retail shift closes while retaining unresolved payments (${counts.cardCount} card, ${counts.qrCount} QR)`, async () => {
     stub(prisma, "$queryRaw", async (query: TemplateStringsArray) =>
       query.join("").includes('FROM "CardPaymentAttempt"') ? [counts] : [],
     );
-    const update = stub(prisma.posShift, "update", async () => {
-      throw new Error("An unsettled shift must remain open");
-    });
+    const update = stub(prisma.posShift, "update", async () => ({ ...shift, status: "CLOSED", closedAt: new Date(), closingCash: 1000 }));
+    const audit = stub(prisma.auditLog, "create", async () => ({ id: "close-audit" }));
+    const cardWrite = stub(prisma.cardPaymentAttempt, "updateMany", async () => { throw new Error("Do not change bank payments"); });
+    const qrWrite = stub(prisma.qPayInvoice, "updateMany", async () => { throw new Error("Do not change bank payments"); });
     const response = await close({ shiftId: shift.id, closingCash: 1000, note: "Reconcile shift" });
-    assert.equal(response.status, 409);
-    const body: unknown = await response.json();
-    assert.ok(body && typeof body === "object" && "message" in body);
-    assert.match(String(body.message), /борлуулалттай холбогдоогүй/);
-    assert.equal(update.mock.callCount(), 0);
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).status, "CLOSED");
+    assert.equal(update.mock.callCount(), 1);
+    const data = (update.mock.calls[0]?.arguments[0] as Prisma.PosShiftUpdateArgs).data;
+    assert.equal(data.expectedCash, 1000);
+    assert.equal(data.cashDifference, 0);
+    const meta = (audit.mock.calls[0]?.arguments[0] as Prisma.AuditLogCreateArgs).data.meta as Record<string, unknown>;
+    assert.deepEqual(meta.unsettledPayments, { cardCount: Number(counts.cardCount), qrCount: Number(counts.qrCount) });
+    assert.equal(meta.paymentReconciliationRequired, true);
+    assert.equal(meta.financialStateUnchanged, true);
+    assert.equal(cardWrite.mock.callCount(), 0);
+    assert.equal(qrWrite.mock.callCount(), 0);
   });
 }

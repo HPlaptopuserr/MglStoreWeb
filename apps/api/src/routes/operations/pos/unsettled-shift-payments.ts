@@ -8,10 +8,9 @@ type ShiftPaymentScope = {
   openedAt: Date;
 };
 
-/** Legacy evidence is scoped to this cashier's current register session only.
- * Paid QR always blocks. Only an immutable, scoped provider-unpaid review from
- * the payment lifecycle worker can release an expired invoice from this guard.
- * Shift closure itself never contacts a payment provider or resolves invoices. */
+/** Read-only reconciliation summary scoped to the original cashier and register.
+ * Shift closure records this evidence without contacting providers or resolving payments.
+ * An immutable provider-unpaid review excludes expired QR invoices from the summary. */
 export async function loadUnsettledShiftPayments(
   tx: Pick<Prisma.TransactionClient, "$queryRaw">,
   shift: ShiftPaymentScope,

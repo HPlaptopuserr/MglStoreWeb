@@ -557,20 +557,17 @@ router.post("/pos/shifts/close", async (req, res) => {
           throw toApiError(409, "Ээлж аль хэдийн хаагдсан");
         }
 
+        // Closing a shift must not wait for bank/terminal reconciliation.
+        // Keep unresolved payment evidence intact and record it with the close audit.
+        let unsettledPayments = { cardCount: 0, qrCount: 0 };
         if (shift.mode === "RETAIL" && shift.registerId) {
-          const unresolved = await loadUnsettledShiftPayments(tx, {
+          unsettledPayments = await loadUnsettledShiftPayments(tx, {
             id: shift.id,
             organizationId: shift.organizationId,
             registerId: shift.registerId,
             cashierId: shift.cashierId,
             openedAt: shift.openedAt,
           });
-          if (unresolved.cardCount || unresolved.qrCount) {
-            throw toApiError(
-              409,
-              `Энэ ээлжид борлуулалттай холбогдоогүй картын ${unresolved.cardCount}, QR ${unresolved.qrCount} төлбөр байна. Төлөвийг шалгаж, борлуулалтаа дуусгах эсвэл төлөгдөөгүй төлбөрийг баталгаатай цуцалсны дараа ээлжээ хаана уу.`,
-            );
-          }
         }
 
         if (
@@ -658,6 +655,9 @@ router.post("/pos/shifts/close", async (req, res) => {
             ip: req.ip,
             meta: {
               event: "POS_SHIFT_CLOSED",
+              unsettledPayments,
+              paymentReconciliationRequired: unsettledPayments.cardCount > 0 || unsettledPayments.qrCount > 0,
+              financialStateUnchanged: true,
               shiftId: shift.id,
               registerId: shift.registerId,
               organizationId: shift.organizationId,
