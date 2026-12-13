@@ -18,7 +18,7 @@ export function waitForClientBridgePayment({
   charge,
   getStatus,
   intervalMs = 1_000,
-  waitMs = 140_000,
+  waitMs = 30_000,
 }: Options): Promise<CardAttempt> {
   return new Promise((resolve, reject) => {
     let settled = false;

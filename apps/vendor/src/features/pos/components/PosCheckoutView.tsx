@@ -91,6 +91,8 @@ export type PosCheckoutProps = {
   paymentFeedback?: PaymentFeedback;
   onCheckCard?: (id: string) => void;
   onArchivePaidCardCheckout?: () => void;
+  onAbandonPendingCardCheckout?: () => Promise<void>;
+  abandonPendingCardDisabled?: boolean;
   onDeferPendingQrCheckout?: () => void | Promise<void>;
   deferPendingQrDisabled?: boolean;
   qrActionDisabled?: boolean;
@@ -193,6 +195,8 @@ export function PosCheckoutView({
   paymentFeedback = {},
   onCheckCard,
   onArchivePaidCardCheckout,
+  onAbandonPendingCardCheckout,
+  abandonPendingCardDisabled = false,
   onDeferPendingQrCheckout,
   deferPendingQrDisabled = false,
   qrActionDisabled,
@@ -641,6 +645,13 @@ export function PosCheckoutView({
 
           {/* Action buttons */}
           <div className="space-y-2 shrink-0">
+            {onAbandonPendingCardCheckout && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
+              <p className="mb-2 text-xs text-amber-900">Терминалын хариу ирээгүй. Энэ захиалгыг хадгалаад дараагийн үйлчлүүлэгч авна. Өмнөх төлбөрийг дахин уншуулахгүй, дараа нь тулгаж шалгана.</p>
+              <button type="button" onClick={() => void onAbandonPendingCardCheckout()} disabled={abandonPendingCardDisabled || archivingPaidCardCheckout}
+                className="min-h-11 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm font-semibold text-amber-950 hover:bg-amber-100 disabled:opacity-50">
+                {archivingPaidCardCheckout ? "Захиалгыг хадгалж байна…" : "Захиалгыг орхиод шинээр эхлүүлэх"}
+              </button>
+            </div>}
             {onArchivePaidCardCheckout && <div className="rounded-xl border border-amber-200 bg-amber-50 p-3">
               <p className="mb-2 text-xs text-amber-900">Энэ сагсны төлбөр авсан. Борлуулалтыг дараа нь тулгаж шалгахаар хадгалж, шинэ үйлчлүүлэгч авна.</p>
               <button type="button" onClick={onArchivePaidCardCheckout} disabled={disabled || archivingPaidCardCheckout}

@@ -6,6 +6,11 @@ export function canArchivePaidCardCheckout(entries: CheckoutPaymentEntry[]): boo
     entry.status === "confirmed" && Boolean(entry.attemptId) && Number.isFinite(entry.amount) && entry.amount > 0);
 }
 
+export function canArchivePendingCardCheckout(entries: CheckoutPaymentEntry[]): boolean {
+  return entries.length === 1 && entries[0]?.method === "CARD" && entries[0].status === "pending" &&
+    Boolean(entries[0].attemptId) && Number.isFinite(entries[0].amount) && entries[0].amount > 0;
+}
+
 /** Keep the exact basket on the server and in local storage before releasing its active slot. */
 export async function archivePaidCardCheckout(input: {
   organizationId: string;
@@ -13,6 +18,7 @@ export async function archivePaidCardCheckout(input: {
   clientSaleId: string;
   archive: (snapshot: string) => Promise<{ archiveId: string }>;
   storage?: Storage;
+  pending?: boolean;
 }): Promise<string> {
   const storage = input.storage ?? window.localStorage;
   const key = checkoutRecoveryStorageKey(input.organizationId, input.registerId);
@@ -20,8 +26,8 @@ export async function archivePaidCardCheckout(input: {
     const snapshot = storage.getItem(key);
     const saved = snapshot ? parseQPayCheckoutSnapshot(snapshot, input.registerId) : null;
     if (!snapshot || !saved || saved.clientSaleId !== input.clientSaleId || saved.registerId !== input.registerId ||
-        !saved.cart?.length || saved.creditRepayment || saved.qpayModal || !canArchivePaidCardCheckout(saved.paymentEntries))
-      throw new Error("Төлөгдсөн сагсны мэдээлэл өөрчлөгдсөн байна. Дахин шалгана уу.");
+        !saved.cart?.length || saved.creditRepayment || saved.qpayModal || !(input.pending ? canArchivePendingCardCheckout(saved.paymentEntries) : canArchivePaidCardCheckout(saved.paymentEntries)))
+      throw new Error("Сагсны мэдээлэл өөрчлөгдсөн байна. Дахин шалгана уу.");
     const { archiveId } = await input.archive(snapshot);
     if (!archiveId?.trim()) throw new Error("Сагс серверт хадгалагдсан нь батлагдаагүй.");
     if (storage.getItem(key) !== snapshot) throw new Error("Сагс өөр цонхонд өөрчлөгдсөн байна. Дахин шалгана уу.");

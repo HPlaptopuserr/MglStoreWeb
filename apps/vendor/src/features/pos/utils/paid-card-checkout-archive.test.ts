@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { archivePaidCardCheckout, canArchivePaidCardCheckout } from "./paid-card-checkout-archive";
+import { archivePaidCardCheckout, canArchivePaidCardCheckout, canArchivePendingCardCheckout } from "./paid-card-checkout-archive";
 import { checkoutRecoveryStorageKey, type QPayCheckoutRecovery } from "./qpay-checkout-recovery";
 class MemoryStorage implements Storage {
   private values = new Map<string, string>();
@@ -63,4 +63,23 @@ test("only confirmed card payments can be set aside", () => {
   assert.equal(canArchivePaidCardCheckout([]), false);
   assert.equal(canArchivePaidCardCheckout([{ ...recovery.paymentEntries[0], status: "pending" }]), false);
   assert.equal(canArchivePaidCardCheckout([{ ...recovery.paymentEntries[0], method: "CASH" }]), false);
+});
+
+test("a single pending card can release its active slot only after server archival", async () => {
+  const storage = prepare();
+  const saved = { ...recovery, paymentEntries: [{ ...recovery.paymentEntries[0]!, status: "pending" as const }] };
+  const original = JSON.stringify(saved);
+  storage.setItem(key, original);
+  assert.equal(canArchivePendingCardCheckout(saved.paymentEntries), true);
+  assert.equal(canArchivePendingCardCheckout(recovery.paymentEntries), false);
+  assert.equal(canArchivePendingCardCheckout([...saved.paymentEntries, ...saved.paymentEntries]), false);
+  const input = { organizationId: "org", registerId: "register", clientSaleId: "sale", storage, pending: true };
+  await assert.rejects(archivePaidCardCheckout({ ...input, archive: async () => { throw new Error("offline"); } }));
+  assert.equal(storage.getItem(key), original);
+  await archivePaidCardCheckout({ ...input, archive: async snapshot => {
+    assert.equal(snapshot, original);
+    return { archiveId: "pending-proof" };
+  } });
+  assert.equal(storage.getItem(key), null);
+  assert.equal(storage.getItem(`${key}:archived:pending-proof`), original);
 });

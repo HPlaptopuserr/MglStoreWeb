@@ -41,6 +41,7 @@ after(async () => { await new Promise<void>(resolve => server.close(() => resolv
 afterEach(() => { while (restores.length) restores.pop()?.(); });
 beforeEach(() => {
   registerOrg = "org-a";
+  stub(prisma.organization, "findUnique", async () => null);
   existingArchive = null;
   archiveFails = false;
   writes = [];
@@ -208,5 +209,31 @@ test("paid archival rejects pending, missing, consumed, mismatched and mixed pay
   assert.equal((await post(paidBody)).status, 409, "payment unavailable or already consumed");
   stub(prisma.cardPaymentAttempt, "findFirst", async () => ({ amount: 7000 }));
   assert.equal((await post(paidBody)).status, 409);
+  assert.equal(writes.length, 0);
+});
+
+const pendingCardBody = { ...paidBody, reason: "PENDING_CARD_CHECKOUT", snapshot: JSON.stringify({
+  ...JSON.parse(paidBody.snapshot), paymentEntries: [{ method: "CARD", status: "pending", amount: 7040, attemptId: "waiting" }],
+}) };
+test("pending card order can be archived without approval, cancellation or consumption", async () => {
+  stub(prisma.cardPaymentAttempt, "findFirst", async ({ where }: { where: Record<string, unknown> }) => {
+    assert.deepEqual(where, { id: "waiting", organizationId: "org-a", registerId: "register-a", status: "PENDING", consumedAt: null, saleReference: null });
+    return { amount: 7040 };
+  });
+  assert.equal((await post(pendingCardBody)).status, 200);
+  const meta = writes[0].meta as Record<string, unknown>;
+  assert.equal(meta.snapshot, pendingCardBody.snapshot);
+  assert.equal(meta.financialStateUnchanged, true);
+});
+test("pending archive rejects changed, foreign, paid, missing and mixed payment evidence", async () => {
+  assert.equal((await post(pendingCardBody)).status, 409);
+  stub(prisma.cardPaymentAttempt, "findFirst", async () => ({ amount: 1 }));
+  assert.equal((await post(pendingCardBody)).status, 409);
+  const saved = JSON.parse(pendingCardBody.snapshot);
+  for (const snapshot of [
+    { ...saved, paymentEntries: [...saved.paymentEntries, ...saved.paymentEntries] },
+    { ...saved, paymentEntries: [{ ...saved.paymentEntries[0], status: "confirmed" }] },
+    { ...saved, creditRepayment: { amount: 100 } },
+  ]) assert.equal((await post({ ...pendingCardBody, snapshot: JSON.stringify(snapshot) })).status, 409);
   assert.equal(writes.length, 0);
 });

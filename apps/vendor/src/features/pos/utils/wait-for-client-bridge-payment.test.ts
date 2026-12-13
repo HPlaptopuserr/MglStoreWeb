@@ -174,3 +174,24 @@ test("aborted caller never dispatches a purchase", async () => {
   );
   assert.equal(purchases, 0);
 });
+
+test("an unanswered terminal releases the UI wait after 30 seconds without aborting its purchase", async () => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  const controller = new AbortController();
+  const purchase = deferred<CardAttempt>();
+  let purchases = 0;
+  try {
+    const waiting = waitForClientBridgePayment({ attempt: pending, signal: controller.signal,
+      charge: () => { purchases++; return purchase.promise; },
+      getStatus: async () => pending,
+    });
+    mock.timers.tick(30_000);
+    const result = await waiting;
+    assert.equal(result.status, "PENDING");
+    assert.equal(controller.signal.aborted, false);
+    assert.equal(purchases, 1);
+    purchase.resolve({ ...pending, status: "APPROVED" });
+    await Promise.resolve();
+    assert.equal(result.status, "PENDING");
+  } finally { mock.timers.reset(); }
+});

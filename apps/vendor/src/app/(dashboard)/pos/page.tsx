@@ -1,5 +1,5 @@
 "use client";
-import { archivePaidCardCheckout, canArchivePaidCardCheckout } from "@/features/pos/utils/paid-card-checkout-archive";
+import { archivePaidCardCheckout, canArchivePaidCardCheckout, canArchivePendingCardCheckout } from "@/features/pos/utils/paid-card-checkout-archive";
 
 import { resolveMissingQrCancellationTarget } from "@/features/pos/utils/missing-qr-cancellation";
 import { issueClaimedQrFiscalReceipt } from "@/features/pos/utils/qr-fiscal-recovery";
@@ -1893,10 +1893,10 @@ export default function PosDemoPage() {
     clientSaleIdRef.current = null;
   };
 
-  const archiveCurrentPaidCardCheckout = async () => {
+  const archiveCurrentPaidCardCheckout = async (pending = false) => {
     if (deferringCheckoutRef.current || saleLoading || autoFinalizing || isCardProcessing ||
         !registerConfig || !clientSaleIdRef.current || selectedCreditRepayment ||
-        !canArchivePaidCardCheckout(paymentEntries)) return;
+        !(pending ? canArchivePendingCardCheckout(paymentEntries) : canArchivePaidCardCheckout(paymentEntries))) return;
     deferringCheckoutRef.current = true;
     setDeferringCheckout(true);
     setAutoCheckoutActive(false);
@@ -1906,16 +1906,17 @@ export default function PosDemoPage() {
     }
     try {
       const clientSaleId = clientSaleIdRef.current;
-      const archiveId = await archivePaidCardCheckout({ organizationId, registerId: registerConfig.id, clientSaleId,
+      const archiveId = await archivePaidCardCheckout({ organizationId, registerId: registerConfig.id, clientSaleId, pending,
         archive: snapshot => posRequest<{ archiveId: string }>("/pos/payments/recovery/archive", {
-          method: "POST", body: { organizationId, registerId: registerConfig.id, clientSaleId, snapshot, reason: "PAID_CARD_CHECKOUT" },
+          method: "POST", signal: AbortSignal.timeout(15_000), body: { organizationId, registerId: registerConfig.id, clientSaleId, snapshot, reason: pending ? "PENDING_CARD_CHECKOUT" : "PAID_CARD_CHECKOUT" },
         }),
       });
+      if (clientSaleIdRef.current !== clientSaleId) return;
       resetCreditRepaymentMode();
       dispatch({ type: "clear-cart" });
       setView("register");
       setScanStatus("idle");
-      setScanMessage(`Төлөгдсөн сагсыг тусад нь хадгаллаа. Дараагийн борлуулалтаа эхлүүлнэ үү. Лавлах: ${archiveId}`);
+      setScanMessage(`Өмнөх картын захиалгыг тусад нь хадгаллаа. Дараагийн борлуулалтаа эхлүүлнэ үү. Лавлах: ${archiveId}`);
     } catch (error: unknown) {
       setScanStatus("not-found");
       setScanMessage(error instanceof Error ? error.message : "Сагсыг тусад нь хадгалж чадсангүй.");
@@ -3390,6 +3391,10 @@ export default function PosDemoPage() {
   };
 
   const cancelCheckoutAndClearCart = async () => {
+    if (!isCardProcessing && !cardPaymentRunRef.current && !selectedCreditRepayment && canArchivePendingCardCheckout(paymentEntries)) {
+      await archiveCurrentPaidCardCheckout(true);
+      return;
+    }
     if (canDeferPendingQrCheckout(paymentEntries, Boolean(selectedCreditRepayment))) {
       await deferCurrentPendingQrCheckout();
       return;
@@ -4824,6 +4829,9 @@ export default function PosDemoPage() {
             await addPaymentEntry("CASH", amount, undefined, cash);
             setAutoCheckoutActive(true);
           }}
+          onAbandonPendingCardCheckout={!selectedCreditRepayment && !qpayModal && canArchivePendingCardCheckout(paymentEntries)
+            ? () => archiveCurrentPaidCardCheckout(true) : undefined}
+          abandonPendingCardDisabled={qpayCreating || saleLoading || autoFinalizing || isCardProcessing || creditRepaymentSubmitting}
           onArchivePaidCardCheckout={!selectedCreditRepayment && !qpayModal && canArchivePaidCardCheckout(paymentEntries)
             ? () => { void archiveCurrentPaidCardCheckout(); } : undefined}
           qrActionDisabled={qpayCreating || saleLoading || autoFinalizing || isCardProcessing || methodSwitch.resolving}
