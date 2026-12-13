@@ -488,7 +488,10 @@ router.post("/pos/payments/qpay/review", async (req, res) => {
           String(latestPayload.providerInvoiceId || "").trim())) throw new Error("QR creation completed");
       const payload = (current.webhookPayload || {}) as Prisma.JsonObject;
       if (typeof payload.reviewArchiveId === "string") return payload.reviewArchiveId;
+      // A final decline from an earlier card-to-QR switch is not an unresolved payment.
+      // Pending, failed/unknown and approved attempts still belong to the original checkout.
       const cards = await tx.cardPaymentAttempt.count({ where: { organizationId: invoice.organizationId,
+        status: { not: PosPaymentStatus.DECLINED },
         providerPayload: { path: ["checkout", "clientSaleId"], equals: checkout.clientSaleId } } });
       const otherQr = await tx.qPayInvoice.count({ where: { organizationId: invoice.organizationId, id: { not: id },
         webhookPayload: { path: ["checkout", "clientSaleId"], equals: checkout.clientSaleId } } });

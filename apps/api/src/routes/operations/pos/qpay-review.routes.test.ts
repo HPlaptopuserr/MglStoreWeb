@@ -158,3 +158,28 @@ test("deferral never removes a payment that is paid or changes concurrently", as
   assert.equal((await post(false, true)).status, 503);
   assert.equal(writes.length, 0);
 });
+
+test("a final declined card from card-to-QR switching does not block QR deferral", async () => {
+  status = currentStatus = "PENDING";
+  providerFails = true;
+  stub(prisma.cardPaymentAttempt, "count", async ({ where }: { where: Record<string, unknown> }) => {
+    assert.deepEqual(where.status, { not: "DECLINED" });
+    assert.equal(where.organizationId, "org");
+    assert.deepEqual(where.providerPayload, { path: ["checkout", "clientSaleId"], equals: "sale" });
+    return 0;
+  });
+  assert.equal((await post(false, true)).status, 200);
+  assert.deepEqual(Object.keys(writes[1]), ["webhookPayload"]);
+  assert.equal((writes[1].webhookPayload as Record<string, unknown>).providerCancellationConfirmed, undefined);
+});
+test("pending, unknown and approved card evidence still blocks single-QR archival", async () => {
+  status = currentStatus = "PENDING";
+  for (const cardStatus of ["PENDING", "FAILED", "APPROVED"]) {
+    stub(prisma.cardPaymentAttempt, "count", async ({ where }: { where: Record<string, unknown> }) => {
+      assert.deepEqual(where.status, { not: "DECLINED" });
+      return cardStatus !== "DECLINED" ? 1 : 0;
+    });
+    assert.equal((await post(false, true)).status, 503);
+    assert.equal(writes.length, 0);
+  }
+});
