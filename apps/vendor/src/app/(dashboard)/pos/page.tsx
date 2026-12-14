@@ -3268,6 +3268,10 @@ export default function PosDemoPage() {
   const removePaymentEntry = async (id: string) => {
     const target = paymentEntries.find(item => item.id === id);
     if (!target || paymentRemovalRef.current.has(id)) return;
+    if (target.method === "QR" && canDeferPendingQrCheckout(paymentEntries, Boolean(selectedCreditRepayment))) {
+      await deferCurrentPendingQrCheckout();
+      return;
+    }
     if (target.method === "CARD" && target.status === "pending" && target.attemptId) {
       setScanMessage("Картын төлбөрийн эцсийн төлөв тодорхойгүй тул устгах боломжгүй. Терминалын төлөвийг шалгана уу.");
       return;

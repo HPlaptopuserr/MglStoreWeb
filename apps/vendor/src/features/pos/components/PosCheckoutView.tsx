@@ -599,7 +599,8 @@ export function PosCheckoutView({
 
           {confirmedTotal > 0 && <CheckoutPaymentNotice paid={confirmedTotal} remaining={remaining} blocker={finalizationBlocker} />}
 
-          <CheckoutPaymentLedger entries={paymentEntries} remaining={remaining} disabled={disabled} onCheckQr={onMarkQPayPaid} onCheckCard={onCheckCard} feedback={paymentFeedback} onRemove={onRemovePayment} />
+          <CheckoutPaymentLedger entries={paymentEntries} remaining={remaining} disabled={disabled} onCheckQr={onMarkQPayPaid} onCheckCard={onCheckCard} feedback={paymentFeedback} onRemove={onRemovePayment}
+            onAbandonQrOrder={onDeferPendingQrCheckout} abandonQrDisabled={deferPendingQrDisabled || archivingPaidCardCheckout} />
 
           {/* Totals card */}
           <div className="shrink-0 space-y-2.5 rounded-2xl border border-slate-300 bg-white px-6 py-5 max-[1500px]:space-y-2 max-[1500px]:px-4 max-[1500px]:py-4 [@media(max-height:850px)]:py-3">

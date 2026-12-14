@@ -16,6 +16,8 @@ interface Props {
   onCheckCard?: (id: string) => void;
   feedback?: PaymentFeedback;
   onRemove: (id: string) => void | Promise<void>;
+  onAbandonQrOrder?: () => void | Promise<void>;
+  abandonQrDisabled?: boolean;
 }
 
 export function CheckoutPaymentLedger({
@@ -26,6 +28,8 @@ export function CheckoutPaymentLedger({
   onCheckCard,
   feedback,
   onRemove,
+  onAbandonQrOrder,
+  abandonQrDisabled = false,
 }: Props) {
   const confirmed = entries.filter((entry) => entry.status === "confirmed");
   const paid =
@@ -50,6 +54,7 @@ export function CheckoutPaymentLedger({
       ) : (
         <ul className="space-y-2">
           {entries.map((entry) => {
+            const abandonQr = entry.method === "QR" && entry.status === "pending" && Boolean(onAbandonQrOrder);
             const bankConfirmed =
               entry.status === "confirmed" &&
               (entry.method === "CARD" || entry.method === "QR");
@@ -139,16 +144,17 @@ export function CheckoutPaymentLedger({
                     <button
                       type="button"
                       disabled={
-                        disabled ||
+                        abandonQr ? abandonQrDisabled : disabled ||
                         (entry.method === "CARD" && entry.status === "pending")
                       }
                       onClick={() => {
+                        if (abandonQr && onAbandonQrOrder) { void onAbandonQrOrder(); return; }
                         void onRemove(entry.id);
                       }}
-                      aria-label={`${label} ${formatMoney(entry.amount)} ${entry.method === "QR" ? "цуцлах" : "устгах"}`}
+                      aria-label={abandonQr ? "Захиалгыг орхиод шинээр эхлүүлэх" : `${label} ${formatMoney(entry.amount)} ${entry.method === "QR" ? "цуцлах" : "устгах"}`}
                       className="min-h-8 rounded-lg border border-slate-200 px-3 text-xs font-semibold text-slate-600 transition hover:border-rose-300 hover:bg-rose-50 focus-visible:outline-2 focus-visible:outline-blue-600 disabled:opacity-50"
                     >
-                      {entry.method === "QR" ? "QR цуцлах" : "Устгах"}
+                      {abandonQr ? "Захиалгыг орхиод шинээр эхлүүлэх" : entry.method === "QR" ? "QR цуцлах" : "Устгах"}
                     </button>
                   </div>
                 )}
