@@ -1,11 +1,12 @@
 import { Router, type Router as ExpressRouter } from "express";
-import { prisma, type Prisma } from "@mgl/database";
+import { prisma } from "@mgl/database";
 import { timeRequestKinds, type WorkforceRequest } from "@mgl/types";
 import {
   workforceAccess,
   assertWorkforceScope,
   WorkforceError,
 } from "../../services/workforce/access";
+import { applyAttendance } from "../../services/workforce/request-attendance";
 import { wallNow, wallToInstant } from "../../services/workforce/calculation";
 import {
   object,
@@ -55,7 +56,8 @@ requestsRouter.post(
       throw new WorkforceError(400, "Ирэх/явах чиглэл сонгоно уу");
     if (
       ["REMOTE", "CORRECTION"].includes(kind) &&
-      +(direction === "OUT" ? to : from) > Date.now() + 120000
+      +(direction === "OUT" || kind === "CORRECTION" ? to : from) >
+        Date.now() + 120000
     )
       throw new WorkforceError(400, "Ирцийн цаг ирээдүйд байж болохгүй");
     const result = await prisma.$transaction(async (tx) => {
@@ -112,102 +114,6 @@ requestsRouter.post(
     res.status(201).json(result);
   }),
 );
-async function applyAttendance(
-  tx: Prisma.TransactionClient,
-  request: {
-    userId: string;
-    organizationId: string;
-    kind: string;
-    direction: string | null;
-    zoneId: string | null;
-    recordId: string | null;
-    from: Date;
-    to: Date;
-    note: string;
-  },
-) {
-  if (!["REMOTE", "CORRECTION"].includes(request.kind)) return;
-  const when = request.direction === "OUT" ? request.to : request.from;
-  const record = request.recordId
-    ? await tx.attendanceRecord.findFirst({
-        where: {
-          id: request.recordId,
-          userId: request.userId,
-          organizationId: request.organizationId,
-        },
-      })
-    : await tx.attendanceRecord.findFirst({
-        where: {
-          userId: request.userId,
-          organizationId: request.organizationId,
-          clockOut: null,
-        },
-        orderBy: { clockIn: "desc" },
-      });
-  if (request.direction === "OUT") {
-    if (!record)
-      throw new WorkforceError(
-        409,
-        "Явах цаг нөхөх нээлттэй бүртгэл олдсонгүй",
-      );
-    if (when < record.clockIn)
-      throw new WorkforceError(400, "Явах цаг ирсэн цагаас өмнө байна");
-    const updated = await tx.attendanceRecord.update({
-      where: { id: record.id },
-      data: {
-        clockOut: when,
-        totalMinutes: Math.floor((+when - +record.clockIn) / 60000),
-        clockOutMethod: "AUTO",
-        note: request.note,
-      },
-    });
-    return { before: record, after: updated };
-  }
-  if (record) {
-    if (!request.recordId)
-      throw new WorkforceError(
-        409,
-        "Нээлттэй бүртгэл байна. Түүнийг сонгон засна уу",
-      );
-    if (record.clockOut && when > record.clockOut)
-      throw new WorkforceError(400, "Ирэх цаг явах цагаас хойш байна");
-    const updated = await tx.attendanceRecord.update({
-      where: { id: record.id },
-      data: {
-        clockIn: when,
-        totalMinutes: record.clockOut
-          ? Math.floor((+record.clockOut - +when) / 60000)
-          : null,
-        note: request.note,
-      },
-    });
-    return { before: record, after: updated };
-  }
-  if (!request.zoneId)
-    throw new WorkforceError(400, "Бүртгэлийн бүс шаардлагатай");
-  const zone = await tx.attendanceZone.findFirst({
-    where: {
-      id: request.zoneId,
-      organizationId: request.organizationId,
-      isActive: true,
-    },
-  });
-  if (!zone) throw new WorkforceError(409, "Бүс идэвхгүй болсон");
-  const created = await tx.attendanceRecord.create({
-    data: {
-      organizationId: request.organizationId,
-      userId: request.userId,
-      zoneId: zone.id,
-      clockIn: when,
-      // Approval confirms the time; no device location was captured.
-      clockInLat: null,
-      clockInLng: null,
-      clockInMethod: "AUTO",
-      note: `[Батлагдсан хүсэлт] ${request.note}`,
-    },
-  });
-  return { before: null, after: created };
-}
 requestsRouter.post(
   "/requests/decide",
   endpoint(async (req, res) => {

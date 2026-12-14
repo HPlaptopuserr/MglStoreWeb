@@ -311,6 +311,117 @@ run(
   },
 );
 run(
+  "batch correction approval backfills complete shifts once and rolls back overlaps",
+  async () => {
+    const zone = await prisma.attendanceZone.create({
+      data: {
+        organizationId: orgId,
+        name: "Interval correction test",
+        lat: 47.9,
+        lng: 106.9,
+        radiusMeters: 100,
+      },
+    });
+    const note = "Interval correction regression";
+    try {
+      // An unrelated later open shift must neither block nor absorb backfills.
+      const open = await prisma.attendanceRecord.create({
+        data: {
+          organizationId: orgId,
+          userId: staff,
+          zoneId: zone.id,
+          clockIn: new Date("2026-01-10T01:00:00Z"),
+          clockInMethod: "AUTO",
+        },
+      });
+      const ids: string[] = [];
+      for (const day of ["2026-01-05", "2026-01-06"]) {
+        const created = await request("requests", staffToken, "POST", {
+          kind: "CORRECTION",
+          direction: "IN",
+          zoneId: zone.id,
+          from: `${day}T09:00`,
+          to: `${day}T18:00`,
+          note,
+        });
+        assert.equal(created.status, 201);
+        ids.push(String(created.data.id));
+      }
+      const approved = await request("requests/decide", adminToken, "POST", {
+        ids,
+        decision: "APPROVED",
+      });
+      assert.deepEqual(
+        approved.data.results,
+        ids.map((id) => ({ id, ok: true })),
+      );
+      const records = await prisma.attendanceRecord.findMany({
+        where: { zoneId: zone.id, id: { not: open.id } },
+        orderBy: { clockIn: "asc" },
+      });
+      assert.equal(records.length, 2);
+      for (const [index, record] of records.entries()) {
+        const day = index === 0 ? "2026-01-05" : "2026-01-06";
+        assert.equal(record.clockIn.toISOString(), `${day}T01:00:00.000Z`);
+        assert.equal(record.clockOut?.toISOString(), `${day}T10:00:00.000Z`);
+        assert.equal(record.totalMinutes, 540);
+        assert.equal(record.clockOutMethod, "AUTO");
+        assert.ok(
+          await prisma.workforceAudit.findFirst({
+            where: { entityId: record.id, action: "ATTENDANCE_ADJUSTED" },
+          }),
+        );
+      }
+      assert.equal(
+        (
+          await prisma.attendanceRecord.findUniqueOrThrow({
+            where: { id: open.id },
+          })
+        ).clockOut,
+        null,
+      );
+      const repeat = await request("requests/decide", adminToken, "POST", {
+        ids,
+        decision: "APPROVED",
+      });
+      assert.ok((repeat.data.results as { ok: boolean }[]).every((r) => !r.ok));
+      const overlap = await request("requests", staffToken, "POST", {
+        kind: "CORRECTION",
+        direction: "IN",
+        zoneId: zone.id,
+        from: "2026-01-05T10:00",
+        to: "2026-01-05T17:00",
+        note,
+      });
+      assert.equal(overlap.status, 201);
+      const denied = await request("requests/decide", adminToken, "POST", {
+        ids: [overlap.data.id],
+        decision: "APPROVED",
+      });
+      assert.equal((denied.data.results as { ok: boolean }[])[0]?.ok, false);
+      assert.equal(
+        (
+          await prisma.workforceRequest.findUniqueOrThrow({
+            where: { id: String(overlap.data.id) },
+          })
+        ).state,
+        "PENDING",
+      );
+      assert.equal(
+        await prisma.attendanceRecord.count({ where: { zoneId: zone.id } }),
+        3,
+      );
+    } finally {
+      await prisma.workforceNotice.deleteMany({
+        where: { organizationId: orgId, content: { startsWith: note } },
+      });
+      await prisma.attendanceRecord.deleteMany({ where: { zoneId: zone.id } });
+      await prisma.workforceRequest.deleteMany({ where: { zoneId: zone.id } });
+      await prisma.attendanceZone.delete({ where: { id: zone.id } });
+    }
+  },
+);
+run(
   "approved remote correction keeps coordinates unknown and changes attendance once",
   async () => {
     const zone = await prisma.attendanceZone.create({
