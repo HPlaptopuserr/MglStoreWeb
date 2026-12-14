@@ -1,4 +1,4 @@
-import { afterEach, mock, test } from "node:test";
+import { afterEach, beforeEach, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { prisma, type Prisma } from "@mgl/database";
 import { WorkforceError } from "./access";
@@ -51,6 +51,21 @@ function stub<T extends (...args: never[]) => unknown>(
   });
   return fn;
 }
+beforeEach(() => {
+  stub(
+    prisma.attendanceRecord,
+    "findFirst",
+    async (_args?: Prisma.AttendanceRecordFindFirstArgs) => null,
+  );
+  stub(
+    prisma.attendanceRecord,
+    "findMany",
+    async (
+      _args: Prisma.AttendanceRecordFindManyArgs,
+    ): Promise<(typeof record)[]> => [],
+  );
+  stub(prisma.workforceRequest, "findFirst", async () => null);
+});
 afterEach(() => {
   for (const restore of restores.splice(0).reverse()) restore();
 });
@@ -74,15 +89,7 @@ test("correction interval records both times and worked minutes without selectin
   const change = await applyAttendance(prisma, request);
   assert.equal(change?.before, null);
   assert.equal(change?.after.id, record.id);
-  assert.equal(find.mock.callCount(), 1);
-  assert.deepEqual(find.mock.calls[0].arguments[0], {
-    where: {
-      organizationId: request.organizationId,
-      userId: request.userId,
-      clockIn: { lt: request.to },
-      OR: [{ clockOut: null }, { clockOut: { gt: request.from } }],
-    },
-  });
+  assert.equal(find.mock.callCount(), 0);
   const data = create.mock.calls[0].arguments[0]?.data;
   assert.equal(data?.clockIn, request.from);
   assert.equal(data?.clockOut, request.to);
@@ -102,7 +109,7 @@ test("correction interval updates the selected record and excludes it from overl
     ): Promise<typeof record | null> => null,
   );
   find.mock.mockImplementationOnce(async () => record, 0);
-  find.mock.mockImplementationOnce(async () => null, 1);
+
   const update = stub(
     prisma.attendanceRecord,
     "update",
@@ -113,9 +120,7 @@ test("correction interval updates the selected record and excludes it from overl
     recordId: record.id,
   });
   assert.equal(change?.before, record);
-  assert.deepEqual(find.mock.calls[1].arguments[0]?.where?.id, {
-    not: record.id,
-  });
+  assert.equal(find.mock.callCount(), 1);
   const input = update.mock.calls[0].arguments[0];
   assert.deepEqual(input?.where, { id: record.id });
   assert.equal(input?.data.clockIn, request.from);
@@ -123,16 +128,26 @@ test("correction interval updates the selected record and excludes it from overl
   assert.equal(input?.data.totalMinutes, 540);
 });
 
-test("overlapping correction intervals fail before writing attendance", async () => {
-  stub(
+test("multiple overlapping correction records fail with a specific explanation before writing", async () => {
+  const overlaps = stub(
     prisma.attendanceRecord,
-    "findFirst",
-    async (_args?: Prisma.AttendanceRecordFindFirstArgs) => record,
+    "findMany",
+    async (
+      _args: Prisma.AttendanceRecordFindManyArgs,
+    ): Promise<(typeof record)[]> => [],
+  );
+  overlaps.mock.mockImplementationOnce(
+    async () => [record, { ...record, id: "second" }],
+    1,
   );
   const create = stubCreate();
   await assert.rejects(
     applyAttendance(prisma, request),
-    (error: unknown) => error instanceof WorkforceError && error.status === 409,
+    (error: unknown) =>
+      error instanceof WorkforceError &&
+      error.status === 409 &&
+      error.message.includes("2026-12-12") &&
+      error.message.includes("Засах ирцээ"),
   );
   assert.equal(create.mock.callCount(), 0);
 });
@@ -201,4 +216,110 @@ test("leave and overtime approval do not create attendance", async () => {
       undefined,
     );
   assert.equal(create.mock.callCount(), 0);
+});
+
+test("an existing open arrival is completed with the requested departure without changing arrival", async () => {
+  const existing = { ...record, clockIn: new Date("2026-12-12T00:30:00Z") };
+  const overlaps = stub(
+    prisma.attendanceRecord,
+    "findMany",
+    async (
+      _args: Prisma.AttendanceRecordFindManyArgs,
+    ): Promise<(typeof record)[]> => [],
+  );
+  overlaps.mock.mockImplementationOnce(async () => [existing], 1);
+  const update = stub(
+    prisma.attendanceRecord,
+    "update",
+    async (_args: Prisma.AttendanceRecordUpdateArgs) => record,
+  );
+  const create = stubCreate();
+  await applyAttendance(prisma, request);
+  const data = update.mock.calls[0].arguments[0].data;
+  assert.equal(data.clockIn, existing.clockIn);
+  assert.equal(data.clockOut, request.to);
+  assert.equal(data.totalMinutes, 571);
+  assert.equal(create.mock.callCount(), 0);
+});
+
+test("a single closed same-day record is corrected in place instead of duplicated", async () => {
+  const existing = {
+    ...record,
+    clockIn: new Date("2026-12-12T02:18:20Z"),
+    clockOut: new Date("2026-12-12T10:06:15Z"),
+  };
+  const overlaps = stub(
+    prisma.attendanceRecord,
+    "findMany",
+    async (
+      _args: Prisma.AttendanceRecordFindManyArgs,
+    ): Promise<(typeof record)[]> => [],
+  );
+  overlaps.mock.mockImplementationOnce(async () => [existing], 1);
+  const update = stub(
+    prisma.attendanceRecord,
+    "update",
+    async (_args: Prisma.AttendanceRecordUpdateArgs) => record,
+  );
+  const create = stubCreate();
+  await applyAttendance(prisma, request);
+  assert.equal(update.mock.calls[0].arguments[0].where.id, existing.id);
+  assert.equal(update.mock.calls[0].arguments[0].data.clockIn, request.from);
+  assert.equal(update.mock.calls[0].arguments[0].data.totalMinutes, 540);
+  assert.equal(create.mock.callCount(), 0);
+});
+
+test("legacy approved correction closes only its exact unfinished record before a later backfill", async () => {
+  const previous = {
+    ...record,
+    id: "legacy",
+    clockIn: new Date("2026-12-03T00:30:00Z"),
+    note: "[Батлагдсан хүсэлт] Мартсан",
+  };
+  const end = new Date("2026-12-03T10:00:00Z");
+  const overlaps = stub(
+    prisma.attendanceRecord,
+    "findMany",
+    async (
+      _args: Prisma.AttendanceRecordFindManyArgs,
+    ): Promise<(typeof record)[]> => [],
+  );
+  overlaps.mock.mockImplementationOnce(async () => [previous], 0);
+  stub(prisma.workforceRequest, "findFirst", async () => ({
+    recordId: null,
+    note: "Мартсан",
+    to: end,
+  }));
+  const update = stub(
+    prisma.attendanceRecord,
+    "update",
+    async (_args: Prisma.AttendanceRecordUpdateArgs) => ({
+      ...previous,
+      clockOut: end,
+    }),
+  );
+  stubCreate();
+  const change = await applyAttendance(prisma, request);
+  assert.equal(change?.repairs.length, 1);
+  assert.equal(update.mock.calls[0].arguments[0].data.clockOut, end);
+  assert.equal(update.mock.calls[0].arguments[0].data.totalMinutes, 570);
+});
+
+test("an unrelated older open record is never silently closed or shifted to another day", async () => {
+  const previous = { ...record, clockIn: new Date("2026-12-03T00:30:00Z") };
+  stub(
+    prisma.attendanceRecord,
+    "findMany",
+    async (_args: Prisma.AttendanceRecordFindManyArgs) => [previous],
+  );
+  const update = stub(
+    prisma.attendanceRecord,
+    "update",
+    async (_args: Prisma.AttendanceRecordUpdateArgs) => record,
+  );
+  await assert.rejects(
+    applyAttendance(prisma, request),
+    (error: unknown) => error instanceof WorkforceError && error.status === 409,
+  );
+  assert.equal(update.mock.callCount(), 0);
 });

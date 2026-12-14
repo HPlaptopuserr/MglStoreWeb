@@ -101,6 +101,13 @@ export function RequestCreateDialog({
           </Field>
         </>
       )}
+      {kind === "CORRECTION" && (
+        <p className="wf-muted">
+          Тухайн өдрийн ирэх цаг бүртгэлтэй, явах цаг хоосон бол ирэх цагийг
+          хэвээр үлдээж, хүсэлтэд оруулсан дуусах цагаар гүйцээнэ. Ижил
+          хүсэлтийг давхар илгээхгүй.
+        </p>
+      )}
       <Field label="Шалтгаан">
         <textarea name="note" required maxLength={2000} />
       </Field>

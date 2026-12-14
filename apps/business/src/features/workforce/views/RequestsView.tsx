@@ -275,10 +275,24 @@ export function RequestsView({
               decision: decision.value,
               note: f.get("note"),
             });
-            setSelected([]);
             const failures = result.results.filter((r) => !r.ok);
+            const succeeded = result.results.length - failures.length;
+            setSelected(failures.map((r) => r.id));
+            if (failures.length) {
+              setDecision({ ...decision, ids: failures.map((r) => r.id) });
+              const messages = failures.map((r) => {
+                const request = data.requests.find((item) => item.id === r.id);
+                const employee = data.employees.find(
+                  (item) => item.userId === request?.userId,
+                );
+                return `${employee?.name ?? "Ажилтан"}${request ? ` · ${stamp(request.from, data.policy.timeZone)}` : ""}: ${r.message ?? "Шийдвэр хадгалагдсангүй. Дахин оролдоно уу."}`;
+              });
+              throw new Error(
+                `${succeeded ? `${succeeded} хүсэлт шийдвэрлэгдсэн. ` : ""}${failures.length} хүсэлтийг шийдвэрлэж чадсангүй. ${messages.join("\n")}`,
+              );
+            }
             setToast(
-              `${result.results.length - failures.length} хүсэлт шийдвэрлэгдлээ${failures.length ? ` · ${failures.map((r) => r.message).join("; ")}` : ""}`,
+              `${succeeded} хүсэлт ${decision.value === "APPROVED" ? "зөвшөөрөгдлөө. Ирцийн цаг хадгалагдсан." : "татгалзагдлаа."}`,
             );
           }}
         >

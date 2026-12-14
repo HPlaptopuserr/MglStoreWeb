@@ -1,5 +1,5 @@
 "use client";
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Inbox } from "lucide-react";
 import type { WorkforceEmployee, WorkforceStatus } from "@mgl/types";
 import { workforceStatusLabels } from "@mgl/types";
@@ -174,10 +174,12 @@ export function FormDialog({
   className?: string;
 }) {
   const [pending, setPending] = useState(false);
+  const submitting = useRef(false);
   const [error, setError] = useState("");
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || submitDisabled) return;
+    if (submitting.current || submitDisabled) return;
+    submitting.current = true;
     const form = new FormData(event.currentTarget);
     setPending(true);
     setError("");
@@ -187,6 +189,7 @@ export function FormDialog({
     } catch (e) {
       setError(e instanceof Error ? e.message : "Үйлдэл амжилтгүй");
     } finally {
+      submitting.current = false;
       setPending(false);
     }
   }
@@ -209,7 +212,7 @@ export function FormDialog({
       }
     >
       {error && (
-        <p role="alert" className="wf-error">
+        <p role="alert" className="wf-error wf-prewrap">
           {error}
         </p>
       )}

@@ -311,7 +311,7 @@ run(
   },
 );
 run(
-  "batch correction approval backfills complete shifts once and rolls back overlaps",
+  "batch correction approval backfills complete shifts once and corrects existing attendance",
   async () => {
     const zone = await prisma.attendanceZone.create({
       data: {
@@ -398,18 +398,134 @@ run(
         ids: [overlap.data.id],
         decision: "APPROVED",
       });
-      assert.equal((denied.data.results as { ok: boolean }[])[0]?.ok, false);
+      assert.equal((denied.data.results as { ok: boolean }[])[0]?.ok, true);
       assert.equal(
         (
           await prisma.workforceRequest.findUniqueOrThrow({
             where: { id: String(overlap.data.id) },
           })
         ).state,
-        "PENDING",
+        "APPROVED",
       );
       assert.equal(
         await prisma.attendanceRecord.count({ where: { zoneId: zone.id } }),
         3,
+      );
+    } finally {
+      await prisma.workforceNotice.deleteMany({
+        where: { organizationId: orgId, content: { startsWith: note } },
+      });
+      await prisma.attendanceRecord.deleteMany({ where: { zoneId: zone.id } });
+      await prisma.workforceRequest.deleteMany({ where: { zoneId: zone.id } });
+      await prisma.attendanceZone.delete({ where: { id: zone.id } });
+    }
+  },
+);
+run(
+  "correction completes open arrivals, repairs legacy approvals and rejects duplicate submissions",
+  async () => {
+    const zone = await prisma.attendanceZone.create({
+      data: {
+        organizationId: orgId,
+        name: "Completion regression",
+        lat: 47.9,
+        lng: 106.9,
+        radiusMeters: 100,
+      },
+    });
+    const note = "Completion regression";
+    try {
+      const legacy = await prisma.attendanceRecord.create({
+        data: {
+          organizationId: orgId,
+          userId: staff,
+          zoneId: zone.id,
+          clockIn: new Date("2026-02-03T00:30:00Z"),
+          clockInMethod: "AUTO",
+          note: `[Батлагдсан хүсэлт] ${note}`,
+        },
+      });
+      await prisma.workforceRequest.create({
+        data: {
+          organizationId: orgId,
+          userId: staff,
+          zoneId: zone.id,
+          kind: "CORRECTION",
+          direction: "IN",
+          state: "APPROVED",
+          from: legacy.clockIn,
+          to: new Date("2026-02-03T10:00:00Z"),
+          note,
+          decidedBy: owner,
+          decidedAt: new Date(),
+        },
+      });
+      const arrival = await prisma.attendanceRecord.create({
+        data: {
+          organizationId: orgId,
+          userId: staff,
+          zoneId: zone.id,
+          clockIn: new Date("2026-02-04T00:30:00Z"),
+          clockInMethod: "AUTO",
+        },
+      });
+      const payload = {
+        kind: "CORRECTION",
+        direction: "IN",
+        zoneId: zone.id,
+        from: "2026-02-04T09:00",
+        to: "2026-02-04T18:00",
+        note,
+      };
+      const duplicates = await Promise.all([
+        request("requests", staffToken, "POST", payload),
+        request("requests", staffToken, "POST", payload),
+      ]);
+      assert.deepEqual(duplicates.map((r) => r.status).sort(), [201, 409]);
+      const created = duplicates.find((r) => r.status === 201)!;
+      const duplicate = await request("requests", staffToken, "POST", payload);
+      assert.equal(duplicate.status, 409);
+      assert.match(String(duplicate.data.message), /хүлээгдэж байна/);
+      const result = await request("requests/decide", adminToken, "POST", {
+        ids: [created.data.id],
+        decision: "APPROVED",
+      });
+      assert.equal((result.data.results as { ok: boolean }[])[0]?.ok, true);
+      const completed = await prisma.attendanceRecord.findUniqueOrThrow({
+        where: { id: arrival.id },
+      });
+      assert.equal(completed.clockIn.toISOString(), "2026-02-04T00:30:00.000Z");
+      assert.equal(
+        completed.clockOut?.toISOString(),
+        "2026-02-04T10:00:00.000Z",
+      );
+      assert.equal(completed.totalMinutes, 570);
+      const repaired = await prisma.attendanceRecord.findUniqueOrThrow({
+        where: { id: legacy.id },
+      });
+      assert.equal(
+        repaired.clockOut?.toISOString(),
+        "2026-02-03T10:00:00.000Z",
+      );
+      assert.ok(
+        await prisma.workforceAudit.findFirst({
+          where: { entityId: legacy.id, action: "ATTENDANCE_ADJUSTED" },
+        }),
+      );
+      assert.equal(
+        await prisma.attendanceRecord.count({ where: { zoneId: zone.id } }),
+        2,
+      );
+      const approvedDuplicate = await request(
+        "requests",
+        staffToken,
+        "POST",
+        payload,
+      );
+      assert.equal(approvedDuplicate.status, 409);
+      assert.match(
+        String(approvedDuplicate.data.message),
+        /аль хэдийн зөвшөөрөгдсөн/,
       );
     } finally {
       await prisma.workforceNotice.deleteMany({

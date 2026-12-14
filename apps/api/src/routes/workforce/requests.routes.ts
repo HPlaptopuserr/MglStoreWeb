@@ -60,57 +60,78 @@ requestsRouter.post(
         Date.now() + 120000
     )
       throw new WorkforceError(400, "Ирцийн цаг ирээдүйд байж болохгүй");
-    const result = await prisma.$transaction(async (tx) => {
-      await assertMembers(ctx.organizationId, [userId], tx);
-      if (
-        zoneId &&
-        !(await tx.attendanceZone.findFirst({
+    const result = await prisma.$transaction(
+      async (tx) => {
+        await assertMembers(ctx.organizationId, [userId], tx);
+        const duplicate = await tx.workforceRequest.findFirst({
           where: {
-            id: zoneId,
             organizationId: ctx.organizationId,
-            isActive: true,
+            userId,
+            kind,
+            direction,
+            from,
+            to,
+            state: { in: ["PENDING", "APPROVED"] },
           },
-        }))
-      )
-        throw new WorkforceError(400, "Бүс олдсонгүй");
-      if (
-        recordId &&
-        !(await tx.attendanceRecord.findFirst({
-          where: { id: recordId, userId, organizationId: ctx.organizationId },
-        }))
-      )
-        throw new WorkforceError(400, "Засах бүртгэл олдсонгүй");
-      if (
-        ["REMOTE", "CORRECTION"].includes(kind) &&
-        direction === "IN" &&
-        !zoneId &&
-        !recordId
-      )
-        throw new WorkforceError(400, "Ирэх бүртгэлийн бүс сонгоно уу");
-      const row = await tx.workforceRequest.create({
-        data: {
-          organizationId: ctx.organizationId,
-          userId,
-          kind,
-          from,
-          to,
-          direction,
-          zoneId,
-          recordId,
-          note: text(b.note, "Шалтгаан", 2000),
-        },
-      });
-      await audit(
-        tx,
-        ctx.organizationId,
-        ctx.user.userId,
-        "REQUEST_CREATED",
-        row.id,
-        null,
-        row,
-      );
-      return row;
-    });
+        });
+        if (duplicate)
+          throw new WorkforceError(
+            409,
+            duplicate.state === "PENDING"
+              ? "Энэ ажилтны ижил хугацаатай хүсэлт хүлээгдэж байна. Давхар илгээх шаардлагагүй. Цагийн хүсэлтээс шалгана уу."
+              : "Энэ ажилтны ижил хугацаатай хүсэлт аль хэдийн зөвшөөрөгдсөн. Ирцийн тайлангаас шалгана уу.",
+          );
+        if (
+          zoneId &&
+          !(await tx.attendanceZone.findFirst({
+            where: {
+              id: zoneId,
+              organizationId: ctx.organizationId,
+              isActive: true,
+            },
+          }))
+        )
+          throw new WorkforceError(400, "Бүс олдсонгүй");
+        if (
+          recordId &&
+          !(await tx.attendanceRecord.findFirst({
+            where: { id: recordId, userId, organizationId: ctx.organizationId },
+          }))
+        )
+          throw new WorkforceError(400, "Засах бүртгэл олдсонгүй");
+        if (
+          ["REMOTE", "CORRECTION"].includes(kind) &&
+          direction === "IN" &&
+          !zoneId &&
+          !recordId
+        )
+          throw new WorkforceError(400, "Ирэх бүртгэлийн бүс сонгоно уу");
+        const row = await tx.workforceRequest.create({
+          data: {
+            organizationId: ctx.organizationId,
+            userId,
+            kind,
+            from,
+            to,
+            direction,
+            zoneId,
+            recordId,
+            note: text(b.note, "Шалтгаан", 2000),
+          },
+        });
+        await audit(
+          tx,
+          ctx.organizationId,
+          ctx.user.userId,
+          "REQUEST_CREATED",
+          row.id,
+          null,
+          row,
+        );
+        return row;
+      },
+      { isolationLevel: "Serializable" },
+    );
     res.status(201).json(result);
   }),
 );
@@ -184,17 +205,23 @@ requestsRouter.post(
                   409,
                   "Батлагдсан чөлөөтэй давхцаж байна",
                 );
-              const change = await applyAttendance(tx, before);
+              const change = await applyAttendance(
+                tx,
+                before,
+                ctx.member.organization.workforcePolicy?.timeZone ??
+                  "Asia/Ulaanbaatar",
+              );
               if (change)
-                await audit(
-                  tx,
-                  ctx.organizationId,
-                  ctx.user.userId,
-                  "ATTENDANCE_ADJUSTED",
-                  change.after.id,
-                  change.before,
-                  change.after,
-                );
+                for (const adjusted of [...change.repairs, change])
+                  await audit(
+                    tx,
+                    ctx.organizationId,
+                    ctx.user.userId,
+                    "ATTENDANCE_ADJUSTED",
+                    adjusted.after.id,
+                    adjusted.before,
+                    adjusted.after,
+                  );
             }
             await audit(
               tx,
