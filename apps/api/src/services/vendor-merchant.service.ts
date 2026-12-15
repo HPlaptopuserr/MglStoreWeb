@@ -148,6 +148,7 @@ export async function connectVendorMerchant(
   merchantKey: string,
   invoiceCode?: string,
   channel: MerchantChannel = "POS",
+  systemQrCredentials?: { username: string; password: string },
 ): Promise<ConnectMerchantResult> {
   try {
     if (!organizationId || !merchantId || !merchantKey) {
@@ -169,7 +170,7 @@ export async function connectVendorMerchant(
     }
 
     let normalizedMerchantId = merchantId.trim();
-    const normalizedMerchantKey = merchantKey.trim();
+    let normalizedMerchantKey = merchantKey.trim();
     const normalizedInvoiceCode = invoiceCode?.trim() || null;
     const isSystemQr =
       isSystemQrMarker(normalizedMerchantKey) ||
@@ -190,7 +191,12 @@ export async function connectVendorMerchant(
 
     if (isSystemQr) {
       try {
-        const merchants = await listSystemQrSubMerchants();
+        const username = systemQrCredentials?.username.trim();
+        const password = systemQrCredentials?.password;
+        if (systemQrCredentials && (!username || !password)) {
+          return { success: false, message: "Minu username болон password-оо хоёуланг оруулна уу." };
+        }
+        const merchants = await listSystemQrSubMerchants(username, password);
         const matches = merchants.filter((merchant) =>
           merchant.merchantCode === normalizedMerchantId ||
           merchant.terminalNo === normalizedMerchantId ||
@@ -202,7 +208,7 @@ export async function connectVendorMerchant(
             success: false,
             message: codes.length > 1
               ? "Энэ дугаарт хэд хэдэн мерчант таарлаа. Тухайн терминалын Merchant Code-ийг оруулна уу. Холболт өөрчлөгдөөгүй."
-              : `“${normalizedMerchantId}” код эсвэл дугаар манай API эрхээр харагдах Minu Dynamic QR жагсаалтад олдсонгүй. Энэ нь Minu порталд бүртгэлгүй гэсэн үг биш. Терминалын API эрхийн холболтыг Minu талаас шалгуулна уу.`,
+              : `“${normalizedMerchantId}” код эсвэл дугаар ${systemQrCredentials ? "өгсөн Minu" : "манай API"} эрхээр харагдах Minu Dynamic QR жагсаалтад олдсонгүй. Энэ нь Minu порталд бүртгэлгүй гэсэн үг биш. Терминалын API эрхийн холболтыг Minu талаас шалгуулна уу.`,
           };
         }
         const resolvedCode = codes[0]!;
@@ -211,12 +217,19 @@ export async function connectVendorMerchant(
           return { success: false,
             message: "Энэ merchant code өөр байгууллагад идэвхтэй ашиглагдаж байна. Эхлээд хуучин холболтыг салгана уу." };
         }
+        if (systemQrCredentials) {
+          if (username !== resolvedCode) {
+            return { success: false, message: "Minu username нь сонгосон мерчантын code-той таарахгүй байна." };
+          }
+          normalizedMerchantKey = encodeSystemQrMerchantAuth(username, systemQrCredentials.password);
+        }
         normalizedMerchantId = resolvedCode;
       } catch {
         return {
           success: false,
-          message:
-            "Minu Dynamic QR мерчантын бүртгэлийг шалгаж чадсангүй. Холболт хадгалагдаагүй. Дахин оролдоно уу.",
+          message: systemQrCredentials
+            ? "Minu эрхээр мерчантын бүртгэлийг шалгаж чадсангүй. Username, password болон мерчантын эрхээ шалгана уу. Холболт хадгалагдаагүй."
+            : "Minu Dynamic QR мерчантын бүртгэлийг шалгаж чадсангүй. Холболт хадгалагдаагүй. Дахин оролдоно уу.",
         };
       }
     }

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import { prisma, type Prisma } from "@mgl/database";
 import { connectVendorMerchant } from "./vendor-merchant.service";
+import { decodeSystemQrMerchantAuth } from "./systemqr-merchant-auth";
 import { isSystemQrRegistrationDuplicate } from "./systemqr-registration-error";
 
 const restores: Array<() => void> = [];
@@ -225,4 +226,60 @@ test("AGENT codes are accepted when the current provider list verifies them", as
   const result = await connectVendorMerchant("org", "AGENT_example", "systemqr", "SYSTEMQR");
   assert.equal(result.success, true);
   assert.equal(writes[0].qpayMerchantId, "AGENT_example");
+});
+
+test("own merchant credentials resolve aliases outside the platform master list and persist for each channel", async () => {
+  const username = "fixture-own-merchant";
+  const password = "fixture-own-password";
+  const token = "fixture-own-token";
+  let ownLogins = 0;
+  stub(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    if (url.endsWith("/login")) {
+      assert.deepEqual(JSON.parse(String(init?.body)), { username, password });
+      ownLogins++;
+      return Response.json({ status: "000", entity: token });
+    }
+    assert.equal(new Headers(init?.headers).get("Authorization"), `Bearer ${token}`);
+    return Response.json({ status: "000", entity: [{ merchantCode: username, merchantNo: "000123", terminalNo: "700123" }] });
+  });
+  for (const [identifier, channel] of [["700123", "POS"], ["000123", "WEB"]] as const) {
+    const result = await connectVendorMerchant("org", identifier, "systemqr", "SYSTEMQR", channel, { username, password });
+    assert.equal(result.success, true);
+    assert.equal(result.merchantId, username);
+    const update = writes.at(-1);
+    const key = channel === "WEB" ? update?.webQpayMerchantKey : update?.qpayMerchantKey;
+    assert.deepEqual(decodeSystemQrMerchantAuth(String(key)), { username, password });
+    assert.ok(!JSON.stringify(result).includes(password));
+  }
+  assert.equal(ownLogins, 1);
+});
+
+test("own credentials cannot connect an unrelated code or bypass provider failures", async () => {
+  for (const scenario of ["missing", "wrong-owner", "failure"] as const) {
+    stub(globalThis, "fetch", async (input: string | URL | Request) => {
+      if (String(input).endsWith("/login")) return Response.json({ status: "000", entity: "unrelated-token" });
+      if (scenario === "failure") throw new Error("Provider unavailable");
+      return Response.json({ status: "000", entity: scenario === "missing" ? [] : [{ merchantCode: "someone-else", terminalNo: "700999" }] });
+    });
+    const result = await connectVendorMerchant("org", "700999", "systemqr", "SYSTEMQR", "POS", { username: `fixture-unrelated-${scenario}`, password: "fixture-secret" });
+    assert.equal(result.success, false);
+    assert.equal(writes.length, 0);
+  }
+});
+
+test("own credential aliases still reject a merchant active in another organization", async () => {
+  stub(prisma.organization, "findFirst", async (args: Prisma.OrganizationFindFirstArgs) =>
+    JSON.stringify(args).includes("MGL_STEPPE_1795508501363") ? { id: "other-org" } : null);
+  const result = await connectVendorMerchant("org", "70048285", "systemqr", "SYSTEMQR", "POS", { username: "MGL_STEPPE_1795508501363", password: "fixture-unique-password" });
+  assert.equal(result.success, false);
+  assert.match(result.message, /өөр байгууллагад/);
+  assert.equal(writes.length, 0);
+});
+
+test("incomplete own credentials never fall back to the platform master", async () => {
+  const result = await connectVendorMerchant("org", "70048285", "systemqr", "SYSTEMQR", "POS", { username: "", password: "fixture-secret" });
+  assert.equal(result.success, false);
+  assert.equal(writes.length, 0);
+  assert.equal(requests.length, 0);
 });

@@ -122,6 +122,8 @@ export function OrgMerchantSettings() {
   const [minuBranchId, setMinuBranchId] = useState("");
 
   const [manualMerchantCode, setManualMerchantCode] = useState("");
+  const [manualQrUsername, setManualQrUsername] = useState("");
+  const [manualQrPassword, setManualQrPassword] = useState("");
 
   const [merchantType, setMerchantType] = useState<"company" | "person">(
     "company",
@@ -328,6 +330,9 @@ export function OrgMerchantSettings() {
           merchantId: merchantCode,
           merchantKey: "systemqr",
           invoiceCode: "SYSTEMQR",
+          ...(manualQrUsername || manualQrPassword ? {
+            systemQrCredentials: { username: manualQrUsername.trim(), password: manualQrPassword },
+          } : {}),
           ...(organizationId ? { organizationId } : {}),
         }),
       });
@@ -339,6 +344,8 @@ export function OrgMerchantSettings() {
       }
 
       setManualMerchantCode("");
+      setManualQrUsername("");
+      setManualQrPassword("");
       setMessage({
         type: "success",
         text: data.message || "Merchant code холбогдлоо",
@@ -1065,14 +1072,23 @@ export function OrgMerchantSettings() {
 
       {tab === "manual" ? (
         <div className="grid gap-3 md:grid-cols-[minmax(0,1fr)_180px]">
-          <Field label="Merchant Code / Submerchant code">
+          <Field label="Терминал / мерчантын дугаар / Merchant Code">
             <input
               value={manualMerchantCode}
               onChange={(event) => setManualMerchantCode(event.target.value)}
-              placeholder="Жишээ: MC000123"
+              placeholder="Терминал, мерчантын дугаар эсвэл code"
               className={inputClass}
             />
           </Field>
+          <div className="space-y-3 md:col-span-2">
+            <p className="text-sm text-slate-600">Жагсаалтад олдохгүй бол Minu-гээс өгсөн Dynamic QR username, password-оор шалгаж холбоно.</p>
+            <Field label="Dynamic QR username (заавал биш)">
+              <input aria-label="Dynamic QR username" value={manualQrUsername} onChange={(event) => setManualQrUsername(event.target.value)} autoComplete="off" disabled={submitting} className={inputClass} />
+            </Field>
+            <Field label="Dynamic QR password (заавал биш)">
+              <input aria-label="Dynamic QR password" type="password" value={manualQrPassword} onChange={(event) => setManualQrPassword(event.target.value)} autoComplete="new-password" disabled={submitting} className={inputClass} />
+            </Field>
+          </div>
           <button
             type="button"
             onClick={() => void handleManualConnect()}

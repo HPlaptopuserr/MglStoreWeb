@@ -9,6 +9,10 @@ interface ExistingMerchantDialogProps {
   message: MerchantMessage | null;
   provider: ManualPaymentProvider;
   merchantId: string;
+  systemQrUsername: string;
+  systemQrPassword: string;
+  onSystemQrUsernameChange: (value: string) => void;
+  onSystemQrPasswordChange: (value: string) => void;
   merchantKey: string;
   invoiceCode: string;
   recoveryRegNum: string;
@@ -28,6 +32,10 @@ export function ExistingMerchantDialog({
   message,
   provider,
   merchantId,
+  systemQrUsername,
+  systemQrPassword,
+  onSystemQrUsernameChange,
+  onSystemQrPasswordChange,
   merchantKey,
   invoiceCode,
   recoveryRegNum,
@@ -87,6 +95,10 @@ export function ExistingMerchantDialog({
             <ManualMerchantConnectionPanel
               provider={provider}
               merchantId={merchantId}
+              systemQrUsername={systemQrUsername}
+              systemQrPassword={systemQrPassword}
+              onSystemQrUsernameChange={onSystemQrUsernameChange}
+              onSystemQrPasswordChange={onSystemQrPasswordChange}
               merchantKey={merchantKey}
               invoiceCode={invoiceCode}
               recoveryRegNum={recoveryRegNum}

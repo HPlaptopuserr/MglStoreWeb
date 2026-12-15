@@ -7,6 +7,10 @@ Object.assign(globalThis, { React });
 const props: React.ComponentProps<typeof ManualMerchantConnectionPanel> = {
   provider: "systemqr",
   merchantId: "",
+  systemQrUsername: "",
+  systemQrPassword: "",
+  onSystemQrUsernameChange: () => {},
+  onSystemQrPasswordChange: () => {},
   merchantKey: "",
   invoiceCode: "",
   recoveryRegNum: "",

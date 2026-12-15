@@ -127,6 +127,8 @@ export function MerchantSettingsSection({
   const [manualProvider, setManualProvider] =
     useState<ManualPaymentProvider>("systemqr");
   const [merchantId, setMerchantId] = useState("");
+  const [systemQrUsername, setSystemQrUsername] = useState("");
+  const [systemQrPassword, setSystemQrPassword] = useState("");
   const [merchantKey, setMerchantKey] = useState("");
   const [invoiceCode, setInvoiceCode] = useState("");
   const [recoveryRegNum, setRecoveryRegNum] = useState("");
@@ -457,6 +459,9 @@ export function MerchantSettingsSection({
         body: JSON.stringify({
           merchantId: merchantId.trim(),
           merchantKey: isSystemQr ? "systemqr" : merchantKey,
+          ...(isSystemQr && (systemQrUsername || systemQrPassword) ? {
+            systemQrCredentials: { username: systemQrUsername.trim(), password: systemQrPassword },
+          } : {}),
           ...(isSystemQr
             ? { invoiceCode: "SYSTEMQR" }
             : invoiceCode
@@ -470,6 +475,8 @@ export function MerchantSettingsSection({
       if (data.success) {
         setMessage({ type: "success", text: data.message });
         setMerchantId("");
+        setSystemQrUsername("");
+        setSystemQrPassword("");
         setMerchantKey("");
         setInvoiceCode("");
         await loadMerchantStatus();
@@ -1397,6 +1404,10 @@ export function MerchantSettingsSection({
           message={message}
           provider={manualProvider}
           merchantId={merchantId}
+          systemQrUsername={systemQrUsername}
+          systemQrPassword={systemQrPassword}
+          onSystemQrUsernameChange={setSystemQrUsername}
+          onSystemQrPasswordChange={setSystemQrPassword}
           merchantKey={merchantKey}
           invoiceCode={invoiceCode}
           recoveryRegNum={recoveryRegNum}

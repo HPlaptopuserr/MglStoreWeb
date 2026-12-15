@@ -323,6 +323,17 @@ router.post("/vendor/merchant/connect", requireAuth, async (req, res) => {
       return res.status(403).json({ success: false, message: "Тухайн байгууллагын Owner эрх шаардлагатай." });
     }
 
+    const credentials: unknown = req.body.systemQrCredentials;
+    let systemQrCredentials: { username: string; password: string } | undefined;
+    if (credentials !== undefined) {
+      if (!credentials || typeof credentials !== "object" || Array.isArray(credentials) ||
+          !("username" in credentials) || typeof credentials.username !== "string" || !credentials.username.trim() ||
+          !("password" in credentials) || typeof credentials.password !== "string" || !credentials.password) {
+        return res.status(400).json({ success: false, message: "Minu username болон password-оо хоёуланг оруулна уу." });
+      }
+      systemQrCredentials = { username: credentials.username, password: credentials.password };
+    }
+
     // Connect merchant
     const result = await connectVendorMerchant(
       organizationId,
@@ -330,6 +341,7 @@ router.post("/vendor/merchant/connect", requireAuth, async (req, res) => {
       merchantKey,
       invoiceCode,
       channel,
+      systemQrCredentials,
     );
 
     if (!result.success) {

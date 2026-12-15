@@ -16,6 +16,10 @@ import { Field } from "./shared";
 type ManualMerchantConnectionPanelProps = {
   provider: ManualPaymentProvider;
   merchantId: string;
+  systemQrUsername: string;
+  systemQrPassword: string;
+  onSystemQrUsernameChange: (value: string) => void;
+  onSystemQrPasswordChange: (value: string) => void;
   merchantKey: string;
   invoiceCode: string;
   recoveryRegNum: string;
@@ -33,6 +37,10 @@ type ManualMerchantConnectionPanelProps = {
 export function ManualMerchantConnectionPanel({
   provider,
   merchantId,
+  systemQrUsername,
+  systemQrPassword,
+  onSystemQrUsernameChange,
+  onSystemQrPasswordChange,
   merchantKey,
   invoiceCode,
   recoveryRegNum,
@@ -76,6 +84,13 @@ export function ManualMerchantConnectionPanel({
             }}
             className={merchantInputClass}
           />
+        </Field>
+        <p className="text-sm text-slate-600">Жагсаалтад олдохгүй бол Minu-гээс өгсөн Dynamic QR username, password-оор шалгаж холбоно.</p>
+        <Field label="Dynamic QR username (заавал биш)">
+          <input aria-label="Dynamic QR username" type="text" autoComplete="off" value={systemQrUsername} disabled={isSubmitting} onChange={(event) => onSystemQrUsernameChange(event.target.value)} className={merchantInputClass} />
+        </Field>
+        <Field label="Dynamic QR password (заавал биш)">
+          <input aria-label="Dynamic QR password" type="password" autoComplete="new-password" value={systemQrPassword} disabled={isSubmitting} onChange={(event) => onSystemQrPasswordChange(event.target.value)} className={merchantInputClass} />
         </Field>
         <button
           type="button"
