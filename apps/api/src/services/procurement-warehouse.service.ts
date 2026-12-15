@@ -1,23 +1,20 @@
 import { prisma, type Prisma } from "@mgl/database";
 
-/** Procurement access only: this never grants warehouse management access. */
+/** Active organizations of every type share central procurement access.
+ * This never grants warehouse management access or exposes internal stock.
+ */
 export async function procurementWarehouseWhere(
   organizationId: string,
 ): Promise<Prisma.WarehouseWhereInput> {
   const organization = await prisma.organization.findFirst({
     where: { id: organizationId, deletedAt: null, status: "ACTIVE" },
-    select: { type: true },
+    select: { id: true },
   });
   if (!organization) return { id: { in: [] } };
   return {
     type: "CENTRAL",
     isActive: true,
     deletedAt: null,
-    // All active vendors can procure. Preserve explicit assignments for other
-    // organization types without exposing their internal warehouse inventory.
-    ...(organization.type === "VENDOR"
-      ? {}
-      : { organizations: { some: { organizationId } } }),
   };
 }
 
