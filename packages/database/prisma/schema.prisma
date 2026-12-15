@@ -8,6 +8,7 @@ datasource db {
 }
 
 model User {
+  dailyMealResponses DailyMealResponse[]
   reelBlocks ReelUserBlock[] @relation("ReelBlocker")
   reelBlockedBy ReelUserBlock[] @relation("ReelBlockedUser")
   reelReports ReelContentReport[]
@@ -525,6 +526,7 @@ model BusinessCategory {
 }
 
 model Organization {
+  dailyMealResponses DailyMealResponse[]
   posDeviceEnrollments PosDeviceEnrollment[]
   posSetupSessions PosSetupSession[]
   sohAssociation SohAssociation?
@@ -5514,4 +5516,19 @@ model PosServiceEvent {
   windowKey      String @unique
   @@index([organizationId, service, observedAt])
   @@index([organizationId, observedAt])
+}
+
+model DailyMealResponse {
+  id             String       @id @default(uuid())
+  userId         String
+  organizationId String
+  date           DateTime     @db.Date
+  willEat        Boolean
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId, date])
+  @@index([organizationId, date, willEat])
 }

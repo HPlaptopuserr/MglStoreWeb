@@ -1,3 +1,5 @@
+import { createStoreOwnerLocationRouter } from "./store-owner-location.routes";
+import { STORE_REGISTRATION_SLUG, record, withoutUnverifiedLocation } from "./store-owner-location";
 import { mentorMeetings } from "./mentor-meeting";
 import { protectClubFormMutation } from "./mgl-club-access";
 import { Router, type Router as ExpressRouter, type Request } from "express";
@@ -14,6 +16,7 @@ import { createCommunityEditRouter } from "./community-2003-edit.routes";
 import mglClubRouter from "./mgl-club.routes";
 
 const router: ExpressRouter = Router();
+router.use(createStoreOwnerLocationRouter());
 router.use(mentorMeetings);
 router.use(mglClubRouter);
 router.use(createCommunityEditRouter());
@@ -221,10 +224,12 @@ router.post("/forms/:slug/responses", async (req, res) => {
       return res.status(400).json({ message: "Хариултын өгөгдөл шаардлагатай" });
     }
 
+    const responseData = req.params.slug === STORE_REGISTRATION_SLUG && record(data)
+      ? withoutUnverifiedLocation(data) : data;
     const response = await prisma.formResponse.create({
       data: {
         formId: form.id,
-        data,
+        data: responseData,
       },
     });
 

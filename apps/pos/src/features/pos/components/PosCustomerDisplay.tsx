@@ -1,5 +1,7 @@
 "use client";
 
+import { calculatePosLineAmounts } from "@mgl/types";
+
 import type { CSSProperties } from "react";
 import { ReceiptText, ShoppingBag, Sparkles, Star } from "lucide-react";
 import type { CartLine, CartTotals } from "../types/pos.types";
@@ -92,7 +94,7 @@ function formatMoney(value: number) {
 }
 
 function getLineTotal(line: CartLine) {
-  return Math.max(0, line.qty * line.unitPrice - line.discountAmount);
+  return calculatePosLineAmounts(line).lineTotal;
 }
 
 export function PosCustomerDisplay({

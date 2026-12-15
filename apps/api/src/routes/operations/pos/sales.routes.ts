@@ -1,3 +1,6 @@
+import { mglClubPosUnitDiscount, MGL_CLUB_POS_TIERS, type MglClubPosMembership } from "@mgl/types";
+import { recordClubPosDiscount } from "../../../services/mgl-club-pos-discounts";
+import { isClubPosStoreEnabled, resolveClubPosMembership } from "../../../services/mgl-club-pos";
 import { resolveCreditBorrowerIdentity } from "../../../services/credit-borrower-identity";
 import { mapCreditSaleResponse } from "./credit-response";
 import { readPosFiscalTaxTotals } from "@mgl/types";
@@ -761,6 +764,19 @@ export async function executePosSale(
       return saleResult(200, existingSale.response as object);
     }
 
+    const requestedClubPhone = String(body.clubMembershipPhone || "").trim();
+    let clubMembership: MglClubPosMembership | null = null;
+    if (requestedClubPhone) {
+      const phone = normalizeCafeRegularCustomerPhone(requestedClubPhone);
+      if (!phone) return saleResult(400, { message: "MGL Club утас 8 оронтой байна." });
+      if (isSelfServiceSale || restaurantTicketId || body.regularCustomerPhone) {
+        return saleResult(400, { message: "MGL Club хөнгөлөлтийг зөвхөн жижиглэнгийн касст дангаар хэрэглэнэ." });
+      }
+      if (!await isClubPosStoreEnabled(idempotencyOrganizationId)) return saleResult(403, { message: "MGL Club хөнгөлөлт энэ дэлгүүрт идэвхгүй байна." });
+      clubMembership = await resolveClubPosMembership(phone);
+      if (!clubMembership) return saleResult(409, { message: "MGL Club гишүүнчлэл идэвхгүй эсвэл хугацаа дууссан байна." });
+    }
+
     const requestedRegularCustomerPhone = String(
       body.regularCustomerPhone || "",
     ).trim();
@@ -838,7 +854,9 @@ export async function executePosSale(
 
     let effectiveLines: SaleLineInput[] = lines.map((line) => ({
       ...line,
-      discountAmount: regularCustomer
+      discountAmount: clubMembership
+        ? mglClubPosUnitDiscount(Number(line.unitPrice || 0), clubMembership.tier)
+        : regularCustomer
         ? calculateCafeRegularCustomerUnitDiscount(
             Number(line.unitPrice || 0),
             regularCustomer.discountPercent,
@@ -1885,11 +1903,23 @@ export async function executePosSale(
             .toLowerCase(),
         );
 
+        if (clubMembership) {
+          const current = await resolveClubPosMembership(clubMembership.phone, tx);
+          if (!await isClubPosStoreEnabled(effectiveOrganizationId, tx) || !current || current.tier !== clubMembership.tier) {
+            throw toApiError(409, "MGL Club эрх өөрчлөгдсөн байна. Гишүүнчлэлээ дахин шалгана уу.");
+          }
+        }
+
         const lineDetails = saleLines.map((line) => {
           const product = saleProducts.find(
             (item: (typeof products)[number]) => item.id === line.productId,
           );
-          const discount = Number(line.discountAmount || 0);
+          const discount = clubMembership
+            ? mglClubPosUnitDiscount(Number(line.unitPrice), clubMembership.tier)
+            : Number(line.discountAmount || 0);
+          if (clubMembership && !moneyMatches(Number(line.discountAmount || 0), discount)) {
+            throw toApiError(409, "MGL Club хөнгөлөлтийн дүн зөрүүтэй байна. Сагсаа дахин шалгана уу.");
+          }
           const priceType =
             line.priceType === "WHOLESALE" || line.priceType === "ORDER"
               ? line.priceType
@@ -2249,6 +2279,7 @@ export async function executePosSale(
             },
             cashier: { select: { email: true } },
             branch: { select: { name: true } },
+            organization: { select: { name: true } },
           },
         });
 
@@ -2432,6 +2463,18 @@ export async function executePosSale(
           };
         }
 
+        if (clubMembership && Number(fullSale.discountTotal) > 0) {
+          await recordClubPosDiscount(tx, {
+            saleId: fullSale.id, receiptNo: fullSale.receiptNo,
+            organizationId: effectiveOrganizationId, organizationName: fullSale.organization.name,
+            branchName: fullSale.branch.name, registerId,
+            cashierId: actor.id, cashierName: fullSale.cashier.email,
+            membership: clubMembership, percent: MGL_CLUB_POS_TIERS[clubMembership.tier].percent,
+            subTotal: Number(fullSale.subtotal), discountTotal: Number(fullSale.discountTotal),
+            grandTotal: Number(fullSale.grandTotal), createdAt: fullSale.createdAt.toISOString(),
+          });
+        }
+
         const saleResponse = {
           id: fullSale.id,
           receiptNo: fullSale.receiptNo,
@@ -2471,6 +2514,7 @@ export async function executePosSale(
           taxTotal: Number(fullSale.taxTotal),
           discountTotal: Number(fullSale.discountTotal),
           grandTotal: Number(fullSale.grandTotal),
+          clubMembership,
           regularCustomer: regularCustomer
             ? {
                 id: regularCustomer.id,
@@ -2543,6 +2587,7 @@ export async function executePosSale(
           grandTotal: result.grandTotal,
           packagingFee,
           loyalty: result.loyalty,
+          clubMembership: clubMembership ? { ...clubMembership } : null,
         },
       },
     }).catch(() => console.warn("[pos sale] Audit recording deferred", { clientSaleId }));

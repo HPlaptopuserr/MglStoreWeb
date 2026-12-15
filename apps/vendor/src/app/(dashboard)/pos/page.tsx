@@ -1,4 +1,6 @@
 "use client";
+import { ClubMembershipPanel } from "@mgl/ui";
+import { isMglClubPosMembership } from "@mgl/types";
 import { archivePaidCardCheckout, canArchivePaidCardCheckout, canArchivePendingCardCheckout } from "@/features/pos/utils/paid-card-checkout-archive";
 
 import { resolveMissingQrCancellationTarget } from "@/features/pos/utils/missing-qr-cancellation";
@@ -2518,6 +2520,7 @@ export default function PosDemoPage() {
         totalPaid: confirmedTotal,
         remaining: saleRemaining,
         status: "PAID",
+        clubMembershipPhone: state.cart[0]?.clubMembership?.phone,
         lines: state.cart.map((line) => ({
           productId: line.productId,
           qty: line.qty,
@@ -3074,7 +3077,7 @@ export default function PosDemoPage() {
         registerId: registerConfig?.id,
         organizationId,
         ...(!selectedCreditRepayment ? { checkout: {
-          autoFinalizeEligible: canFinalizeQrWithoutBrowser({ amount: safeAmount,
+          autoFinalizeEligible: !state.cart[0]?.clubMembership && canFinalizeQrWithoutBrowser({ amount: safeAmount,
             basketTotal: totals.grandTotal, priorPaymentCount: paymentEntries.length,
             loyaltyMode: loyalty.mode, companyReceipt,
             creditRepayment: Boolean(selectedCreditRepayment) }),
@@ -3849,6 +3852,13 @@ export default function PosDemoPage() {
     try {
       const latest = await fetchRegisterConfig(registerConfig.id);
       assertRetailCheckoutContext(latest, shift, organizationId);
+      const membership = state.cart[0]?.clubMembership;
+      if (membership) {
+        const checked = await posRequest<{ membership: unknown }>(`/pos/club-membership?organizationId=${encodeURIComponent(organizationId)}&phone=${membership.phone}`);
+        if (!isMglClubPosMembership(checked.membership) || checked.membership.tier !== membership.tier) {
+          throw new Error("MGL Club эрх өөрчлөгдсөн байна. Хөнгөлөлтийг хасаад дахин шалгана уу.");
+        }
+      }
       setRegisterConfig(latest);
       setRegisterConnectionError("");
     } catch (error: unknown) {
@@ -5476,6 +5486,10 @@ export default function PosDemoPage() {
         </section>
 
         <section ref={paymentSectionRef} className={registerLayout.column}>
+          <ClubMembershipPanel request={posRequest} key={recoveryScope} organizationId={organizationId}
+            membership={state.cart[0]?.clubMembership}
+            disabled={view !== "register" || state.cart.length === 0 || paymentEntries.length > 0 || checkoutStarting || saleLoading || isCardProcessing || autoFinalizing || Boolean(selectedCreditRepayment)}
+            onChange={membership => dispatch({ type: "set-club-membership", payload: membership })} />
             <PosCartPanel
               className="flex-1"
               lines={state.cart}

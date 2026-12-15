@@ -217,6 +217,7 @@ export interface PosProduct {
 }
 
 export interface CartLine {
+  clubMembership?: import("./mgl-club-pos").MglClubPosMembership;
   productId: string;
   name: string;
   imageUrl?: string | null;
@@ -308,6 +309,7 @@ export interface PosCreditBorrower {
 }
 
 export interface SalePayload {
+  clubMembershipPhone?: string;
   shiftId: string;
   branchId: string;
   registerId?: string;
@@ -463,6 +465,7 @@ export interface ReceiptLine {
 }
 
 export interface PosReceipt {
+  clubMembership?: import("./mgl-club-pos").MglClubPosMembership | null;
   registerName?: string | null;
   shiftId?: string;
   cashierEmail?: string;

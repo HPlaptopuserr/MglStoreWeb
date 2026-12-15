@@ -14,6 +14,8 @@ import {
   StoreEmployeeError,
 } from "../../services/store-employees.service";
 
+import { observePosService, setPosServiceFailureCode } from "../../middleware/pos-service-observation";
+
 const router: ExpressRouter = Router();
 const searchLimit = rateLimit({
   windowMs: 60_000,
@@ -36,8 +38,11 @@ function requiredText(value: unknown, label: string) {
 }
 
 function handleError(res: Response, error: unknown) {
-  if (error instanceof StoreEmployeeError)
-    return res.status(error.status).json({ message: error.message });
+  if (error instanceof StoreEmployeeError) {
+    if (error.verifiedOrganizationId) observePosService(res, { organizationId: error.verifiedOrganizationId, service: "STAFF_INVITES" });
+    if (error.code) setPosServiceFailureCode(res, error.code);
+    return res.status(error.status).json({ message: error.message, ...(error.code ? { code: error.code } : {}) });
+  }
   console.error("store employees error", error);
   return res.status(500).json({
     message: "Үйлдлийг гүйцэтгэж чадсангүй. Түр хүлээгээд дахин оролдоно уу.",
@@ -79,9 +84,9 @@ router.post(
       const userId = requiredText(body?.userId, "Сонгосон хэрэглэгч");
       if (body?.assignment !== "POS_CASHIER")
         throw new StoreEmployeeError(400, "Оноох ажлаа зөв сонгоно уу.");
-      return res
-        .status(201)
-        .json(await assignStoreCashier(actorId(req), organizationId, userId));
+      const assigned = await assignStoreCashier(actorId(req), organizationId, userId);
+      observePosService(res, { organizationId, service: "STAFF_INVITES" });
+      return res.status(201).json(assigned);
     } catch (error) {
       return handleError(res, error);
     }

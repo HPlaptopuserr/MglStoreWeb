@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { prisma } from "@mgl/database";
 import {
+  getSalesStoreLocationSources,
+  getWarehouseStoreLocationSources,
   isMongoliaStoreCoordinate,
   mergeSalesStoreLocationSources,
   type AdminBranchSource,
@@ -128,4 +131,58 @@ test("coordinates outside Mongolia cannot zoom the store map to the world", () =
   assert.equal(stores.length, 0);
   assert.equal(isMongoliaStoreCoordinate(47.9184, 106.9177), true);
   assert.equal(isMongoliaStoreCoordinate(37.7749, -122.4194), false);
+});
+
+test("portfolio preserves the actor's latest arrival for mapped and fallback stores", () => {
+  const arrival = {
+    id: "arrival-1",
+    checkedInAt: new Date("2026-11-18T02:00:00.000Z"),
+    checkedOutAt: new Date("2026-11-18T02:00:00.000Z"),
+    durationMinutes: 0,
+    note: null,
+    promotedProductIds: [],
+  };
+  const stores = mergeSalesStoreLocationSources(
+    [
+      { ...salesLocation("sales-a", "vendor-a"), visits: [arrival] },
+      { ...salesLocation("sales-b", "vendor-b"), visits: [arrival] },
+      salesLocation("sales-c", "vendor-c"),
+    ],
+    [branch("a-1", "vendor-a", 47.9, 106.9)],
+    "member-1",
+  );
+
+  assert.deepEqual(stores.find(({ id }) => id === "branch:a-1")?.latestVisit, arrival);
+  assert.deepEqual(stores.find(({ id }) => id === "sales-b")?.latestVisit, arrival);
+  assert.equal(stores.find(({ id }) => id === "sales-c")?.latestVisit, null);
+});
+
+test("portfolio loads only the actor's latest arrival and omits warehouse history", async (context) => {
+  const locationQueries: unknown[] = [];
+  const replace = (target: object, method: string, replacement: unknown) => {
+    const original: unknown = Reflect.get(target, method);
+    Reflect.set(target, method, replacement);
+    context.after(() => { Reflect.set(target, method, original); });
+  };
+  replace(prisma.salesVisitLocation, "findMany", async (query: unknown) => {
+    locationQueries.push(query);
+    return [];
+  });
+  replace(prisma.branch, "findMany", async () => []);
+
+  await getSalesStoreLocationSources("member-1", "organization-1");
+  await getSalesStoreLocationSources("manager-1", "organization-1", true);
+  await getWarehouseStoreLocationSources();
+
+  for (const [index, memberId] of ["member-1", "manager-1"].entries()) {
+    const query = locationQueries[index] as {
+      select: { visits: { where: unknown; orderBy: unknown; take: number } };
+    };
+    assert.deepEqual(query.select.visits.where, {
+      user: { organizationMemberships: { some: { id: memberId } } },
+    });
+    assert.deepEqual(query.select.visits.orderBy, { checkedInAt: "desc" });
+    assert.equal(query.select.visits.take, 1);
+  }
+  assert.equal("visits" in (locationQueries[2] as { select: object }).select, false);
 });

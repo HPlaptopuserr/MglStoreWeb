@@ -973,24 +973,6 @@ export const LoginModal: React.FC<LoginModalProps> = ({
                       {isLoading ? "Шалгаж байна..." : "Нэвтрэх"}
                     </button>
 
-                    <div className="flex items-center gap-3">
-                      <div className="h-px flex-1 bg-gray-200" />
-                      <span className="text-xs text-gray-500">эсвэл</span>
-                      <div className="h-px flex-1 bg-gray-200" />
-                    </div>
-
-                    <div className="flex gap-3">
-                      {["○", "●", "●"].map((label, index) => (
-                        <button
-                          key={index}
-                          type="button"
-                          className="flex flex-1 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-4 py-2.5 text-sm font-semibold text-gray-700 transition-colors hover:bg-gray-50"
-                          aria-label={`Нэвтрэх сонголт ${index + 1}`}
-                        >
-                          <span className="text-base leading-none">{label}</span>
-                        </button>
-                      ))}
-                    </div>
                   </form>
                   )
                 ) : registerVerifySession ? (

@@ -1,3 +1,4 @@
+import { calculatePosLineAmounts } from "@mgl/types";
 import { memo, useState } from "react";
 import { useEventCallback } from "../hooks/useEventCallback";
 import { CartScrollArea } from "./CartScrollArea";
@@ -40,7 +41,7 @@ const PosCartLineRow = memo(function PosCartLineRow({
   onSetQty,
   onSetPrice,
 }: CartLineRowProps) {
-  const lineTotal = line.qty * line.unitPrice;
+  const { lineTotal } = calculatePosLineAmounts(line);
   const quantityStep = line.measureUnit === "kg" ? 0.1 : 1;
   // Keep partial input ("", "0.") separate from the valid quantity used for payment.
   const [quantityDraft, setQuantityDraft] = useState<string | null>(null);

@@ -1,4 +1,6 @@
 "use client";
+
+import { calculatePosLineAmounts } from "@mgl/types";
 import { memo, useEffect, useRef } from "react";
 import Image from "next/image";
 import { Check, Info, Package, ShoppingBag } from "lucide-react";
@@ -13,7 +15,7 @@ const DisplayItem = memo(function DisplayItem({
   line: CartLine;
   latest: boolean;
 }) {
-  const total = Math.max(0, line.qty * line.unitPrice - line.discountAmount);
+  const total = calculatePosLineAmounts(line).lineTotal;
   return (
     <article
       className={`relative grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-3 rounded-xl border p-3 shadow-sm sm:grid-cols-[48px_minmax(0,1fr)_72px_minmax(80px,auto)] ${latest ? "border-[var(--cd-accent)] bg-[var(--cd-soft)] ring-1 ring-[var(--cd-accent)]" : "border-slate-200 bg-white"}`}

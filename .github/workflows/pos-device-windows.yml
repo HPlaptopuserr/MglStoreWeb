@@ -1,0 +1,59 @@
+name: POS device Windows candidate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows-candidate:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.30.2
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --filter @mgl/pos-bridge...
+      - run: pnpm --filter @mgl/pos-bridge type-check
+      - run: pnpm --filter @mgl/pos-bridge test
+      - name: Build complete Windows package
+        shell: pwsh
+        run: ./packages/pos-bridge/scripts/package-windows.ps1 -OutputRoot C:\tmp\mgl-pos-device-release
+      - name: Smoke check packaged runtime and generate candidate manifest
+        shell: pwsh
+        run: |
+          $root = 'C:\tmp\mgl-pos-device-release'
+          $payload = Get-ChildItem $root -Directory -Filter 'mgl-pos-bridge-android-pgw-*' | Select-Object -First 1
+          if (-not $payload) { throw 'Packaged payload missing' }
+          $node = Join-Path $payload.FullName 'runtime\node.exe'
+          & $node --version
+          if ($LASTEXITCODE -ne 0) { throw 'Packaged runtime failed' }
+          $env:BRIDGE_PROVIDER = 'none'
+          $env:BRIDGE_PORT = '17420'
+          $env:BRIDGE_DATA_DIR = Join-Path $env:RUNNER_TEMP 'mgl-pos-device-smoke'
+          $process = Start-Process -FilePath $node -ArgumentList 'dist/index.js' -WorkingDirectory $payload.FullName -PassThru
+          try {
+            $health = $null
+            for ($attempt = 0; $attempt -lt 20; $attempt++) {
+              Start-Sleep -Milliseconds 500
+              try { $health = Invoke-RestMethod http://127.0.0.1:17420/health; break } catch { }
+            }
+            if (-not $health.ok -or $health.provider -ne 'none') { throw 'Neutral diagnostic host smoke check failed' }
+          } finally { if (-not $process.HasExited) { Stop-Process -Id $process.Id } }
+          $zip = Join-Path $root 'mgl-pos-bridge-android-pgw.zip'
+          $hash = (Get-FileHash -Algorithm SHA256 $zip).Hash.ToLowerInvariant()
+          "$hash  mgl-pos-bridge-android-pgw.zip" | Set-Content (Join-Path $root 'SHA256SUMS.txt') -Encoding ascii
+          $version = (Get-Content (Join-Path $payload.FullName 'package.json') -Raw | ConvertFrom-Json).version
+          @{ schemaVersion=1; version=$version; commit=$env:GITHUB_SHA; os='windows'; arch='x64'; sha256=$hash; filename='mgl-pos-bridge-android-pgw.zip'; signed=$false; pilotVerified=$false; entrypoint='install-device.cmd' } | ConvertTo-Json | Set-Content (Join-Path $root 'device-manifest.json') -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pos-device-windows-candidate
+          path: |
+            C:\tmp\mgl-pos-device-release\*.zip
+            C:\tmp\mgl-pos-device-release\*.exe
+            C:\tmp\mgl-pos-device-release\SHA256SUMS.txt
+            C:\tmp\mgl-pos-device-release\device-manifest.json
+          retention-days: 14

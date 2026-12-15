@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, ClipboardList } from "lucide-react";
+import { ArrowLeft, ClipboardList, MapPin, ArrowRight } from "lucide-react";
 import { useMemo, useState } from "react";
 import { API } from "@/lib/api";
 import { FormFieldCard } from "./_components/FormFieldCard";
@@ -115,6 +115,23 @@ export default function FormFillClient({
 
   const formContent = (
     <>
+      {form.slug === "ii8jbLVL" && (
+        <Link
+          href="/forms/ii8jbLVL/location"
+          className="flex items-center gap-3 rounded-2xl border border-blue-200 bg-blue-50 p-5 text-blue-900 focus-visible:outline-2 focus-visible:outline-blue-700"
+        >
+          <MapPin aria-hidden className="h-6 w-6 shrink-0 text-blue-700" />
+          <span className="flex-1">
+            <span className="block font-bold">
+              Өмнө нь дэлгүүрээ бүртгүүлсэн үү?
+            </span>
+            <span className="mt-1 block text-sm leading-6 text-blue-700">
+              Дахин бөглөхгүйгээр дэлгүүрийнхээ байршлыг нэмээрэй.
+            </span>
+          </span>
+          <ArrowRight aria-hidden className="h-5 w-5 shrink-0" />
+        </Link>
+      )}
       <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex items-start gap-4">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100">
@@ -122,7 +139,7 @@ export default function FormFillClient({
           </div>
           <div>
             <p className="text-xs font-black uppercase tracking-[0.22em] text-emerald-600">
-              HR маягт
+              {form.slug === "ii8jbLVL" ? "Дэлгүүрийн бүртгэл" : "HR маягт"}
             </p>
             <h1 className="mt-1 text-2xl font-black leading-tight text-slate-950">
               {form.title}

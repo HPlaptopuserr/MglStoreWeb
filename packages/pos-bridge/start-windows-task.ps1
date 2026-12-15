@@ -91,6 +91,7 @@ if (Test-BridgeListening -Port $BridgePort) {
 Push-Location $BridgeDir
 try {
   $Command = "`"$StartScript`" --no-pause >> `"$LogPath`" 2>&1"
+  $env:MGL_DEVICE_AUTOSTART = "1"
   & $env:ComSpec /d /c $Command
   exit $LASTEXITCODE
 } finally {

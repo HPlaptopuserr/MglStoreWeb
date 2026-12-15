@@ -6,6 +6,7 @@ const apiProxyTarget =
   "https://mgl-api.onrender.com";
 
 const nextConfig: NextConfig = {
+  distDir: process.env.MGL_NEXT_DIST_DIR || ".next",
   experimental: {
     cpus: process.env.RENDER ? 1 : undefined,
   },

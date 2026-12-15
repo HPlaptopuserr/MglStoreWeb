@@ -49,6 +49,7 @@ function mockMethod<T extends object, K extends keyof T>(
 function mockStore(
   options: {
     owner?: boolean;
+    invitesEnabled?: boolean;
     maxMembers?: number;
     count?: number;
     existing?: boolean;
@@ -88,6 +89,7 @@ function mockStore(
     async () => options.count ?? 1,
   );
   mockMethod(prisma.user, "findFirst", async () => ({ id: "personal-user" }));
+  mockMethod(prisma.siteSetting, "findUnique", async () => options.invitesEnabled === false ? { value: "false" } : null);
 }
 
 function status(expected: number) {
@@ -402,3 +404,11 @@ test("reactivating an existing membership via cashier assignment respects the pl
   );
 });
 
+
+
+test("staff invite switch blocks only new membership creation after verified owner access", async () => {
+  mockStore({ invitesEnabled: false });
+  const create = mockMethod(prisma.organizationMember, "create", async () => { throw new Error("must not create"); });
+  await assert.rejects(assignStoreCashier("owner", "store", "personal-user"), (error: unknown) => error instanceof StoreEmployeeError && error.status === 403 && error.code === "STAFF_INVITES_DISABLED" && error.verifiedOrganizationId === "store");
+  assert.equal(create.mock.callCount(), 0);
+});

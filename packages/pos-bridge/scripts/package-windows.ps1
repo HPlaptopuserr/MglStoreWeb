@@ -105,6 +105,9 @@ Copy-Item -LiteralPath (Join-Path $PackageDir "install-android-pgw.cmd") -Destin
 Copy-Item -LiteralPath (Join-Path $PackageDir "pair-bridge.cmd") -Destination $OutDir -Force
 Copy-Item -LiteralPath (Join-Path $PackageDir "create-pairing-shortcut.ps1") -Destination $OutDir -Force
 Copy-Item -LiteralPath (Join-Path $PackageDir "register-startup-task.ps1") -Destination $OutDir -Force
+foreach ($DeviceFile in @("enroll-device.cmd", "install-device.cmd", "install-device.ps1")) {
+  Copy-Item -LiteralPath (Join-Path $PackageDir $DeviceFile) -Destination $OutDir -Force
+}
 Copy-Item -LiteralPath (Join-Path $PackageDir "start-windows.cmd") -Destination $OutDir -Force
 Copy-Item -LiteralPath (Join-Path $PackageDir "start-windows-task.ps1") -Destination $OutDir -Force
 Copy-Item -LiteralPath (Join-Path $PackageDir "stop-installed-bridge.ps1") -Destination $OutDir -Force

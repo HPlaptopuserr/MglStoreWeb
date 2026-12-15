@@ -2,6 +2,32 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { cancelQPayInvoice, clearTokenCache } from "./qpay";
 import { cancelSystemQrInvoice } from "./systemqr";
+import { SystemQrCancellationError } from "./systemqr-cancellation";
+
+test("Minu 001/0100 failures stay unconfirmed and repeated clicks do not resend cancellation", async t => {
+  const originalFetch = globalThis.fetch;
+  const requests: string[] = [];
+  globalThis.fetch = async input => {
+    const url = String(input);
+    requests.push(url);
+    if (url.endsWith("/login")) return Response.json({ status: "000", entity: "cancel-test-token" });
+    return Response.json({ status: url.includes("/subMerchant/") ? "001" : "0100", message: "Системийн алдаа" });
+  };
+  t.after(() => { globalThis.fetch = originalFetch; });
+  const invoice = { merchantCode: "cancel-failure-merchant", invoiceNumber: "cancel-failure-invoice" };
+  const cancel = () => cancelSystemQrInvoice(invoice, "cancel-failure-user", "test-password");
+  await assert.rejects(cancel(), (error: unknown) => {
+    assert.ok(error instanceof SystemQrCancellationError);
+    assert.equal(error.dynamic.status, "001");
+    assert.equal(error.legacy.status, "0100");
+    return true;
+  });
+  await assert.rejects(cancel(), SystemQrCancellationError);
+  assert.equal(requests.filter(url => url.endsWith("/cancelQr")).length, 2);
+  // Credential recovery must not inherit a failure cached with the old password.
+  await assert.rejects(cancelSystemQrInvoice(invoice, "cancel-failure-user", "corrected-password"));
+  assert.equal(requests.filter(url => url.endsWith("/cancelQr")).length, 4);
+});
 
 test("cancelQPayInvoice deletes the exact provider invoice", async (t) => {
   const originalFetch = globalThis.fetch;

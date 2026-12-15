@@ -20,3 +20,5 @@ export * from "./organisms/payment-account/BankAccountSection";
 export * from "./organisms/payment-account/AccountOwnerSection";
 export * from "./organisms/payment-account/AccountLocationSection";
 export { InvestorBankAccountDetails } from "./organisms/warehouse-viewers/InvestorBankAccountDetails";
+
+export { ClubMembershipPanel } from "./organisms/ClubMembershipPanel";

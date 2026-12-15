@@ -33,6 +33,7 @@ import { AdminAuthProvider, useAdminAuth } from "@/lib/admin-auth";
 type ProtectedNavItem = NavItem & { requires?: string[]; fullAdminOnly?: boolean };
 
 const ALL_NAV_ITEMS: ProtectedNavItem[] = [
+  { id: "club-memberships", label: "MGL Club хөнгөлөлт", icon: Tag, href: "/club-memberships", fullAdminOnly: true },
   {
     id: "dashboard",
     label: "Хяналтын самбар",
@@ -86,6 +87,13 @@ const ALL_NAV_ITEMS: ProtectedNavItem[] = [
     icon: Users,
     href: "/partners",
     requires: ["MANAGE_ORGANIZATIONS"],
+  },
+  {
+    id: "pos-monitor",
+    label: "Кассуудын хяналт",
+    icon: Smartphone,
+    href: "/pos-monitor",
+    fullAdminOnly: true,
   },
   {
     id: "vendor-content-review",

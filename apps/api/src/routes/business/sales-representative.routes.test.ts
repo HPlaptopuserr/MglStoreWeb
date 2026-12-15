@@ -4,7 +4,6 @@ import { Capability } from "@mgl/database";
 import {
   canUseSalesRepresentativeOperations,
   canRegisterSalesVendor,
-  canRepresentativeAccessVendor,
   distanceMeters,
   exactPhoneCandidates,
   salesProductSearchFilter,
@@ -65,12 +64,6 @@ test("sales visit distance is symmetric and measured in meters", () => {
   const inbound = distanceMeters(47.9193, 106.9177, 47.9184, 106.9177);
   assert.ok(outbound > 95 && outbound < 105);
   assert.ok(Math.abs(outbound - inbound) < 0.001);
-});
-
-test("unrestricted representatives can access unassigned vendors", () => {
-  assert.equal(canRepresentativeAccessVendor(false, false), true);
-  assert.equal(canRepresentativeAccessVendor(true, false), false);
-  assert.equal(canRepresentativeAccessVendor(true, true), true);
 });
 
 test("vendor lookup supports common Mongolian phone formats exactly", () => {

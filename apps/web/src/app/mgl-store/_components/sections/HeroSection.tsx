@@ -3,6 +3,8 @@ import Link from "next/link";
 import { ArrowRight, BadgeCheck, MapPin } from "lucide-react";
 import { franchiseSlideDeck, presentationHighlights } from "../mgl-store-content";
 
+import { RegisteredStoreNetwork } from "../RegisteredStoreNetwork";
+
 const metrics = [
   { value: "6S", label: "Нэгдсэн стандарт" },
   { value: "51м²", label: "Жишиг төлөвлөлт" },
@@ -59,6 +61,9 @@ export function HeroSection() {
       </div>
 
       <div className="mx-auto max-w-[1440px] px-4 pb-10 sm:px-6 lg:px-10 xl:px-16">
+        <div className="mb-6">
+          <RegisteredStoreNetwork />
+        </div>
         <div className="grid gap-3 rounded-3xl border border-slate-200 bg-slate-50/80 p-3 sm:grid-cols-3 sm:p-4">
           {presentationHighlights.map(({ title, description, icon: Icon }) => (
             <article key={title} className="group flex items-start gap-3 rounded-2xl bg-white p-4 ring-1 ring-slate-200/70 transition duration-300 hover:-translate-y-0.5 hover:shadow-md">

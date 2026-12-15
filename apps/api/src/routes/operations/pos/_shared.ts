@@ -111,6 +111,7 @@ export type CreateSaleBody = {
   };
   lines?: SaleLineInput[];
   packagingFee?: number;
+  clubMembershipPhone?: string;
   regularCustomerPhone?: string;
   note?: string;
 };

@@ -204,7 +204,7 @@ export const Footer = ({
               <ul className="space-y-2.5">
                 {[
                   { label: "Бүх бүтээгдэхүүн", href: "/products" },
-                  { label: "Дэлгүүрүүд", href: "/organizations" },
+                  { label: "Дэлгүүрүүд", href: "/stores" },
                   { label: "Ангилалууд", href: "/products" },
                   { label: "Хямдрал", href: "#" },
                   { label: "Шинэ бараа", href: "#" },

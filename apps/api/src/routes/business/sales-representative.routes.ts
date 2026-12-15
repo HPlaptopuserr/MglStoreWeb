@@ -324,11 +324,10 @@ export function salesStoreRegion(
   return isInsideUlaanbaatarMetro ? "ULAANBAATAR" : "LOCAL";
 }
 
-export function canRepresentativeAccessVendor(
-  restrictionEnabled: boolean,
-  isAssigned: boolean,
-) {
-  return !restrictionEnabled || isAssigned;
+function assignedMemberScope(
+  current: NonNullable<Awaited<ReturnType<typeof membership>>>,
+): string | undefined {
+  return MANAGER_ROLES.has(current.role) ? undefined : current.id;
 }
 
 async function representativeVendorAccess(
@@ -337,7 +336,7 @@ async function representativeVendorAccess(
 ) {
   const location = await prisma.salesVisitLocation.findFirst({
     where: {
-      ...salesLocationScope(current.organizationId),
+      ...salesLocationScope(current.organizationId, assignedMemberScope(current)),
       vendorOrganizationId: vendorId,
     },
     include: {
@@ -389,7 +388,7 @@ router.post(
       });
     const vendor = await prisma.organization.findFirst({
       where: {
-        ...salesVendorScope(current.organizationId),
+        ...salesVendorScope(current.organizationId, assignedMemberScope(current)),
         status: OrgStatus.ACTIVE,
         deletedAt: null,
         ...(email
@@ -464,7 +463,7 @@ router.get(
 
     const organizations = await prisma.organization.findMany({
       where: {
-        ...salesVendorScope(current.organizationId),
+        ...salesVendorScope(current.organizationId, assignedMemberScope(current)),
         id: { not: current.organizationId },
         status: OrgStatus.ACTIVE,
         deletedAt: null,
@@ -540,8 +539,7 @@ router.get("/sales-representative/vendors", requireAuth, async (req, res) => {
       .json({ message: "Дэлгүүрийн мэдээлэл харах эрх шаардлагатай" });
   const rows = await prisma.salesVisitLocation.findMany({
     where: {
-      organizationId: current!.organizationId,
-      isActive: true,
+      ...salesLocationScope(current.organizationId, assignedMemberScope(current)),
       vendorOrganizationId: { not: null },
     },
     include: {
@@ -578,6 +576,7 @@ router.get(
     const locations = await getSalesStoreLocationSources(
       current.id,
       current.organizationId,
+      MANAGER_ROLES.has(current.role),
     );
     const stores = locations.map((location) => ({
       ...location,
@@ -1471,7 +1470,7 @@ router.get("/sales-representative/orders", requireAuth, async (req, res) => {
   const orders = await prisma.warehouseStockRequest.findMany({
     where: {
       requestedById: actor.userId,
-      organization: salesVendorScope(current!.organizationId),
+      organization: salesVendorScope(current!.organizationId, assignedMemberScope(current!)),
       note: { startsWith: "[Х/Т захиалга]" },
     },
     select: {
@@ -1708,7 +1707,8 @@ router.post(
 );
 
 router.get("/sales-representative/locations", requireAuth, async (req, res) => {
-  const current = await membership((req as any).user as AuthPayload);
+  const actor = (req as typeof req & { user: AuthPayload }).user;
+  const current = await membership(actor);
   if (!current)
     return res.status(403).json({ message: "Байгууллагын эрх олдсонгүй" });
   const manager = MANAGER_ROLES.has(current.role);
@@ -1722,13 +1722,12 @@ router.get("/sales-representative/locations", requireAuth, async (req, res) => {
   }
   const locations = await prisma.salesVisitLocation.findMany({
     where: {
-      organizationId: current.organizationId,
-      isActive: true,
+      ...salesLocationScope(current.organizationId, assignedMemberScope(current)),
     },
     include: {
       assignments: { select: { memberId: true } },
       visits: {
-        where: manager ? undefined : { userId: (req as any).user.userId },
+        where: { userId: actor.userId },
         orderBy: { checkedInAt: "desc" },
         take: 1,
       },
@@ -1995,7 +1994,7 @@ router.post(
       : null;
     const location = await prisma.salesVisitLocation.findFirst({
       where: {
-        ...salesLocationScope(current.organizationId),
+        ...salesLocationScope(current.organizationId, assignedMemberScope(current)),
         ...(branch
           ? { vendorOrganizationId: branch.organizationId }
           : { id: requestedId }),

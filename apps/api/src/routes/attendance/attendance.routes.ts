@@ -13,11 +13,11 @@ const router: ExpressRouter = Router();
 type AttendanceMethod = "FINGERPRINT" | "FACE" | "PIN" | "AUTO";
 type TeamAttendanceStatus = "PRESENT" | "CLOCKED_OUT" | "ABSENT";
 type AttendanceContext = {
-  enabled: boolean;
   userId: string;
   organizationId: string;
   orgRole: string | null;
   capabilities: string[];
+  enabled: boolean;
 };
 type AttendanceTeamMember = {
   id: string;
@@ -39,7 +39,7 @@ const ATTENDANCE_UTC_OFFSET_MINUTES = Number(
   process.env.ATTENDANCE_UTC_OFFSET_MINUTES ?? 480,
 );
 
-async function resolveAttendanceContext(
+export async function resolveAttendanceContext(
   user: AuthPayload,
   res: Response,
 ): Promise<AttendanceContext | null> {
@@ -47,6 +47,7 @@ async function resolveAttendanceContext(
     userId: user.userId,
     isActive: true,
     deletedAt: null,
+    organization: { status: "ACTIVE" as const, deletedAt: null },
   };
 
   const tokenMembership = user.organizationId

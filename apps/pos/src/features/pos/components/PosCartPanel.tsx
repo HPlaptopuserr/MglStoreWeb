@@ -1,3 +1,4 @@
+import { calculatePosLineAmounts } from "@mgl/types";
 import { Minus, Plus, ReceiptText, Trash2 } from "lucide-react";
 import type { CartLine, CartTotals } from "../types/pos.types";
 import { formatPosQuantity, POS_WEIGHT_STEP_KG } from "@mgl/types";
@@ -35,7 +36,7 @@ function PosCartLineRow({
   onSetQty,
   onSetPrice,
 }: CartLineRowProps) {
-  const lineTotal = line.qty * line.unitPrice;
+  const { lineTotal } = calculatePosLineAmounts(line);
   const quantityStep = line.measureUnit === "kg" ? 0.1 : 1;
   const minimumQty = line.measureUnit === "kg" ? POS_WEIGHT_STEP_KG : 1;
 

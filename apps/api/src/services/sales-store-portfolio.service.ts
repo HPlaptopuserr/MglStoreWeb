@@ -1,6 +1,15 @@
 import { OrgStatus, OrgType, prisma } from "@mgl/database";
 import { salesLocationScope, salesVendorScope } from "./sales-organization-scope";
 
+type StoreArrival = {
+  id: string;
+  checkedInAt: Date;
+  checkedOutAt: Date | null;
+  durationMinutes: number | null;
+  note: string | null;
+  promotedProductIds: string[];
+};
+
 type VendorOrganization = {
   id: string;
   name: string;
@@ -21,6 +30,7 @@ export type SalesLocationSource = {
   contactName: string | null;
   contactPhone: string | null;
   assignments: Array<{ memberId: string }>;
+  visits?: StoreArrival[];
   vendorOrganization: VendorOrganization | null;
 };
 
@@ -47,6 +57,7 @@ export type SalesStoreLocationSource = {
   assignedToMe: boolean;
   vendorOrganization: VendorOrganization;
   locationSource: "ADMIN_BRANCH" | "SALES_VISIT";
+  latestVisit: StoreArrival | null;
 };
 
 export function isMongoliaStoreCoordinate(latitude: number, longitude: number) {
@@ -98,6 +109,7 @@ export function mergeSalesStoreLocationSources(
         salesLocation?.contactPhone ?? branch.organization.phone ?? null,
       assignedMemberIds,
       assignedToMe: assignedMemberIds.includes(currentMemberId),
+      latestVisit: salesLocation?.visits?.[0] ?? null,
       vendorOrganization: branch.organization,
       locationSource: "ADMIN_BRANCH" as const,
     };
@@ -126,6 +138,7 @@ export function mergeSalesStoreLocationSources(
         contactPhone: location.contactPhone,
         assignedMemberIds,
         assignedToMe: assignedMemberIds.includes(currentMemberId),
+        latestVisit: location.visits?.[0] ?? null,
         vendorOrganization: vendor,
         locationSource: "SALES_VISIT" as const,
       },
@@ -147,9 +160,14 @@ const vendorSelect = {
   businessCategory: true,
 } as const;
 
-export async function getSalesStoreLocationSources(currentMemberId: string, organizationId: string) {
-  salesLocationScope(organizationId); // Fail closed on missing tenant context.
-  return loadStoreLocationSources(currentMemberId, organizationId);
+export async function getSalesStoreLocationSources(
+  currentMemberId: string,
+  organizationId: string,
+  manager = false,
+) {
+  const assignedMemberId = manager ? undefined : currentMemberId;
+  salesLocationScope(organizationId, assignedMemberId);
+  return loadStoreLocationSources(currentMemberId, organizationId, assignedMemberId);
 }
 
 /** Warehouse callers retain their separate warehouse authorization boundary. */
@@ -157,11 +175,11 @@ export async function getWarehouseStoreLocationSources() {
   return loadStoreLocationSources("");
 }
 
-async function loadStoreLocationSources(currentMemberId: string, organizationId?: string) {
+async function loadStoreLocationSources(currentMemberId: string, organizationId?: string, assignedMemberId?: string) {
   const [salesLocations, adminBranches] = await Promise.all([
     prisma.salesVisitLocation.findMany({
       where: {
-        ...(organizationId ? salesLocationScope(organizationId) : { isActive: true }),
+        ...(organizationId ? salesLocationScope(organizationId, assignedMemberId) : { isActive: true }),
         vendorOrganizationId: { not: null },
         vendorOrganization: {
           is: {
@@ -181,6 +199,25 @@ async function loadStoreLocationSources(currentMemberId: string, organizationId?
         contactName: true,
         contactPhone: true,
         assignments: { select: { memberId: true } },
+        // Arrival status belongs to the signed-in actor, including managers.
+        // Warehouse consumers do not request or receive visit history.
+        ...(currentMemberId ? {
+          visits: {
+            where: {
+              user: { organizationMemberships: { some: { id: currentMemberId } } },
+            },
+            orderBy: { checkedInAt: "desc" as const },
+            take: 1,
+            select: {
+              id: true,
+              checkedInAt: true,
+              checkedOutAt: true,
+              durationMinutes: true,
+              note: true,
+              promotedProductIds: true,
+            },
+          },
+        } : {}),
         vendorOrganization: { select: vendorSelect },
       },
     }),
@@ -190,7 +227,7 @@ async function loadStoreLocationSources(currentMemberId: string, organizationId?
         lat: { not: null },
         lng: { not: null },
         organization: {
-          ...(organizationId ? salesVendorScope(organizationId) : {}),
+          ...(organizationId ? salesVendorScope(organizationId, assignedMemberId) : {}),
           type: OrgType.VENDOR,
           status: OrgStatus.ACTIVE,
           deletedAt: null,

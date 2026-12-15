@@ -22,6 +22,7 @@ import { productImageOrderBy } from "../../lib/product-images";
 import { onlineProductStock } from "../../services/store-product-stock";
 import { reservedStock } from "../../services/stock-reservation.service";
 import { getPreorderCapacityProgress } from "../../services/preorder-capacity.service";
+import { groupWarehouseSuppliers } from "../../services/warehouse-store-suppliers";
 
 const router: ExpressRouter = Router();
 router.get(
@@ -32,6 +33,8 @@ router.get(
       if (!STORE_MINI_APP_IDS.includes(req.params.id as StoreMiniAppId))
         return res.status(404).json({ message: "Mini app олдсонгүй." });
       const id = req.params.id as StoreMiniAppId;
+      const supplierView =
+        id === "shared-store" && req.query.view === "suppliers";
       const config = await readStoreMiniApps();
       const app = config.settings[id];
       const auth = (req as Request & { user?: AuthPayload }).user;
@@ -65,7 +68,13 @@ router.get(
         configured: app.enabled && app.sourceIds.length > 0,
         canOrder,
       };
-      const empty = { ...meta, products: [], total: 0, hasMore: false };
+      const empty = {
+        ...meta,
+        ...(supplierView ? { suppliers: [] } : {}),
+        products: [],
+        total: 0,
+        hasMore: false,
+      };
       if (!meta.configured || !(await areWebProductsGloballyEnabled()))
         return res.json(empty);
       const visibleOrgs = await getWebProductsEnabledOrganizationIds();
@@ -158,11 +167,86 @@ router.get(
             : []),
         ],
       };
+      // Supplier browsing uses the same publication, warehouse and stock rules.
+      const supplierGroups = supplierView
+        ? groupWarehouseSuppliers(
+            (
+              await Promise.all(
+                warehouses
+                  .filter((warehouse) =>
+                    warehouseSources.includes(warehouse.id),
+                  )
+                  .map((warehouse) =>
+                    prisma.product.findMany({
+                      where: {
+                        AND: [where, { managedByWarehouseId: warehouse.id }],
+                      },
+                      select: {
+                        id: true,
+                        warehouseReceiptItems: {
+                          where: {
+                            receipt: {
+                              warehouseId: warehouse.id,
+                              status: "CONFIRMED",
+                            },
+                          },
+                          orderBy: [
+                            { receipt: { confirmedAt: "desc" } },
+                            { id: "desc" },
+                          ],
+                          take: 1,
+                          select: {
+                            receipt: { select: { supplierName: true } },
+                          },
+                        },
+                      },
+                      orderBy,
+                    }),
+                  ),
+              )
+            ).flat(),
+          )
+        : [];
+      const selectedSupplier = String(req.query.supplier ?? "");
+      const supplierOffset = Math.max(
+        0,
+        Math.min(
+          100000,
+          Number.parseInt(String(req.query.supplierOffset), 10) || 0,
+        ),
+      );
+      const displayedSuppliers = selectedSupplier
+        ? supplierGroups.filter((supplier) => supplier.id === selectedSupplier)
+        : supplierGroups.slice(supplierOffset, supplierOffset + 12);
+      const supplierByProduct = new Map(
+        supplierGroups.flatMap((supplier) =>
+          supplier.productIds.map(
+            (productId) =>
+              [productId, { id: supplier.id, name: supplier.name }] as const,
+          ),
+        ),
+      );
+      const catalogWhere: Prisma.ProductWhereInput = supplierView
+        ? {
+            AND: [
+              where,
+              {
+                id: {
+                  in: displayedSuppliers.flatMap((supplier) =>
+                    selectedSupplier
+                      ? supplier.productIds
+                      : supplier.productIds.slice(0, 6),
+                  ),
+                },
+              },
+            ],
+          }
+        : where;
       const [products, total] = await Promise.all([
         prisma.product.findMany({
-          where,
-          skip: offset,
-          take: limit,
+          where: catalogWhere,
+          skip: supplierView && !selectedSupplier ? 0 : offset,
+          take: supplierView && !selectedSupplier ? 72 : limit,
           orderBy,
           select: {
             id: true,
@@ -203,7 +287,9 @@ router.get(
             },
           },
         }),
-        prisma.product.count({ where }),
+        prisma.product.count({
+          where: supplierView && selectedSupplier ? catalogWhere : where,
+        }),
       ]);
       const preorderProgress = await getPreorderCapacityProgress(
         prisma,
@@ -237,6 +323,15 @@ router.get(
       }
       return res.json({
         ...meta,
+        ...(supplierView
+          ? {
+              suppliers: supplierGroups.map(({ id, name, productIds }) => ({
+                id,
+                name,
+                productCount: productIds.length,
+              })),
+            }
+          : {}),
         products: products.map(
           ({
             warehouseInventories,
@@ -245,6 +340,9 @@ router.get(
             ...product
           }) => ({
             ...product,
+            ...(supplierView
+              ? { supplier: supplierByProduct.get(product.id) }
+              : {}),
             ...preorderProgress.get(product.id),
             warehouse: product.managedByWarehouse
               ? {
@@ -280,7 +378,10 @@ router.get(
           }),
         ),
         total,
-        hasMore: offset + products.length < total,
+        hasMore:
+          supplierView && !selectedSupplier
+            ? supplierOffset + displayedSuppliers.length < supplierGroups.length
+            : offset + products.length < total,
       });
     } catch (error: unknown) {
       console.error("Mini app catalog failed", error);

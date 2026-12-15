@@ -50,6 +50,7 @@ import {
   parseLoginMarketingBanner,
 } from "@/lib/site-banners";
 import { StoreUtilityBar } from "./StoreUtilityBar";
+import { StoresMenu } from "./StoresMenu";
 
 const presentationPdfUrl = "/mgl-sma-taniltsuulga.pdf";
 // Render organization verified against the MGL Plaza contact number 95114691.
@@ -374,6 +375,7 @@ export const Header = () => {
               <div className="flex h-12 items-center gap-4 lg:gap-6 xl:gap-8">
                 <MegaMenu />
                 <PartnerMenu />
+                <StoresMenu />
                 <div className="relative shrink-0" ref={mglDropdownRef}>
                   <button
                     type="button"

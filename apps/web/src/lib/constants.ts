@@ -103,9 +103,9 @@ export interface NavLink {
 
 export const NAV_LINKS: NavLink[] = [
   {
-    href: "/organizations",
+    href: "/stores",
     label: "Дэлгүүрүүд",
-    desc: "Бүх түнш дэлгүүрүүд",
+    desc: "Төв агуулах болон бусад дэлгүүрүүд",
     icon: Store,
     color: "bg-blue-50 text-blue-600",
   },

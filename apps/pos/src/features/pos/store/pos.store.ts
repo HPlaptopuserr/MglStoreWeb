@@ -1,5 +1,6 @@
 import type { CartLine, PosProduct } from "../types/pos.types";
 import { POS_WEIGHT_STEP_KG, roundPosQuantity } from "@mgl/types";
+import { mglClubPosUnitDiscount, type MglClubPosMembership } from "@mgl/types";
 
 export type PosState = {
   branchId: string;
@@ -18,6 +19,7 @@ export const initialPosState: PosState = {
 };
 
 export type PosAction =
+  | { type: "set-club-membership"; payload: MglClubPosMembership | null }
   | { type: "set-branch"; payload: string }
   | { type: "set-shift"; payload: string }
   | { type: "set-products"; payload: PosProduct[] }
@@ -33,9 +35,10 @@ export type PosAction =
       };
     }
   | { type: "clear-cart" }
+  | { type: "restore-cart"; payload: CartLine[] }
   | { type: "set-error"; payload: string | null };
 
-export function posReducer(state: PosState, action: PosAction): PosState {
+function reducePosState(state: PosState, action: PosAction): PosState {
   switch (action.type) {
     case "set-branch":
       return { ...state, branchId: action.payload };
@@ -133,9 +136,28 @@ export function posReducer(state: PosState, action: PosAction): PosState {
       };
     case "clear-cart":
       return { ...state, cart: [] };
+    case "restore-cart":
+      return { ...state, cart: action.payload, lastError: null };
     case "set-error":
       return { ...state, lastError: action.payload };
     default:
       return state;
   }
+}
+
+export function posReducer(state: PosState, action: PosAction): PosState {
+  if (action.type === "set-club-membership") {
+    return { ...state, cart: state.cart.map(({ clubMembership: _previous, ...line }) => ({
+      ...line,
+      ...(action.payload ? { clubMembership: action.payload } : {}),
+      discountAmount: action.payload ? mglClubPosUnitDiscount(line.unitPrice, action.payload.tier) : 0,
+    })) };
+  }
+  const next = reducePosState(state, action);
+  const membership = next.cart.find(line => line.clubMembership)?.clubMembership;
+  if (!membership) return next;
+  return { ...next, cart: next.cart.map(line => ({
+    ...line, clubMembership: membership,
+    discountAmount: mglClubPosUnitDiscount(line.unitPrice, membership.tier),
+  })) };
 }

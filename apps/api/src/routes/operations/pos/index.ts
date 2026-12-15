@@ -1,3 +1,5 @@
+import clubMembershipRoutes from "./club-membership.routes";
+import minuWebhookRoutes from "./minu-webhook.routes";
 import posOperationsRoutes from "./pos-operations.routes";
 import posDeviceRoutes from "./pos-device.routes";
 import posSetupRoutes from "./pos-setup.routes";
@@ -28,6 +30,8 @@ import creditCustomersRoutes from "./credit-customers.routes";
 import incomingDispatchesRoutes from "./incoming-dispatches.routes";
 
 const router: ExpressRouter = Router();
+router.use(clubMembershipRoutes);
+router.use(minuWebhookRoutes);
 router.use(posOperationsRoutes);
 router.use(posDeviceRoutes);
 router.use(posSetupRoutes);

@@ -1,3 +1,4 @@
+import { runSystemQrCancellation, SystemQrCancellationError, type SystemQrCancellationResponse } from "./systemqr-cancellation";
 import {
   useLocalSystemQrCatalog,
   localSystemQrCities,
@@ -673,56 +674,58 @@ export async function cancelSystemQrInvoice(
   params: SystemQrCancelInvoiceParams,
   username?: string,
   password?: string,
-): Promise<void> {
+) {
   const { deeplinkBaseUrl, qrpayBaseUrl } = systemQrEnv();
+  const credentials = resolveSystemQrCredentials(username, password);
+  const key = JSON.stringify([deeplinkBaseUrl, params.merchantCode, params.invoiceNumber,
+    getSystemQrTokenCacheKey(qrpayBaseUrl, credentials.reqUsername, credentials.reqPassword)]);
 
-  try {
-    const dynamicQrResult = await fetchSystemQrJsonWithTokenRetry<{ status?: string; message?: string }>(
-      (token) =>
-        paymentProviderFetch(`${deeplinkBaseUrl}/subMerchant/cancelQr`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({
-            merchantCode: params.merchantCode,
-            invoiceNumber: params.invoiceNumber,
+  return runSystemQrCancellation(key, async () => {
+    try {
+      const dynamicQrResult = await fetchSystemQrJsonWithTokenRetry<SystemQrCancellationResponse>(
+        (token) =>
+          paymentProviderFetch(`${deeplinkBaseUrl}/subMerchant/cancelQr`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              merchantCode: params.merchantCode,
+              invoiceNumber: params.invoiceNumber,
+            }),
           }),
-        }),
-      username,
-      password,
-    );
-
-    if (dynamicQrResult.status === "000") return;
-
-    // Some Minu environments expose cancellation only through the original
-    // qrpay endpoint even though create/check use the Dynamic QR endpoints.
-    const legacyResult = await fetchSystemQrJsonWithTokenRetry<{ status?: string; message?: string }>(
-      (token) =>
-        paymentProviderFetch(`${qrpayBaseUrl}/cancelQr`, {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`,
-          },
-          body: JSON.stringify({ invoiceNumber: params.invoiceNumber }),
-        }),
-      username,
-      password,
-    );
-
-    if (legacyResult.status !== "000") {
-      throw new Error(
-        `Minu Dynamic QR cancel failed (${dynamicQrResult.status || "unknown"}): ${
-          dynamicQrResult.message || "SystemQR invoice cancellation failed"
-        }; legacy cancel failed (${legacyResult.status || "unknown"}): ${
-          legacyResult.message || "SystemQR invoice cancellation failed"
-        }`,
+        username,
+        password,
       );
+
+      if (dynamicQrResult.status === "000") return;
+
+      // Some Minu environments expose cancellation only through the original
+      // qrpay endpoint even though create/check use the Dynamic QR endpoints.
+      const legacyResult = await fetchSystemQrJsonWithTokenRetry<SystemQrCancellationResponse>(
+        (token) =>
+          paymentProviderFetch(`${qrpayBaseUrl}/cancelQr`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({ invoiceNumber: params.invoiceNumber }),
+          }),
+        username,
+        password,
+      );
+
+      if (legacyResult.status !== "000") {
+        throw new SystemQrCancellationError(dynamicQrResult, legacyResult);
+      }
+    } catch (error: unknown) {
+      console.error("Minu Dynamic QR cancel error:", {
+        invoiceNumber: params.invoiceNumber,
+        message: error instanceof Error ? error.message : "Unknown provider error",
+      });
+      throw error;
     }
-  } catch (error: unknown) {
-    console.error("Minu Dynamic QR cancel error:", error instanceof Error ? error.message : "Unknown provider error");
-    throw error;
-  }
+  });
 }

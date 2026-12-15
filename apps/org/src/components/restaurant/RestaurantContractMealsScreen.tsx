@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useOrg } from "@/components/org/OrgContext";
+import { RestaurantDailyMealCounts } from "./RestaurantDailyMealCounts";
 import {
   createRestaurantMealContract,
   getRestaurantMealContracts,
@@ -390,6 +391,8 @@ export function RestaurantContractMealsScreen() {
             {notice}
           </div>
         ) : null}
+
+        <RestaurantDailyMealCounts key={organizationId} organizationId={organizationId} onContractUpdated={() => void loadContracts()} />
 
         <section className="mt-6 grid gap-5 xl:grid-cols-[340px_minmax(0,1fr)]">
           <aside className="rounded-[24px] border border-slate-200 bg-white p-4 shadow-sm">

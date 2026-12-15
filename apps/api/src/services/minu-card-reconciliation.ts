@@ -90,15 +90,11 @@ export async function expirePendingMinuCards(scope: { organizationId?: string; t
   for (const attempt of attempts) await expireMinuCardAttempt(attempt);
 }
 
-async function reconcileAttempt(attempt: CardPaymentAttempt) {
-  const invoice = minuCardInvoice(attempt);
-  if (!invoice) return { attempt, result: null };
-  if (minuCardPollingExpired(attempt)) return { attempt: await expireMinuCardAttempt(attempt), result: null };
-  const context = await getMinuAgentContextForRegister(attempt.registerId);
-  if (!context) throw new Error("Minu Agent merchant тохиргоо олдсонгүй");
-  const result = await checkMinuAgentTransaction(context, invoice, { deadline: attempt.createdAt.getTime() + MINU_CARD_WAIT_MS });
-  if (minuCardPollingExpired(attempt)) return { attempt: await expireMinuCardAttempt(attempt), result: null };
-  const data = minuCardStatusUpdate(attempt, result);
+export async function applyMinuCardResult(
+  attempt: CardPaymentAttempt, result: MinuTxnResult,
+  data: Prisma.CardPaymentAttemptUpdateManyMutationInput | null,
+  source: "POLL" | "WEBHOOK" = "POLL",
+) {
   if (data) {
     const checkout = checkoutFromPayload(attempt.providerPayload);
     await prisma.$transaction(async (tx) => {
@@ -124,15 +120,34 @@ async function reconcileAttempt(attempt: CardPaymentAttempt) {
         },
         data,
       });
+      if (source === "WEBHOOK" && changed.count) {
+        await tx.auditLog.create({ data: {
+          action: "PAYMENT_STATUS_CHANGED",
+          meta: { attemptId: attempt.id, organizationId: attempt.organizationId, source,
+            from: attempt.status, to: result.approved ? "APPROVED" : "DECLINED",
+            lateApproval: result.approved && attempt.status === PosPaymentStatus.DECLINED },
+        } });
+      }
       if (changed.count && result.declined && checkout && attempt.organizationId) {
         await releaseResolvedCheckoutReservation(tx, attempt.organizationId, checkout.clientSaleId);
       }
     });
   }
+  return prisma.cardPaymentAttempt.findUniqueOrThrow({ where: { id: attempt.id } });
+}
+
+async function reconcileAttempt(attempt: CardPaymentAttempt) {
+  const invoice = minuCardInvoice(attempt);
+  if (!invoice) return { attempt, result: null };
+  if (minuCardPollingExpired(attempt)) return { attempt: await expireMinuCardAttempt(attempt), result: null };
+  const context = await getMinuAgentContextForRegister(attempt.registerId);
+  if (!context) throw new Error("Minu Agent merchant тохиргоо олдсонгүй");
+  const result = await checkMinuAgentTransaction(context, invoice, { deadline: attempt.createdAt.getTime() + MINU_CARD_WAIT_MS });
+  if (minuCardPollingExpired(attempt)) return { attempt: await expireMinuCardAttempt(attempt), result: null };
+  const data = minuCardStatusUpdate(attempt, result);
+
   return {
-    attempt: await prisma.cardPaymentAttempt.findUniqueOrThrow({
-      where: { id: attempt.id },
-    }),
+    attempt: await applyMinuCardResult(attempt, result, data),
     result,
   };
 }

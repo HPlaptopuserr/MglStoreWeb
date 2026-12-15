@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
+import { mealDay, parseMealDate } from "../../attendance/meal-response.policy";
 import { Router, type Router as ExpressRouter } from "express";
 import {
   InventoryReason,
@@ -727,6 +728,61 @@ router.post("/restaurant/contract-meals/checkout", async (req, res) => {
     return res
       .status(500)
       .json({ message: "Гэрээт хоолны захиалга бүртгэхэд алдаа гарлаа" });
+  }
+});
+
+router.get("/restaurant/contract-meals/daily-counts", async (req, res) => {
+  try {
+    const actor = await requirePosUser(req, res);
+    if (!actor) return;
+    const organizationId = getRequestedOrganizationId(actor, req.query.organizationId);
+    const date = parseMealDate(req.query.date ?? mealDay().key);
+    if (!date) return res.status(400).json({ message: "Огноо буруу байна" });
+
+    // Only expose aggregate counts for this restaurant's active contracts.
+    // The customer's registration number matches Organization.taxId exactly.
+    const contracts = await prisma.restaurantMealContract.findMany({
+      where: {
+        organizationId, status: RestaurantMealContractStatus.ACTIVE,
+        startDate: { lte: date }, endDate: { gte: date },
+      },
+      select: { id: true, customerOrganization: true, customerRegisterNo: true },
+      orderBy: { customerOrganization: "asc" },
+    });
+    const registerNumbers = contracts.flatMap((contract) => contract.customerRegisterNo ? [contract.customerRegisterNo] : []);
+    const companies = await prisma.organization.findMany({
+      where: { taxId: { in: registerNumbers }, status: "ACTIVE", deletedAt: null },
+      select: { id: true, taxId: true },
+    });
+    const counts = await prisma.dailyMealResponse.groupBy({
+      by: ["organizationId", "willEat"],
+      where: { date, organizationId: { in: companies.map((company) => company.id) } },
+      _count: { _all: true },
+    });
+    const rows = contracts.map((contract) => {
+      const company = companies.find((item) => item.taxId === contract.customerRegisterNo);
+      const count = (willEat: boolean) => counts.find((item) => item.organizationId === company?.id && item.willEat === willEat)?._count._all ?? 0;
+      return {
+        contractId: contract.id,
+        companyId: company?.id ?? null,
+        companyName: contract.customerOrganization,
+        registerNo: contract.customerRegisterNo,
+        linked: Boolean(company),
+        eating: count(true),
+        notEating: count(false),
+      };
+    });
+    // A company may have more than one contract; count its employees once.
+    return res.json({
+      date: date.toISOString().slice(0, 10),
+      totalEating: counts.filter((count) => count.willEat).reduce((sum, count) => sum + count._count._all, 0),
+      companies: rows,
+    });
+  } catch (error) {
+    const known = error as KnownError;
+    if (known.status) return res.status(known.status).json({ message: known.message });
+    console.error("daily meal counts error", error);
+    return res.status(500).json({ message: "Хоолны тоог ачаалж чадсангүй" });
   }
 });
 

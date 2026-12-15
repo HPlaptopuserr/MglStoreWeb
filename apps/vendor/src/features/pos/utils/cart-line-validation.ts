@@ -1,9 +1,11 @@
 import type { CartLine } from "../types/pos.types";
+import { isMglClubPosMembership } from "@mgl/types";
 
 export function isCartLine(value: unknown): value is CartLine {
   if (!value || typeof value !== "object") return false;
   const line = value as CartLine;
   return (
+    (line.clubMembership === undefined || isMglClubPosMembership(line.clubMembership)) &&
     typeof line.productId === "string" &&
     typeof line.name === "string" &&
     Number.isFinite(line.qty) &&

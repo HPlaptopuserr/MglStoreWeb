@@ -59,6 +59,9 @@ export function SharedStore() {
     else setCheckoutOpen(true);
   };
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("basket") === "open") {
+      setBasketOpen(true);
+    }
     const open = () => setBasketOpen(true);
     window.addEventListener("mgl_shared_store_basket_open", open);
     return () =>

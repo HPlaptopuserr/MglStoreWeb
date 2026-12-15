@@ -1,4 +1,5 @@
 export const STORE_APP_VISIBILITY = [
+  { id: "soh", title: "СӨХ" },
   {
     "id": "esim",
     "title": "MGL eSIM"
@@ -87,7 +88,7 @@ export function isMiniAppVisible(settings: Record<string, string>, id: string): 
 }
 
 export function orderedMglApps(settings: Record<string, string>) {
-  const defaults = ["grocery", "store-owners", "hr", "hypermarket", "esim", "shared-store", "projects", "services", "delivery", "finance", "club", "pos", "health", "travel", "auto", "building-center"];
+  const defaults = ["grocery", "store-owners", "hr", "hypermarket", "esim", "shared-store", "projects", "services", "delivery", "finance", "club", "soh", "pos", "health", "travel", "auto", "building-center"];
   let preferred: string[] = defaults;
   try {
     const raw: unknown = JSON.parse(settings["app-mini-app-order"] || "null");

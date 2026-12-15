@@ -1087,6 +1087,33 @@ export async function getRestaurantMealContracts(organizationId: string) {
   return readApiResponse<RestaurantMealContract[]>(response);
 }
 
+export type RestaurantDailyMealCounts = {
+  date: string;
+  totalEating: number;
+  companies: {
+    contractId: string;
+    companyId: string | null;
+    companyName: string;
+    registerNo: string | null;
+    linked: boolean;
+    eating: number;
+    notEating: number;
+  }[];
+};
+
+export async function getRestaurantDailyMealCounts(
+  organizationId: string,
+  date: string,
+  signal?: AbortSignal,
+) {
+  const params = new URLSearchParams({ organizationId, date });
+  const response = await authFetch(
+    `${API}/restaurant/contract-meals/daily-counts?${params.toString()}`,
+    { cache: "no-store", signal },
+  );
+  return readApiResponse<RestaurantDailyMealCounts>(response);
+}
+
 export async function getRestaurantMealContractOptions(branchId: string) {
   const params = new URLSearchParams({ branchId });
   const response = await authFetch(

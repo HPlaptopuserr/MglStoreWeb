@@ -1,5 +1,6 @@
 "use client";
 import { formatPaymentBranding } from "@mgl/ui";
+import { calculatePosLineAmounts } from "@mgl/types";
 
 import { useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
@@ -515,7 +516,7 @@ export function PosCheckoutView({
                   </p>
                 </div>
                 <p className="text-sm font-bold text-zinc-200 tabular-nums shrink-0">
-                  ₮{(line.qty * line.unitPrice).toLocaleString()}
+                  ₮{calculatePosLineAmounts(line).lineTotal.toLocaleString()}
                 </p>
               </div>
             ))}

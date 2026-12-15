@@ -1,4 +1,8 @@
 "use client";
+
+import { ClubMembershipPanel } from "@mgl/ui";
+import { isMglClubPosMembership } from "@mgl/types";
+import { posRequest } from "@/features/pos/api/_pos-client";
 import { formatPaymentBranding } from "@mgl/ui";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -2009,6 +2013,7 @@ export default function PosDemoPage() {
         totalPaid: confirmedTotal,
         remaining: saleRemaining,
         status: "PAID",
+        clubMembershipPhone: state.cart[0]?.clubMembership?.phone,
         lines: state.cart.map((line) => ({
           productId: line.productId,
           qty: line.qty,
@@ -2551,7 +2556,11 @@ export default function PosDemoPage() {
     }
   };
 
+  const clubCheckoutCheckingRef = useRef(false);
+  const [clubCheckoutChecking, setClubCheckoutChecking] = useState(false);
+
   const startAutoCheckoutFlow = async () => {
+    if (clubCheckoutCheckingRef.current) return;
     if (state.cart.length === 0) return;
     if (!registerConfig?.branchId) {
       setScanStatus("not-found");
@@ -2570,6 +2579,23 @@ export default function PosDemoPage() {
         `Таны ээлж ${shift.registerName || "өөр POS касс"} дээр нээлттэй байна.`,
       );
       return;
+    }
+
+    const membership = state.cart[0]?.clubMembership;
+    if (membership) {
+      clubCheckoutCheckingRef.current = true;
+      setClubCheckoutChecking(true);
+      try {
+        const checked = await posRequest<{ membership: unknown }>(`/pos/club-membership?organizationId=${encodeURIComponent(organizationId)}&phone=${membership.phone}`);
+        if (!isMglClubPosMembership(checked.membership) || checked.membership.tier !== membership.tier) throw new Error("MGL Club эрх өөрчлөгдсөн байна. Хөнгөлөлтөө дахин шалгана уу.");
+      } catch (cause: unknown) {
+        setScanStatus("not-found");
+        setScanMessage(cause instanceof Error ? cause.message : "Гишүүнчлэл шалгаж чадсангүй.");
+        return;
+      } finally {
+        clubCheckoutCheckingRef.current = false;
+        setClubCheckoutChecking(false);
+      }
     }
 
     setQpayModal(null);
@@ -4460,6 +4486,14 @@ export default function PosDemoPage() {
                 </span>
               </div>
             </div>
+          <ClubMembershipPanel
+            request={posRequest}
+            key={organizationId}
+            organizationId={organizationId}
+            membership={state.cart[0]?.clubMembership}
+            disabled={clubCheckoutChecking || view !== "register" || state.cart.length === 0 || paymentEntries.length > 0 || saleLoading || isCardProcessing || autoFinalizing}
+            onChange={membership => dispatch({ type: "set-club-membership", payload: membership })}
+          />
             <PosCartPanel
               className="min-h-[360px] flex-[1_1_360px]"
               lines={state.cart}
