@@ -132,7 +132,7 @@ export async function lockBridgeRegister(
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`pgw-register:${registerId}`}, 0))`;
 }
 
-export async function assertBridgeCanChange(
+async function assertBridgeIsIdle(
   tx: Prisma.TransactionClient,
   registerId: string,
 ) {
@@ -144,6 +144,10 @@ export async function assertBridgeCanChange(
       409,
       "Терминалын шийдэгдээгүй үйлдлийг эхлээд тулгана уу",
     );
+  return binding;
+}
+
+async function assertNoPendingCardAttempts(tx: Prisma.TransactionClient, registerId: string) {
   const pending = await tx.cardPaymentAttempt.findFirst({
     where: {
       registerId,
@@ -157,4 +161,24 @@ export async function assertBridgeCanChange(
       409,
       "Хүлээгдэж буй картын төлбөрийг эхлээд шийдвэрлэнэ үү",
     );
+}
+
+
+/** Terminal pairing and key changes must still reconcile all unresolved card attempts. */
+export async function assertBridgeCanChange(tx: Prisma.TransactionClient, registerId: string) {
+  await assertBridgeIsIdle(tx, registerId);
+  await assertNoPendingCardAttempts(tx, registerId);
+}
+
+/** Legacy card history does not block onboarding a till with no automatic terminal. */
+export async function assertPosConfigurationCanChange(
+  tx: Prisma.TransactionClient,
+  register: { id: string; cardProviderType: string | null },
+) {
+  const binding = await assertBridgeIsIdle(tx, register.id);
+  const hasAutomaticTerminal = register.cardProviderType !== null && register.cardProviderType !== "MANUAL";
+  const hasPairedBridge = Boolean(binding?.pairedAt && !binding.revokedAt);
+  if (hasAutomaticTerminal || hasPairedBridge) {
+    await assertNoPendingCardAttempts(tx, register.id);
+  }
 }

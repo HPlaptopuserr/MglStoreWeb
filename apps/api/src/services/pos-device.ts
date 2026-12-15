@@ -5,7 +5,7 @@ import type {
   PosDeviceEnrollment as Enrollment,
   PosSetupEvidence,
 } from "@mgl/types";
-import { assertBridgeCanChange, lockBridgeRegister } from "./pos-bridge-keys";
+import { assertPosConfigurationCanChange, lockBridgeRegister } from "./pos-bridge-keys";
 
 export class PosDeviceError extends Error {
   constructor(
@@ -105,7 +105,7 @@ export async function issuePosDeviceCode(
   const apply = async (tx: Prisma.TransactionClient) => {
     await lockPosDeviceRegister(tx, registerId);
     const register = await registerFor(tx, registerId);
-    await assertBridgeCanChange(tx, registerId);
+    await assertPosConfigurationCanChange(tx, register);
     const existing = await tx.posDeviceEnrollment.findUnique({
       where: { registerId },
     });
@@ -161,7 +161,7 @@ export async function revokePosDevice(registerId: string, actorId: string) {
   await prisma.$transaction(async (tx) => {
     await lockPosDeviceRegister(tx, registerId);
     const register = await registerFor(tx, registerId);
-    await assertBridgeCanChange(tx, registerId);
+    await assertPosConfigurationCanChange(tx, register);
     await tx.posDeviceEnrollment.updateMany({
       where: { registerId },
       data: {
@@ -207,7 +207,7 @@ export async function enrollPosDevice(input: unknown) {
   const enrolled = await prisma.$transaction(async (tx) => {
     await lockPosDeviceRegister(tx, candidate.registerId);
     const register = await registerFor(tx, candidate.registerId);
-    await assertBridgeCanChange(tx, register.id);
+    await assertPosConfigurationCanChange(tx, register);
     const salt = crypto.randomBytes(32).toString("hex");
     const now = new Date();
     const claimed = await tx.posDeviceEnrollment.updateMany({

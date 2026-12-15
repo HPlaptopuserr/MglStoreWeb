@@ -15,7 +15,7 @@ import {
   type PosSetupStep,
   type PosSetupServices,
 } from "@mgl/types";
-import { assertBridgeCanChange } from "../pos-bridge-keys";
+import { assertPosConfigurationCanChange } from "../pos-bridge-keys";
 import { publicBridgeStatus } from "../pos-bridge-pairing";
 import {
   getPosDeviceDesiredConfig,
@@ -790,7 +790,7 @@ export async function saveSetupIntegration(
           value,
           readServices(row.services).ebarimt,
         );
-        await assertBridgeCanChange(tx, register.id);
+        await assertPosConfigurationCanChange(tx, register);
         await tx.posRegister.update({
           where: { id: register.id },
           data: {
@@ -928,7 +928,7 @@ export async function finalizeSetup(input: IntegrationMutation) {
         register,
         row.mode === "RESTAURANT" ? "RESTAURANT" : "RETAIL",
       );
-      await assertBridgeCanChange(tx, register.id);
+      await assertPosConfigurationCanChange(tx, register);
       const view = await viewInTransaction(tx, row);
       if (
         !canFinalizePosSetup({
@@ -987,7 +987,7 @@ export async function confirmSetupPayment(
         row.mode === "RESTAURANT" ? "RESTAURANT" : "RETAIL",
       );
       await lockPosDeviceRegister(tx, register.id);
-      await assertBridgeCanChange(tx, register.id);
+      await assertPosConfigurationCanChange(tx, register);
       const services = readServices(row.services),
         preview = paymentPreview(register, services);
       if (input.diffHash !== preview.diffHash)

@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
 import { prisma } from "@mgl/database";
 import {
+  assertBridgeCanChange,
+  assertPosConfigurationCanChange,
   bridgeRootKey,
   BridgePairingError,
   createBridgeCredentialSalt,
@@ -120,4 +122,56 @@ test("production guard is unchanged when no dedicated root is configured", () =>
 test("an unknown salt version cannot silently use the JWT root", () => {
   process.env.POS_BRIDGE_PAIRING_SECRET = dedicatedRoot;
   assert.throws(() => bridgeRootKey("v3:future-salt"), /хувилбар/);
+});
+
+
+function changeGuardFixture(binding: object | null, hasPending = true) {
+  let attemptQueries = 0;
+  for (const [target, key, value] of [
+    [prisma.posBridgeBinding, "findUnique", async () => binding],
+    [prisma.cardPaymentAttempt, "findFirst", async () => {
+      attemptQueries++;
+      return hasPending ? { id: "historical-attempt" } : null;
+    }],
+  ] as const) {
+    const previous: unknown = Reflect.get(target, key);
+    Reflect.set(target, key, value);
+    restores.push(() => { Reflect.set(target, key, previous); });
+  }
+  return () => attemptQueries;
+}
+
+test("legacy unresolved history cannot block configuration of manual or unconfigured tills", async () => {
+  const queries = changeGuardFixture(null);
+  for (const cardProviderType of [null, "MANUAL"]) {
+    await assertPosConfigurationCanChange(prisma, { id: "register", cardProviderType });
+  }
+  assert.equal(queries(), 0);
+  // Actual bridge/key replacement keeps its stricter payment guard.
+  await assert.rejects(assertBridgeCanChange(prisma, "register"), /Хүлээгдэж буй картын/);
+});
+
+test("automatic terminals still reconcile unresolved attempts before configuration changes", async () => {
+  changeGuardFixture(null);
+  for (const cardProviderType of ["MINU", "ANDROID_PGW"]) {
+    await assert.rejects(assertPosConfigurationCanChange(prisma, { id: "register", cardProviderType }), /Хүлээгдэж буй картын/);
+  }
+});
+
+test("active or unresolved bridge commands always block configuration even for manual tills", async () => {
+  for (const binding of [{ activeCommandId: "command" }, { hasUnresolvedOperation: true }]) {
+    const queries = changeGuardFixture(binding);
+    await assert.rejects(assertPosConfigurationCanChange(prisma, { id: "register", cardProviderType: "MANUAL" }), /Терминалын шийдэгдээгүй/);
+    assert.equal(queries(), 0);
+  }
+});
+
+test("a paired bridge cannot bypass pending attempts through a manual provider flag", async () => {
+  changeGuardFixture({ pairedAt: new Date(), revokedAt: null });
+  await assert.rejects(assertPosConfigurationCanChange(prisma, { id: "register", cardProviderType: null }), /Хүлээгдэж буй картын/);
+});
+
+test("configured terminals without pending attempts remain configurable", async () => {
+  changeGuardFixture(null, false);
+  await assertPosConfigurationCanChange(prisma, { id: "register", cardProviderType: "MINU" });
 });
