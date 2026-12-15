@@ -1811,3 +1811,11 @@ export async function payRestaurantCreditSalesBulk(
     paidAmount: number;
   }>(response);
 }
+
+export async function emailPublicRestaurantReceipt(token: string, invoiceId: string, email: string) {
+  const response = await fetch(
+    `${API}/restaurant/menu/${encodeURIComponent(token)}/qpay/receipt/${encodeURIComponent(invoiceId)}/email`,
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }) },
+  );
+  return readApiResponse<{ message: string }>(response);
+}

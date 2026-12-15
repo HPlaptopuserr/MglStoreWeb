@@ -17,6 +17,9 @@ export type SendMailInput = {
   subject: string;
   text: string;
   html?: string;
+  fromName?: string;
+  requireDelivery?: boolean;
+  inlineAttachments?: Array<{ contentId: string; content: Buffer }>;
 };
 
 function getSmtpConfig(): SmtpConfig | null {
@@ -70,6 +73,7 @@ export async function sendSmtpMail(input: SendMailInput) {
     throw new Error("SMTP тохиргоо хийгдээгүй байна");
   }
 
+  let disconnect: (() => void) | undefined;
   try {
     let socket: net.Socket | tls.TLSSocket = config.secure
       ? tls.connect({
@@ -79,6 +83,7 @@ export async function sendSmtpMail(input: SendMailInput) {
         })
       : net.connect({ host: config.host, port: config.port });
 
+    disconnect = () => socket.destroy();
     socket.setEncoding("utf8");
     socket.setTimeout(Number(process.env.SMTP_TIMEOUT_MS || 15_000), () => {
       socket.destroy(new Error("SMTP connection timed out"));
@@ -161,12 +166,30 @@ export async function sendSmtpMail(input: SendMailInput) {
           "",
           escapeData(input.text),
         ];
+    const relatedBoundary = `${boundary}-related`;
+    const attachments = input.inlineAttachments ?? [];
+    const bodyHeaders = attachments.length ? [
+      `Content-Type: multipart/related; boundary="${relatedBoundary}"`,
+      "",
+      `--${relatedBoundary}`,
+      ...contentHeaders,
+      ...attachments.flatMap((attachment) => [
+        `--${relatedBoundary}`,
+        "Content-Type: image/png",
+        "Content-Transfer-Encoding: base64",
+        `Content-ID: <${attachment.contentId}>`,
+        'Content-Disposition: inline; filename="ebarimt.png"',
+        "",
+        attachment.content.toString("base64").match(/.{1,76}/g)?.join("\r\n") ?? "",
+      ]),
+      `--${relatedBoundary}--`,
+    ] : contentHeaders;
     const message = [
-      `From: ${config.from}`,
+      `From: ${input.fromName ? `${encodeHeader(input.fromName)} <${fromAddress}>` : config.from}`,
       `To: ${input.to}`,
       `Subject: ${encodeHeader(input.subject)}`,
       "MIME-Version: 1.0",
-      ...contentHeaders,
+      ...bodyHeaders,
       ".",
       "",
     ].join("\r\n");
@@ -176,10 +199,12 @@ export async function sendSmtpMail(input: SendMailInput) {
     await send("QUIT").catch(() => undefined);
     socket.end();
   } catch (error) {
+    disconnect?.();
     console.error("[SMTP ERROR] Failed to send email via SMTP server:", error);
     if (process.env.NODE_ENV === "production") {
       throw error;
     }
+    if (input.requireDelivery) throw error;
     console.log("==================================================");
     console.log(`[DEV EMAIL MOCK] To: ${input.to}`);
     console.log(`[DEV EMAIL MOCK] Subject: ${input.subject}`);

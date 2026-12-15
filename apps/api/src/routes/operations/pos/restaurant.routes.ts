@@ -1,3 +1,4 @@
+import { sendRestaurantQrReceiptEmail } from "../../../services/restaurant-qr-receipt-email";
 import { recordPosQrProviderResponse } from "../../../services/pos-qr-provider-response";
 import {
   KITCHEN_QUEUE_STATUSES,
@@ -1627,6 +1628,25 @@ router.get(
     }
   },
 );
+
+const qrReceiptEmailLimiter = rateLimit({
+  windowMs: 60_000, max: 10, standardHeaders: true, legacyHeaders: false,
+  message: { message: "Түр хүлээгээд дахин оролдоно уу." },
+});
+router.post("/restaurant/menu/:token/qpay/receipt/:invoiceId/email", qrReceiptEmailLimiter, async (req, res) => {
+  res.setHeader("Cache-Control", "no-store");
+  try {
+    await sendRestaurantQrReceiptEmail({
+      token: String(req.params.token), invoiceId: String(req.params.invoiceId), email: req.body?.email,
+    });
+    return res.json({ message: "Баримтыг таны имэйл хаяг руу илгээлээ." });
+  } catch (error) {
+    const known = error as Error & { status?: number };
+    if (known.status) return res.status(known.status).json({ message: known.message });
+    console.error("[restaurant qr] Receipt email delivery failed", { invoiceId: req.params.invoiceId });
+    return res.status(503).json({ message: "Баримт илгээхэд алдаа гарлаа. Түр хүлээгээд дахин оролдоно уу." });
+  }
+});
 
 router.post("/restaurant/menu/:token/orders", async (req, res) => {
   try {

@@ -16,6 +16,7 @@ import {
 import Image from "next/image";
 import { QrGenerator } from "@mgl/ui";
 import { QrMenuDialog } from "./QrMenuDialog";
+import { QrReceiptEmailForm } from "./QrReceiptEmailForm";
 import {
   cancelPublicRestaurantQPayInvoice,
   createPublicRestaurantQPayInvoice,
@@ -484,7 +485,7 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
           setOrderNote("");
           setPaymentInvoice(null);
           setPaymentMessage("");
-          setActiveSheet(result.ebarimt || result.ebarimtPending ? "receipt" : null);
+          setActiveSheet("receipt");
           await loadMenu();
         } else if (result.status === "EXPIRED") {
           setError(result.message);
@@ -522,7 +523,7 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
       void getPublicRestaurantQPayStatus(token, savedId).then(receipt => {
         if (!active || receipt.status !== "PAID" || !receipt.ticket) return;
         setCompletedOrder(current => current ?? receipt);
-        if (receipt.ebarimtPending || receipt.ebarimt) setActiveSheet(current => current ?? "receipt");
+        setActiveSheet(current => current ?? "receipt");
       }).catch(() => null);
     }
     return () => { active = false; };
@@ -611,12 +612,10 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
                 <CheckCircle2 aria-hidden="true" className="h-4 w-4 shrink-0" />
                 <span>Төлбөр амжилттай · {completedOrder.ticket.ticketNo}</span>
               </div>
-              {completedOrder.ebarimt || completedOrder.ebarimtPending ? (
-                <button type="button" onClick={() => setActiveSheet("receipt")}
-                  className="shrink-0 rounded-md px-2 py-1 underline underline-offset-2">
-                  eBarimt харах
-                </button>
-              ) : null}
+              <button type="button" onClick={() => setActiveSheet("receipt")}
+                className="shrink-0 rounded-md px-2 py-1 underline underline-offset-2">
+                Баримт харах
+              </button>
             </div>
           ) : null}
 
@@ -934,6 +933,9 @@ export function RestaurantQrMenuScreen({ token }: { token: string }) {
               {completedOrder.ebarimtPending ? "eBarimt бэлтгэж байна…" : "eBarimt-ын QR код одоогоор бэлэн биш байна."}
             </p>
           )}
+          <QrReceiptEmailForm key={completedOrder.invoiceId} token={token}
+            invoiceId={completedOrder.invoiceId} restaurantName={menu.organization.name}
+            receiptReady={Boolean(completedOrder.ebarimt?.qrData)} />
         </QrMenuDialog>
       ) : null}
       {activeSheet === "payment" && paymentInvoice && (
