@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
+import { createServer as createSmtpServer } from "node:net";
 import test from "node:test";
 import express from "express";
 import jwt from "jsonwebtoken";
@@ -195,7 +196,7 @@ test("pending QR fiscal receipts are organization-scoped and dispatch claims can
       assert.equal(receipt.ebarimtPending, false);
       assert.deepEqual(receipt.ebarimt, { qrData: "real-issued-qr-test-fixture", lottery: "TEST-LOTTERY" });
     });
-    await t.test("two customers on one table complete concurrently with separate sales, stock, notes and cashier tickets", async () => {
+    await t.test("three customers complete concurrently with separate orders, fiscal QR codes and receipt emails", async () => {
       const staffed = await prisma.posRegister.create({ data: {
         organizationId: organization.id, branchId: branch.id, name: "Shared table restaurant",
         mode: "RESTAURANT", activationStatus: "APPROVED", isActive: true, ebarimtEnabled: true,
@@ -210,7 +211,7 @@ test("pending QR fiscal receipts are organization-scoped and dispatch claims can
       const product = await prisma.product.create({ data: {
         organizationId: organization.id, name: "Shared table tea", price: 150, stock: 3,
       } });
-      const invoices = await Promise.all(["No sugar", "With sugar"].map(note => prisma.qPayInvoice.create({ data: {
+      const invoices = await Promise.all(["No sugar", "With sugar", "Less ice"].map(note => prisma.qPayInvoice.create({ data: {
         organizationId: organization.id, registerId: staffed.id, initiatedById: user.id, amount: 100,
         qrText: "payment-qr", status: "PAID", paymentId: randomUUID(), paidAt: new Date(), expiresAt: new Date(),
         webhookPayload: {
@@ -226,26 +227,122 @@ test("pending QR fiscal receipts are organization-scoped and dispatch claims can
       ]));
       await Promise.all(invoices.map(invoice => processPosQrInvoiceLifecycle(invoice.id)));
       const tickets = await prisma.restaurantTicket.findMany({ where: { tableId: table.id }, include: { items: true } });
-      assert.equal(tickets.length, 2);
+      assert.equal(tickets.length, 3);
       assert.ok(tickets.every(ticket => ticket.status === "PAID" && ticket.posSaleId));
-      assert.equal(new Set(tickets.map(ticket => ticket.posSaleId)).size, 2);
-      assert.deepEqual(new Set(tickets.map(ticket => ticket.items[0]?.note)), new Set(["No sugar", "With sugar"]));
+      assert.equal(new Set(tickets.map(ticket => ticket.posSaleId)).size, 3);
+      assert.deepEqual(new Set(tickets.map(ticket => ticket.items[0]?.note)), new Set(["No sugar", "With sugar", "Less ice"]));
       assert.ok(tickets.every(ticket => ticket.items[0]?.qty === 1 && Number(ticket.items[0]?.unitPrice) === 100));
-      assert.equal(await prisma.posSale.count({ where: { registerId: staffed.id, status: "COMPLETED" } }), 2);
-      assert.equal(await prisma.kitchenTicket.count({ where: { restaurantTicketId: { in: tickets.map(ticket => ticket.id) } } }), 2);
-      assert.equal((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).stock, 1);
+      assert.equal(await prisma.posSale.count({ where: { registerId: staffed.id, status: "COMPLETED" } }), 3);
+      assert.equal(await prisma.kitchenTicket.count({ where: { restaurantTicketId: { in: tickets.map(ticket => ticket.id) } } }), 3);
+      assert.equal((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).stock, 0);
       const response = await fetch(`http://127.0.0.1:${address.port}/restaurant/pos/tables?branchId=${branch.id}`, { headers: headers() });
       assert.equal(response.status, 200);
       const tables = await response.json() as Array<{ id: string; total: number; currentTickets: Array<{ id: string; total: number }> }>;
       const shared = tables.find(item => item.id === table.id);
-      assert.equal(shared?.total, 200);
-      assert.equal(shared?.currentTickets.length, 2);
+      assert.equal(shared?.total, 300);
+      assert.equal(shared?.currentTickets.length, 3);
       assert.deepEqual(new Set(shared.currentTickets.map(ticket => ticket.id)), new Set(tickets.map(ticket => ticket.id)));
-      // A callback after shift closure must still find the same two completed sales.
+      // Only the local SMTP sink receives these fixture receipts. No bank,
+      // government fiscal endpoint or real recipient is contacted by this test.
+      const messages: string[] = [];
+      const smtp = createSmtpServer(socket => {
+        socket.setEncoding("utf8");
+        socket.write("220 local-test-sink\r\n");
+        let buffer = "";
+        let receiving = false;
+        socket.on("data", (chunk: string) => {
+          buffer += chunk;
+          if (receiving) {
+            if (!buffer.endsWith("\r\n.\r\n")) return;
+            messages.push(buffer);
+            buffer = "";
+            receiving = false;
+            socket.write("250 accepted\r\n");
+            return;
+          }
+          while (buffer.includes("\r\n")) {
+            const end = buffer.indexOf("\r\n");
+            const command = buffer.slice(0, end);
+            buffer = buffer.slice(end + 2);
+            if (command === "DATA") { receiving = true; socket.write("354 send\r\n"); }
+            else if (command === "QUIT") socket.end("221 bye\r\n");
+            else socket.write("250 ok\r\n");
+          }
+        });
+      });
+      smtp.listen(0, "127.0.0.1");
+      await once(smtp, "listening");
+      const smtpAddress = smtp.address();
+      assert.ok(smtpAddress && typeof smtpAddress !== "string");
+      const smtpEnv = {
+        SMTP_HOST: "127.0.0.1", SMTP_PORT: String(smtpAddress.port), SMTP_FROM: "MGL <receipt@example.invalid>",
+        SMTP_USER: "", SMTP_PASS: "", SMTP_SECURE: "false", SMTP_REQUIRE_TLS: "false", EMAIL_CAPTURE_FILE: "",
+      };
+      const savedEnv = Object.fromEntries(Object.keys(smtpEnv).map(key => [key, process.env[key]]));
+      Object.assign(process.env, smtpEnv);
+      const statusUrl = (invoiceId: string) =>
+        `http://127.0.0.1:${address.port}/restaurant/menu/${table.qrToken}/qpay/status/${invoiceId}`;
+      const emailUrl = (invoiceId: string) =>
+        `http://127.0.0.1:${address.port}/restaurant/menu/${table.qrToken}/qpay/receipt/${invoiceId}/email`;
+      const emailReceipt = (invoiceId: string, email: string) => fetch(emailUrl(invoiceId), {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email }),
+      });
+      try {
+        const beforeQr = await emailReceipt(invoices[0].id, "customer-0@example.invalid");
+        assert.equal(beforeQr.status, 409, "a pending fiscal receipt cannot be emailed");
+        assert.equal(messages.length, 0);
+        const receipts = await Promise.all(invoices.map(async invoice => {
+          const current = await fetch(statusUrl(invoice.id));
+          assert.equal(current.status, 200);
+          const receipt = await current.json() as { ticket: { id: string }; receiptNo: string; ebarimtPending: boolean };
+          assert.equal(receipt.ebarimtPending, true);
+          const ticket = tickets.find(item => item.id === receipt.ticket.id);
+          assert.ok(ticket?.posSaleId);
+          const qrData = `TEST-FISCAL-${ticket.posSaleId}`;
+          const attached = await fetch(`http://127.0.0.1:${address.port}/pos/sales/${ticket.posSaleId}/ebarimt`, {
+            method: "POST", headers: headers(), body: JSON.stringify({ status: "SUCCESS", qrData, lottery: "TEST-LOTTERY" }),
+          });
+          assert.equal(attached.status, 200, await attached.clone().text());
+          const completed = await fetch(statusUrl(invoice.id));
+          const issued = await completed.json() as { receiptNo: string; ebarimtPending: boolean; ebarimt: { qrData: string } };
+          assert.equal(issued.receiptNo, receipt.receiptNo);
+          assert.equal(issued.ebarimtPending, false);
+          assert.equal(issued.ebarimt.qrData, qrData);
+          return { invoice, receiptNo: receipt.receiptNo, qrData };
+        }));
+        const sent = await Promise.all(receipts.map(({ invoice }, index) =>
+          emailReceipt(invoice.id, `customer-${index}@example.invalid`)));
+        for (const response of sent) assert.equal(response.status, 200, await response.clone().text());
+        assert.equal(messages.length, 3);
+        receipts.forEach(({ receiptNo, qrData }, index) => {
+          const message = messages.find(item => item.includes(`To: customer-${index}@example.invalid`));
+          assert.ok(message);
+          assert.ok(message.includes(`From: =?UTF-8?B?${Buffer.from(`${organization.name} · MGL`).toString("base64")}?= <receipt@example.invalid>`));
+          assert.ok(message.includes(receiptNo));
+          assert.ok(message.includes(qrData));
+          assert.match(message, /Content-ID: <ebarimt-receipt>/);
+          assert.match(message, /iVBOR/);
+          for (const other of receipts.filter(item => item.qrData !== qrData)) assert.ok(!message.includes(other.qrData));
+        });
+        await Promise.all(receipts.map(async ({ invoice }, index) => {
+          assert.equal((await emailReceipt(invoice.id, `customer-${index}@example.invalid`)).status, 200);
+        }));
+        assert.equal(messages.length, 3, "repeat requests reuse each invoice's successful delivery");
+        const wrongTable = await fetch(emailUrl(invoices[0].id).replace(String(table.qrToken), "different-table"), {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email: "other@example.invalid" }),
+        });
+        assert.equal(wrongTable.status, 404);
+      } finally {
+        for (const key of Object.keys(smtpEnv)) {
+          if (savedEnv[key] === undefined) delete process.env[key]; else process.env[key] = savedEnv[key];
+        }
+        await new Promise<void>(resolve => smtp.close(() => resolve()));
+      }
+      // A callback after shift closure must still find the same three completed sales.
       await prisma.posShift.update({ where: { id: staffedShift.id }, data: { status: "CLOSED", closedAt: new Date() } });
       await Promise.all(invoices.map(invoice => processPosQrInvoiceLifecycle(invoice.id)));
-      assert.equal(await prisma.restaurantTicket.count({ where: { tableId: table.id } }), 2);
-      assert.equal((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).stock, 1);
+      assert.equal(await prisma.restaurantTicket.count({ where: { tableId: table.id } }), 3);
+      assert.equal((await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).stock, 0);
     });
     await t.test("shared-table invoices ignore previous shifts, preserve callback evidence and retain failed provider references", async () => {
       const staffed = await prisma.posRegister.create({ data: {
