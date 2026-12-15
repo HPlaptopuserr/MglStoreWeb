@@ -540,3 +540,46 @@ test("admin-approved account can order without a paid Pro subscription", async (
     true,
   );
 });
+
+test("supplier browsing uses confirmed receipts in the managing warehouse and paginates the selected supplier", async () => {
+  const supplierProducts = Array.from({ length: 30 }, (_, index) => ({
+    id: `supplier-product-${index}`,
+    warehouseReceiptItems: [{ receipt: { supplierName: index < 27 ? "Supplier A" : "Supplier B" } }],
+  }));
+  let selectedIds: string[] = [];
+  stub(prisma.product, "findMany", async ({ where, select, skip, take }: {
+    where: { AND: Array<Record<string, unknown>> };
+    select: { warehouseReceiptItems?: { where: unknown; take: number; orderBy: unknown } };
+    skip?: number;
+    take?: number;
+  }) => {
+    if (select.warehouseReceiptItems) {
+      assert.deepEqual(where.AND[1], { managedByWarehouseId: "warehouse-one" });
+      assert.deepEqual(select.warehouseReceiptItems.where, { receipt: { warehouseId: "warehouse-one", status: "CONFIRMED" } });
+      assert.equal(select.warehouseReceiptItems.take, 1);
+      assert.deepEqual(select.warehouseReceiptItems.orderBy, [{ receipt: { confirmedAt: "desc" } }, { id: "desc" }]);
+      return supplierProducts;
+    }
+    const filter = where.AND[1] as { id: { in: string[] } };
+    selectedIds = filter.id.in;
+    return selectedIds.slice(skip, (skip ?? 0) + (take ?? 24)).map((id) => ({
+      id, name: id, unit: "pcs", price: 2000, organization: null,
+      managedByWarehouseId: "warehouse-one", stock: 5,
+      warehouseInventories: [{ warehouseId: "warehouse-one", quantity: 5 }], images: [],
+    }));
+  });
+  stub(prisma.product, "count", async () => 27);
+  const response = await fetch(`${base}/store/mini-apps/shared-store/products?view=suppliers&supplier=${encodeURIComponent("supplier:supplier a")}&limit=24&offset=24`);
+  assert.equal(response.status, 200);
+  const body = await response.json() as {
+    suppliers: { id: string; productCount: number }[];
+    products: { id: string; supplier: { id: string } }[];
+    hasMore: boolean;
+  };
+  assert.equal(selectedIds.length, 27);
+  assert.equal(body.products.length, 3);
+  assert.equal(body.products[0].id, "supplier-product-24");
+  assert.equal(body.products[0].supplier.id, "supplier:supplier a");
+  assert.deepEqual(body.suppliers.map((supplier) => supplier.productCount), [27, 3]);
+  assert.equal(body.hasMore, false);
+});

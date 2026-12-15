@@ -1,9 +1,12 @@
+import { useRef } from "react";
 import {
   Search,
   UsersRound,
   BriefcaseBusiness,
   Store,
   Rocket,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import {
   COMMUNITY_LOCATIONS,
@@ -26,6 +29,7 @@ const tabs = [
   { id: "planning", label: ACTIVITY_TYPES.planning.label, icon: Rocket },
 ] as const;
 export function DirectoryFilters({ members }: { members: Member[] }) {
+  const locationsRef = useRef<HTMLDivElement>(null);
   const { filters, setFilters } = useCommunityFilters();
   const { tab, query, city, sector } = filters;
   const setQuery = (query: string) =>
@@ -58,6 +62,20 @@ export function DirectoryFilters({ members }: { members: Member[] }) {
         .map((member) => member.sector),
     ),
   ].sort();
+  const locationOptions = [
+    { value: "", label: "Бүгд" },
+    ...COMMUNITY_LOCATIONS.map((location) => ({
+      value: location,
+      label: communityLocationLabel(location),
+    })),
+    ...legacyLocations.map((location) => ({
+      value: location,
+      label: location,
+    })),
+    ...(members.some((member) => !member.city.trim())
+      ? [{ value: UNSPECIFIED_LOCATION, label: "Байршил оруулаагүй" }]
+      : []),
+  ];
   const directionLabel =
     tab === "all" ? "Үйл ажиллагааны чиглэл" : ACTIVITY_TYPES[tab].direction;
   return (
@@ -115,34 +133,6 @@ export function DirectoryFilters({ members }: { members: Member[] }) {
           />
         </label>
         <label>
-          <span className={styles.srOnly}>Аймаг / хот</span>
-          <select
-            value={city}
-            onChange={(event) => setCity(event.target.value)}
-          >
-            <option value="">Бүх аймаг, хот</option>
-            {COMMUNITY_LOCATIONS.map((location) => (
-              <option key={location} value={location}>
-                {communityLocationLabel(location)} ({locationCount(location)})
-              </option>
-            ))}
-            {legacyLocations.length > 0 && (
-              <optgroup label="Бусад хот, байршил">
-                {legacyLocations.map((location) => (
-                  <option key={location} value={location}>
-                    {location} ({locationCount(location)})
-                  </option>
-                ))}
-              </optgroup>
-            )}
-            {members.some((member) => !member.city.trim()) && (
-              <option value={UNSPECIFIED_LOCATION}>
-                Байршил оруулаагүй ({locationCount(UNSPECIFIED_LOCATION)})
-              </option>
-            )}
-          </select>
-        </label>
-        <label>
           <span className={styles.srOnly}>{directionLabel}</span>
           <select
             value={sector}
@@ -154,6 +144,50 @@ export function DirectoryFilters({ members }: { members: Member[] }) {
             ))}
           </select>
         </label>
+      </section>
+      <section
+        className={styles.locationFilter}
+        aria-label="Аймаг, хотоор шүүх"
+      >
+        <div className={styles.locationHeading}>
+          <p>
+            Аймаг, хот <span>Хажуу тийш гүйлгээд сонгоорой</span>
+          </p>
+          <div>
+            <button
+              type="button"
+              aria-label="Өмнөх аймгууд"
+              onClick={() => locationsRef.current?.scrollBy({ left: -240 })}
+            >
+              <ChevronLeft size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label="Дараагийн аймгууд"
+              onClick={() => locationsRef.current?.scrollBy({ left: 240 })}
+            >
+              <ChevronRight size={16} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+        <div
+          ref={locationsRef}
+          className={styles.locationOptions}
+          role="group"
+          aria-label="Аймаг, хотын сонголт"
+        >
+          {locationOptions.map(({ value, label }) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={city === value}
+              onClick={() => setCity(value)}
+            >
+              {label}
+              <span>{locationCount(value)}</span>
+            </button>
+          ))}
+        </div>
       </section>
     </>
   );

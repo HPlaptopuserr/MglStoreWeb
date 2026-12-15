@@ -1,3 +1,4 @@
+import { shouldStartBackgroundJobs } from "./config/background-jobs";
 import { posServiceObservation } from "./middleware/pos-service-observation";
 import { reconcilePendingPosQrPayments } from "./services/pos-qpay-lifecycle";
 import { reconcileResolvedPosReservations } from "./services/pos-reservation-reconciliation";
@@ -98,6 +99,7 @@ import {
 const app = express();
 app.use(posServiceObservation);
 const isProduction = process.env.NODE_ENV === "production";
+const contentAndMailJobsEnabled = shouldStartBackgroundJobs(process.env);
 
 // Render sits behind a reverse proxy — trust it so rate-limit can see real IPs
 if (isProduction) {
@@ -315,7 +317,7 @@ const port = process.env.PORT || 4000;
 
 app.listen(Number(port), "0.0.0.0", () => {
   console.log(`[api] Application is running on: http://0.0.0.0:${port}`);
-  startVisualSearchWorker();
+  if (contentAndMailJobsEnabled) startVisualSearchWorker();
 });
 
 const checkoutExpirationTimer = setInterval(() => {
@@ -346,10 +348,12 @@ const mentorBookingTimer = setInterval(() => {
 }, 60_000);
 mentorBookingTimer.unref();
 
-const workforceMailTimer = setInterval(() => {
-  void processWorkforceMailQueue();
-}, 60_000);
-workforceMailTimer.unref();
+if (contentAndMailJobsEnabled) {
+  const workforceMailTimer = setInterval(() => {
+    void processWorkforceMailQueue();
+  }, 60_000);
+  workforceMailTimer.unref();
+}
 
 let retailReconciliationRunning = false;
 const retailReconciliationTimer = setInterval(() => {
@@ -401,7 +405,7 @@ reservationReconciliationTimer.unref();
 console.info("[pos stock] Reservation reconciliation enabled", { intervalMs: 15_000, batchSize: 25 });
 
 
-startReelUploadWorker();
+if (contentAndMailJobsEnabled) startReelUploadWorker();
 
 // Durable database claims keep monthly billing and reminders safe across replicas.
 const sohScheduleTimer = setInterval(() => {

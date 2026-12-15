@@ -140,6 +140,7 @@ test("an older exact name outside the first 240 candidates is returned first", a
 });
 
 function stubPosAccess() {
+  stub(prisma.organization, "findUnique", async () => ({ id: "store", status: "ACTIVE", deletedAt: null }));
   stub(prisma.user, "findUnique", async () => ({
     id: "owner",
     role: "USER",
@@ -265,4 +266,39 @@ test("recommended feed prioritizes connected sellers before pagination without e
     assert.ok(!JSON.stringify(page).includes("private-merchant"));
     assert.ok(!JSON.stringify(page).includes("shop@example.com"));
   }
+});
+
+test("consumer catalog price sort ranks all matches and hydrates each page once", async () => {
+  const catalog = products.slice(0, 60).map((row, index) => ({
+    ...row,
+    price: 100 + index,
+    discounts: index === 59 ? [{ percent: 90, validUntil: new Date("2099-01-01") }] : [],
+  }));
+  stub(prisma.product, "findMany", async (args: Prisma.ProductFindManyArgs) => {
+    if (args.select) {
+      assert.equal(args.take, undefined, "global sorting cannot truncate candidates");
+      return catalog;
+    }
+    assert.equal(args.skip, undefined, "ranked IDs already represent a page");
+    assert.equal(args.take, undefined);
+    const conditions = args.where?.AND;
+    assert.ok(Array.isArray(conditions));
+    const idFilter = conditions[1]?.id;
+    assert.ok(idFilter && typeof idFilter === "object" && Array.isArray(idFilter.in));
+    const ids = new Set(idFilter.in);
+    assert.equal(ids.size, 30);
+    // Deliberately return in database order so the route must restore ranked IDs.
+    return catalog.filter((row) => ids.has(row.id));
+  });
+  const pages = [];
+  for (const offset of [0, 30]) {
+    const response = await fetch(`${base}/products?organizationId=store&catalogSort=priceAsc&meta=1&limit=30&offset=${offset}`, { headers });
+    assert.equal(response.status, 200);
+    pages.push(await response.json() as ProductPage);
+  }
+  assert.equal(pages[0].products[0].id, "product-0059");
+  assert.equal(pages[0].total, 60);
+  assert.equal(pages[0].hasMore, true);
+  assert.equal(pages[1].hasMore, false);
+  assert.equal(new Set(pages.flatMap((page) => page.products.map((row) => row.id))).size, 60);
 });
