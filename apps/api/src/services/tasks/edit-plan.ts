@@ -82,6 +82,33 @@ export async function editTaskPlan(
         400,
         "Давтагдах ажлын өдрийг өөрчлөхгүй. Тухайн өдрийн цагийг засаж болно.",
       );
+    // Older apps only send dueAt. Keep their existing range instead of
+    // collapsing a multi-day plan when its deadline changes.
+    let plannedStartAt = task.plannedStartAt;
+    if (body.plannedStartAt !== undefined) {
+      if (typeof body.plannedStartAt !== "string")
+        throw new TaskPlanError(400, "Эхлэх огноо буруу байна.");
+      plannedStartAt = new Date(body.plannedStartAt);
+      if (!Number.isFinite(+plannedStartAt))
+        throw new TaskPlanError(400, "Эхлэх огноо буруу байна.");
+    }
+    if (task.recurrenceDate || task.recurrenceKey) {
+      if (
+        body.plannedStartAt !== undefined &&
+        plannedStartAt?.getTime() !== dueAt.getTime()
+      )
+        throw new TaskPlanError(
+          400,
+          "Давтагдах ажилд зөвхөн тухайн өдрийн цагийг засаж болно.",
+        );
+      // A recurring occurrence is one day, even when its time moves earlier.
+      plannedStartAt = task.plannedStartAt ? dueAt : null;
+    }
+    if (plannedStartAt && plannedStartAt > dueAt)
+      throw new TaskPlanError(
+        400,
+        "Дуусах хугацаа эхлэх хугацаанаас өмнө байж болохгүй.",
+      );
     return db.organizationTask.update({
       where: { id: taskId },
       data: {
@@ -89,14 +116,8 @@ export async function editTaskPlan(
         description: description || null,
         priority,
         dueAt,
-        plannedStartAt:
-          task.recurrenceKey || +dueAt === +(task.dueAt ?? dueAt)
-            ? task.plannedStartAt
-            : null,
-        planPeriod:
-          task.recurrenceKey || +dueAt === +(task.dueAt ?? dueAt)
-            ? task.planPeriod
-            : null,
+        plannedStartAt,
+        planPeriod: task.planPeriod,
       },
       include: taskPayloadInclude,
     });
