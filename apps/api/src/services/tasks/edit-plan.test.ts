@@ -10,6 +10,7 @@ function fixture(
     plannedStartAt?: Date | null;
     recurrenceKey?: string | null;
     recurrenceDate?: string | null;
+    subTasks?: { id: string; title: string; isCompleted?: boolean }[];
   } = {},
 ) {
   const task = {
@@ -26,6 +27,7 @@ function fixture(
     recurrenceKey: null as string | null,
     recurrenceDate: null as string | null,
     recurrenceTimeZone: "Asia/Ulaanbaatar",
+    subTasks: [] as { id: string; title: string; isCompleted?: boolean }[],
     assignees: [{ id: "assignment", userId: "actor", status: "PENDING" }],
     ...overrides,
   };
@@ -158,4 +160,85 @@ test("concurrent edits remain protected by updatedAt", async (t) => {
     (error: unknown) => error instanceof TaskPlanError && error.status === 409,
   );
   assert.equal(writes.length, 0);
+});
+
+test("older clients leave subtasks unchanged when omitted", async (t) => {
+  const { task, writes, body } = fixture(t, {
+    subTasks: [{ id: "saved", title: "Keep" }],
+  });
+  await editTaskPlan(task.id, "actor", body);
+  assert.equal(writes[0]?.subTasks, undefined);
+});
+
+test("subtask edits preserve saved identities and completion", async (t) => {
+  const { task, writes, body } = fixture(t, {
+    subTasks: [
+      { id: "done", title: "Old", isCompleted: true },
+      { id: "remove", title: "Remove" },
+    ],
+  });
+  await editTaskPlan(task.id, "actor", {
+    ...body,
+    subTasks: [
+      { id: "done", title: "Renamed", isCompleted: false },
+      { title: "New step" },
+    ],
+  });
+  assert.deepEqual(writes[0]?.subTasks, {
+    deleteMany: { id: { in: ["remove"] } },
+    update: [
+      { where: { id: "done" }, data: { title: "Renamed", sortOrder: 0 } },
+    ],
+    create: [{ title: "New step", sortOrder: 1 }],
+  });
+});
+
+test("subtask ids from another plan are rejected", async (t) => {
+  const { task, writes, body } = fixture(t);
+  await assert.rejects(
+    () =>
+      editTaskPlan(task.id, "actor", {
+        ...body,
+        subTasks: [{ id: "foreign", title: "Other" }],
+      }),
+    (error: unknown) => error instanceof TaskPlanError && error.status === 400,
+  );
+  assert.equal(writes.length, 0);
+});
+
+test("invalid, duplicate and oversized subtask lists never write", async (t) => {
+  const { task, writes, body } = fixture(t, {
+    subTasks: [{ id: "one", title: "One" }],
+  });
+  for (const subTasks of [
+    null,
+    ["text"],
+    [{ title: " " }],
+    [{ title: "x".repeat(201) }],
+    [{ id: null, title: "Invalid id" }],
+    [
+      { id: "one", title: "A" },
+      { id: "one", title: "B" },
+    ],
+    Array.from({ length: 21 }, () => ({ title: "Step" })),
+  ]) {
+    await assert.rejects(
+      () => editTaskPlan(task.id, "actor", { ...body, subTasks }),
+      (error: unknown) =>
+        error instanceof TaskPlanError && error.status === 400,
+    );
+  }
+  assert.equal(writes.length, 0);
+});
+
+test("an explicit empty list can remove all steps", async (t) => {
+  const { task, writes, body } = fixture(t, {
+    subTasks: [{ id: "one", title: "One" }],
+  });
+  await editTaskPlan(task.id, "actor", { ...body, subTasks: [] });
+  assert.deepEqual(writes[0]?.subTasks, {
+    deleteMany: { id: { in: ["one"] } },
+    update: [],
+    create: [],
+  });
 });

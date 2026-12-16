@@ -4,6 +4,39 @@ import { wallNow } from "../workforce/calculation";
 import { TaskPlanError } from "./daily-plan";
 import { taskPayloadInclude } from "./payload";
 
+interface EditableSubTask {
+  id?: string;
+  title: string;
+}
+
+function subTaskEdits(value: unknown): EditableSubTask[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > 20)
+    throw new TaskPlanError(400, "20 хүртэл дэд ажил оруулна уу.");
+  const ids = new Set<string>();
+  return value.map((item: unknown) => {
+    if (!item || typeof item !== "object" || Array.isArray(item))
+      throw new TaskPlanError(400, "Дэд ажлын мэдээлэл буруу байна.");
+    const input = item as Record<string, unknown>;
+    if (
+      typeof input.title !== "string" ||
+      !input.title.trim() ||
+      input.title.trim().length > 200
+    )
+      throw new TaskPlanError(400, "Дэд ажлын нэр 1–200 тэмдэгт байна.");
+    if (
+      input.id !== undefined &&
+      (typeof input.id !== "string" || !input.id.trim())
+    )
+      throw new TaskPlanError(400, "Дэд ажлын ID буруу байна.");
+    const id = typeof input.id === "string" ? input.id : undefined;
+    if (id && ids.has(id))
+      throw new TaskPlanError(400, "Нэг дэд ажлыг давхар оруулж болохгүй.");
+    if (id) ids.add(id);
+    return { ...(id ? { id } : {}), title: input.title.trim() };
+  });
+}
+
 export async function editTaskPlan(
   taskId: string,
   actorId: string,
@@ -32,12 +65,13 @@ export async function editTaskPlan(
     dueAt = new Date(body.dueAt);
   if (!Number.isFinite(+dueAt))
     throw new TaskPlanError(400, "Дуусах огноо буруу байна.");
+  const subTasks = subTaskEdits(body.subTasks);
   return prisma.$transaction(async (db) => {
     // Evidence submission and approval update these same assignment rows.
     await db.$queryRaw`SELECT id FROM "OrganizationTaskAssignee" WHERE "taskId" = ${taskId} ORDER BY id FOR UPDATE`;
     const task = await db.organizationTask.findFirst({
       where: { id: taskId, deletedAt: null },
-      include: { assignees: true },
+      include: { assignees: true, subTasks: true },
     });
     if (!task) throw new TaskPlanError(404, "Ажил олдсонгүй.");
     if (
@@ -109,6 +143,14 @@ export async function editTaskPlan(
         400,
         "Дуусах хугацаа эхлэх хугацаанаас өмнө байж болохгүй.",
       );
+    if (subTasks) {
+      const currentIds = new Set(task.subTasks.map((item) => item.id));
+      if (subTasks.some((item) => item.id && !currentIds.has(item.id)))
+        throw new TaskPlanError(
+          400,
+          "Дэд ажил энэ төлөвлөгөөнд хамаарахгүй байна.",
+        );
+    }
     return db.organizationTask.update({
       where: { id: taskId },
       data: {
@@ -118,6 +160,41 @@ export async function editTaskPlan(
         dueAt,
         plannedStartAt,
         planPeriod: task.planPeriod,
+        ...(subTasks !== undefined && {
+          subTasks: {
+            deleteMany: {
+              id: {
+                in: task.subTasks
+                  .filter(
+                    (current) =>
+                      !subTasks.some((item) => item.id === current.id),
+                  )
+                  .map((item) => item.id),
+              },
+            },
+            update: subTasks.flatMap((item, sortOrder) =>
+              item.id
+                ? [
+                    {
+                      where: { id: item.id },
+                      // Rename/reorder only: never reset saved completion state.
+                      data: { title: item.title, sortOrder },
+                    },
+                  ]
+                : [],
+            ),
+            create: subTasks.flatMap((item, sortOrder) =>
+              item.id
+                ? []
+                : [
+                    {
+                      title: item.title,
+                      sortOrder,
+                    },
+                  ],
+            ),
+          },
+        }),
       },
       include: taskPayloadInclude,
     });

@@ -513,11 +513,11 @@ router.patch(
           data: { updatedAt: new Date() },
         });
         if (!claimed.count) return false;
-        await tx.organizationTaskSubTask.update({
-          where: { id: subTaskId },
+        const changed = await tx.organizationTaskSubTask.updateMany({
+          where: { id: subTaskId, taskId },
           data: { isCompleted, completedAt: isCompleted ? new Date() : null },
         });
-        return true;
+        return changed.count > 0;
       });
       if (!updated)
         return res
