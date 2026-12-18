@@ -6,6 +6,7 @@ import { LoaderCircle, LogOut, Network } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { ClubProfileIdentity } from "./ClubProfileIdentity";
 import { ClubGoldResume } from "../ClubGoldResume";
+import { ProjectProgressAccess } from "../ProjectProgressAccess";
 import { ClubProfileActions } from "./ClubProfileActions";
 import styles from "./club-profile.module.css";
 
@@ -64,6 +65,7 @@ export function ClubProfile({ signIn = false }: { signIn?: boolean }) {
           )}
         </div>
         <div className={styles.contentColumn}>
+          <ProjectProgressAccess />
           <ClubProfileActions />
           <ClubGoldResume />
         </div>

@@ -1,3 +1,4 @@
+import { REFERENCE_PROJECT_SETTINGS_PREFIX } from "../../services/building/reference-progress";
 import { ESIM_SALES_SETTINGS_KEY } from "@mgl/types";
 import { readStoreMiniApps } from "../../services/store-mini-app-settings";
 import { STORE_MINI_APP_SETTINGS_KEY, STORE_MINI_APP_IDS } from "@mgl/types";
@@ -1565,10 +1566,10 @@ router.use(
 // GET all site settings as key-value object (public read for web/vendor)
 router.get("/site-settings", async (req, res) => {
   try {
-    const settings = await prisma.siteSetting.findMany({ where: { NOT: [{ key: { startsWith: "mgl-club-pos-" } }, { key: { startsWith: QUALITY_SETTINGS_PREFIX } }, { key: STORE_MINI_APP_SETTINGS_KEY }, { key: ESIM_SALES_SETTINGS_KEY }] } });
+    const settings = await prisma.siteSetting.findMany({ where: { NOT: [{ key: { startsWith: REFERENCE_PROJECT_SETTINGS_PREFIX } }, { key: { startsWith: "mgl-club-pos-" } }, { key: { startsWith: QUALITY_SETTINGS_PREFIX } }, { key: STORE_MINI_APP_SETTINGS_KEY }, { key: ESIM_SALES_SETTINGS_KEY }] } });
     const obj: Record<string, string> = {};
     for (const s of settings) {
-      if (s.key.startsWith("mgl-club-pos-") || s.key === STORE_MINI_APP_SETTINGS_KEY || s.key === ESIM_SALES_SETTINGS_KEY) continue;
+      if (s.key.startsWith(REFERENCE_PROJECT_SETTINGS_PREFIX) || s.key.startsWith("mgl-club-pos-") || s.key === STORE_MINI_APP_SETTINGS_KEY || s.key === ESIM_SALES_SETTINGS_KEY) continue;
       if (Buffer.byteLength(s.value, "utf8") <= SETTING_VALUE_MAX_BYTES) {
         if (s.key === FRANCHISE_ITEMS_KEY) {
           obj[s.key] = JSON.stringify(

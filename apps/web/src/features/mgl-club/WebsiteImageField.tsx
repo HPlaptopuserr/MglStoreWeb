@@ -1,5 +1,9 @@
 "use client";
-import { isClubWebsiteImage, type ClubWebsiteAccess } from "@mgl/types";
+import {
+  isClubWebsiteImage,
+  isProjectContentImage,
+  type ClubWebsiteAccess,
+} from "@mgl/types";
 import { useState, type ChangeEvent } from "react";
 import { API, authFetch, resolveApiAssetUrl } from "@/lib/api";
 import Image from "next/image";
@@ -13,7 +17,11 @@ export function WebsiteImageField({
   demo,
   disabled = false,
   onAccessDenied,
+  uploadUrl,
+  previewUrl,
 }: {
+  uploadUrl?: string;
+  previewUrl?: string;
   companyId: string;
   url: string;
   alt: string;
@@ -43,7 +51,8 @@ export function WebsiteImageField({
       const body = new FormData();
       body.append("image", file);
       const response = await authFetch(
-        `${API}/forms/mgl-club/my-companies/${companyId}/website/images`,
+        uploadUrl ??
+          `${API}/forms/mgl-club/my-companies/${companyId}/website/images`,
         { method: "POST", body, signal: AbortSignal.timeout(60000) },
       );
       const data: unknown = await response.json();
@@ -80,18 +89,23 @@ export function WebsiteImageField({
       <p>
         Зургаа төхөөрөмжөөсөө сонгоно уу. JPG, PNG эсвэл WebP · 10 MB хүртэл.
       </p>
-      {url && isClubWebsiteImage(url) && (
-        <div className={styles.imagePreview}>
-          <Image
-            src={url.startsWith("/api/") ? resolveApiAssetUrl(url) : url}
-            alt={alt || "Сонгосон зураг"}
-            width={360}
-            height={180}
-            unoptimized
-            style={{ width: "100%", height: 180, objectFit: "cover" }}
-          />
-        </div>
-      )}
+      {url &&
+        (isClubWebsiteImage(url) ||
+          (uploadUrl && isProjectContentImage(url))) && (
+          <div className={styles.imagePreview}>
+            <Image
+              src={
+                previewUrl ??
+                (url.startsWith("/api/") ? resolveApiAssetUrl(url) : url)
+              }
+              alt={alt || "Сонгосон зураг"}
+              width={360}
+              height={180}
+              unoptimized
+              style={{ width: "100%", height: 180, objectFit: "cover" }}
+            />
+          </div>
+        )}
       <div className={styles.imageActions}>
         {demo && companyId === "demo-company-innova" ? (
           <label>

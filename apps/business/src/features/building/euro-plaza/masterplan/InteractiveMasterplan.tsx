@@ -193,6 +193,15 @@ export function InteractiveMasterplan({
                     {marker.label}
                     <span className="masterplan-marker-stem" />
                   </button>
+                  {marker.key === "B04" && (
+                    <Link
+                      href="/building/projects/euro-plaza/introduction"
+                      className="masterplan-introduction"
+                      aria-label="MGL Plaza доторх MGL MALL танилцуулга"
+                    >
+                      Танилцуулга ↗
+                    </Link>
+                  )}
                   <BlockHoverCard
                     marker={marker}
                     block={inventory.blocks[marker.key]}

@@ -6,16 +6,17 @@ import { requireClubAdmin } from "./mgl-club-access";
 import { Router, type Router as ExpressRouter } from "express";
 import { rateLimit } from "express-rate-limit";
 import multer from "multer";
-import sharp from "sharp";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
-import { mkdir, writeFile } from "node:fs/promises";
 import { prisma } from "@mgl/database";
 import { requireAuth } from "../../middleware/auth";
-import { getSupabase, ORG_IMAGES_BUCKET } from "../../lib/supabase";
-const directory = path.resolve(process.cwd(), "uploads/mgl-club-website");
+import {
+  prepareWebsiteImage,
+  storeWebsiteImage,
+  websiteImageDirectory as directory,
+} from "../../services/website-image";
 export function createClubWebsiteMediaRouter(
-  store: (name: string, bytes: Buffer) => Promise<string> = storeImage,
+  store: (name: string, bytes: Buffer) => Promise<string> = storeWebsiteImage,
 ): ExpressRouter {
   const router = Router(),
     upload = multer({
@@ -60,23 +61,7 @@ export function createClubWebsiteMediaRouter(
           });
         let content: Buffer;
         try {
-          const image = sharp(req.file.buffer, {
-            limitInputPixels: 24_000_000,
-            animated: false,
-          });
-          const metadata = await image.metadata();
-          if (
-            !metadata.format ||
-            !["jpeg", "png", "webp"].includes(metadata.format)
-          )
-            return res
-              .status(400)
-              .json({ message: "JPG, PNG эсвэл WebP зураг сонгоно уу." });
-          content = await image
-            .rotate()
-            .resize(1920, 1920, { fit: "inside", withoutEnlargement: true })
-            .webp({ quality: 85 })
-            .toBuffer();
+          content = await prepareWebsiteImage(req.file.buffer);
         } catch {
           return res.status(400).json({ message: "Зургийг уншиж чадсангүй." });
         }
@@ -101,21 +86,4 @@ export function createClubWebsiteMediaRouter(
     });
   });
   return router;
-}
-async function storeImage(name: string, bytes: Buffer): Promise<string> {
-  if (process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_KEY) {
-    const bucket = getSupabase().storage.from(ORG_IMAGES_BUCKET),
-      key = `mgl-club/website/${name}`;
-    const { error } = await bucket.upload(key, bytes, {
-      contentType: "image/webp",
-      upsert: false,
-    });
-    if (error) throw error;
-    return bucket.getPublicUrl(key).data.publicUrl;
-  }
-  if (process.env.NODE_ENV === "production")
-    throw new Error("Image storage unavailable");
-  await mkdir(directory, { recursive: true });
-  await writeFile(path.join(directory, name), bytes);
-  return `/api/forms/mgl-club/website-images/${name}`;
 }

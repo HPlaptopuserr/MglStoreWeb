@@ -1,0 +1,138 @@
+.page {
+  min-height: 100dvh;
+  background: #091a26;
+  color: #edf4f5;
+  padding: 0 4vw 60px;
+}
+.page a {
+  color: inherit;
+  text-decoration: none;
+}
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 88px;
+  border-bottom: 1px solid #ffffff20;
+  font-size: 14px;
+}
+.header strong {
+  color: #a4e7dd;
+}
+.heading {
+  padding: 32px 0 20px;
+}
+.heading p {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: #9dc9cb;
+}
+.heading h1 {
+  font-size: clamp(24px, 3vw, 38px);
+  margin: 14px 0;
+}
+.heading span,
+.note {
+  color: #adc3cd;
+  font-size: 14px;
+}
+.toolbar {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 16px 0;
+}
+.toolbar label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.page select,
+.page button {
+  font: inherit;
+  border: 1px solid #47616d;
+  background: #132d3a;
+  color: #edf4f5;
+  border-radius: 10px;
+  padding: 12px;
+  cursor: pointer;
+}
+.page button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.viewer {
+  overflow: auto;
+  max-height: 78dvh;
+  outline-offset: 4px;
+  background: white;
+  border-radius: 12px;
+}
+.viewer img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.zoom img {
+  width: 1600px;
+  max-width: none;
+}
+.navigation {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 28px;
+  padding: 24px 0;
+}
+.navigation a,
+.cta {
+  display: inline-flex;
+  padding: 14px 24px;
+  background: #a5e7d9;
+  color: #10382f !important;
+  border-radius: 10px;
+  font-weight: 650;
+}
+.note {
+  line-height: 1.7;
+  max-width: 80ch;
+}
+.page :is(button, select, a):focus-visible {
+  outline: 3px solid #ecbd63;
+  outline-offset: 4px;
+}
+@media (max-width: 640px) {
+  .page {
+    padding: 0 16px 40px;
+  }
+  .header {
+    flex-wrap: wrap;
+    padding: 18px 0;
+    min-height: 88px;
+  }
+  .header strong {
+    order: -1;
+    width: 100%;
+  }
+  .toolbar {
+    align-items: stretch;
+  }
+  .toolbar label {
+    display: grid;
+    font-size: 12px;
+  }
+  .toolbar select {
+    max-width: 200px;
+  }
+  .toolbar button {
+    font-size: 12px;
+  }
+  .navigation {
+    gap: 14px;
+    font-size: 13px;
+  }
+  .navigation a {
+    padding: 12px;
+  }
+}

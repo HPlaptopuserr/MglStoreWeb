@@ -1,113 +1,122 @@
-import { ProjectHero } from "./ProjectHero";
 import { Suspense } from "react";
-import { MasterplanSection } from "./masterplan/MasterplanSection";
 import Image from "next/image";
-import { ArrowUpRight } from "lucide-react";
-import { asset, projectAdvantages } from "./content";
-export function ProjectOverview() {
+import Link from "next/link";
+import type { ProjectProgressContent } from "@mgl/types";
+import { ProjectHero } from "./ProjectHero";
+import { MasterplanSection } from "./masterplan/MasterplanSection";
+
+function imageUrl(url: string) {
+  return url.startsWith("/api/")
+    ? `${process.env.API_PROXY_TARGET || process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000"}${url}`
+    : url;
+}
+export function ProjectOverview({
+  content,
+}: {
+  content: ProjectProgressContent;
+}) {
   return (
     <>
       <ProjectHero
-        image={asset("vision-mgl-mall-surrounding-parking.png")}
-        imageAlt="Орон сууцны цогцолборын ерөнхий төлөвлөлтийн дүрслэл"
+        image={content.heroImageUrl ? imageUrl(content.heroImageUrl) : null}
+        imageAlt="Mgl Plaza төслийн танилцуулгын зураг"
         eyebrow="Mgl Plaza · MGL ХОТХОН"
-        title={
-          <>
-            Амьдралын
-            <br />
-            <span>шинэ орон зай.</span>
-          </>
-        }
-        description={
-          <>
-            Хотын хэмнэл. Гэрийн тав тух.
-            <br />
-            Амьдрал, үйлчилгээ нэг дор.
-          </>
-        }
-        location="УЛААНБААТАР · 3, 4-Р ХОРООЛОЛ"
+        title={content.title}
+        description={content.summary}
+        location={content.address}
+        chooseHref="/building/projects/euro-plaza"
       />
-      <section className="euro-facts" aria-label="Төслийн гол үзүүлэлтүүд">
-        {[
-          ["16", "ДАВХАР"],
-          ["195", "ТАНИЛЦУУЛГАД ЗААСАН АЙЛ"],
-          ["7", "ТӨЛӨВЛӨЛТИЙН ТӨРӨЛ"],
-          ["34.26–71.37", "М² СОНГОЛТ"],
-        ].map(([value, label]) => (
-          <div key={label}>
-            <strong>{value}</strong>
-            <span>{label}</span>
-          </div>
-        ))}
-      </section>
-      <section id="about" className="euro-section euro-about">
-        <div>
-          <p className="euro-eyebrow">01 / ТӨСЛИЙН ТУХАЙ</p>
-          <h2>
-            Өдөр бүрийн хэрэгцээ.
-            <br />
-            <span>Нэг цогц орчин.</span>
-          </h2>
-          <p>
-            Mgl Plaza нь 3, 4-р хорооллын бүсэд орон сууц, худалдаа, үйлчилгээ,
-            оффисыг нэг дор төлөвлөсөн төсөл юм. Орчин үеийн архитектур, тав
-            тухтай амьдрал, бизнесийн боломжийг хослуулна.
-          </p>
-          <a
-            href={asset("introduction.jpeg")}
-            className="euro-text-link"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Төслийн танилцуулга <ArrowUpRight size={18} />
-          </a>
-        </div>
-        <figure>
-          <Image
-            src={asset("aerial.jpeg")}
-            alt="MGL хотхоны орчны дүрслэл"
-            width={1170}
-            height={846}
-            sizes="(max-width:760px) 100vw, 50vw"
-          />
-          <figcaption>Хотхоны орчны дүрслэл</figcaption>
-        </figure>
-      </section>
-      <section id="masterplan" className="euro-section euro-masterplan">
-        <div className="euro-section-heading">
-          <div>
-            <p className="euro-eyebrow">02 / ЕРӨНХИЙ ТӨЛӨВЛӨЛТ</p>
-            <h2>
-              Амьдрахад ойр.
-              <br />
-              Бүхэнд ойр.
-            </h2>
-          </div>
-          <p>
-            Орон сууц, үйлчилгээ, ногоон орчин
-            <br />
-            нэгдсэн төлөвлөлтөд.
-          </p>
-        </div>
-        <Suspense
-          fallback={
-            <div className="masterplan-loading" role="status">
-              Блок, давхрын мэдээлэл ачаалж байна…
+      {content.facts.length > 0 && (
+        <section className="euro-facts" aria-label="Төслийн гол үзүүлэлтүүд">
+          {content.facts.map((fact) => (
+            <div key={fact.id}>
+              <strong>{fact.value}</strong>
+              <span>{fact.label}</span>
             </div>
-          }
-        >
-          <MasterplanSection />
-        </Suspense>
-        <div className="euro-advantages">
-          {projectAdvantages.map((item, index) => (
-            <article key={item.title}>
-              <span>0{index + 1}</span>
-              <h3>{item.title}</h3>
-              <p>{item.description}</p>
-            </article>
           ))}
-        </div>
-      </section>
+        </section>
+      )}
+      {content.description && (
+        <section id="about" className="euro-section euro-about">
+          <div>
+            <p className="euro-eyebrow">ТӨСЛИЙН ТУХАЙ</p>
+            <h2>{content.title}</h2>
+            <p style={{ whiteSpace: "pre-line" }}>{content.description}</p>
+            <Link
+              className="euro-text-link"
+              href="/building/projects/euro-plaza/introduction"
+            >
+              MGL MALL танилцуулга ↗
+            </Link>
+          </div>
+          {content.aboutImageUrl && (
+            <figure>
+              <Image
+                src={imageUrl(content.aboutImageUrl)}
+                alt="Төслийн танилцуулгын зураг"
+                width={1170}
+                height={846}
+                sizes="(max-width:760px) 100vw, 50vw"
+                unoptimized={
+                  content.aboutImageUrl.startsWith("http") ||
+                  content.aboutImageUrl.startsWith("/api/")
+                }
+              />
+              <figcaption>Төслийн танилцуулга</figcaption>
+            </figure>
+          )}
+        </section>
+      )}
+      {content.showMasterplan && (
+        <section id="masterplan" className="euro-section euro-masterplan">
+          <div className="euro-section-heading">
+            <div>
+              <p className="euro-eyebrow">ЕРӨНХИЙ ТӨЛӨВЛӨЛТ</p>
+              <h2>{content.masterplanTitle}</h2>
+            </div>
+            <p style={{ whiteSpace: "pre-line" }}>
+              {content.masterplanDescription}
+            </p>
+          </div>
+          <Suspense
+            fallback={
+              <div className="masterplan-loading" role="status">
+                Блок, давхрын мэдээлэл ачаалж байна…
+              </div>
+            }
+          >
+            <MasterplanSection />
+          </Suspense>
+        </section>
+      )}
+      {content.sections.map((section) => (
+        <section
+          key={section.id}
+          id={section.id}
+          className={`euro-section${section.imageUrl ? " euro-about" : ""}`}
+        >
+          <div>
+            <h2>{section.title}</h2>
+            <p className="euro-editable-copy">{section.body}</p>
+          </div>
+          {section.imageUrl && (
+            <figure>
+              <Image
+                src={imageUrl(section.imageUrl)}
+                alt={section.caption || section.title}
+                width={1170}
+                height={846}
+                sizes="(max-width:760px) 100vw, 50vw"
+                unoptimized={
+                  section.imageUrl.startsWith("http") ||
+                  section.imageUrl.startsWith("/api/")
+                }
+              />
+              {section.caption && <figcaption>{section.caption}</figcaption>}
+            </figure>
+          )}
+        </section>
+      ))}
     </>
   );
 }

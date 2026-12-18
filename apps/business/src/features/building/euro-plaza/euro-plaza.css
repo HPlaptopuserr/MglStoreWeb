@@ -690,3 +690,60 @@
 .euro-hero-without-image h1 {
   font-size: clamp(36px, 4vw, 64px);
 }
+
+.euro-editable-copy {
+  white-space: pre-line;
+  max-width: 76ch;
+  line-height: 1.9;
+  color: var(--euro-muted, #a4b5bf);
+}
+.euro-content-notice {
+  margin: 0;
+  padding: 110px 5% 20px;
+  background: #18242b;
+  color: #ffe5a3;
+}
+.euro-progress {
+  scroll-margin-top: 100px;
+}
+.euro-progress-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 24px 0;
+}
+.euro-progress-status span {
+  border: 1px solid #466b70;
+  border-radius: 30px;
+  padding: 10px 18px;
+}
+.euro-progress-gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 28px;
+  margin-top: 32px;
+}
+.euro-progress-gallery figure {
+  margin: 0;
+}
+.euro-progress-gallery img {
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+.euro-progress-gallery figcaption {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 0;
+  line-height: 1.6;
+}
+.euro-progress-gallery time {
+  white-space: nowrap;
+  color: #98b3bb;
+}
+@media (max-width: 760px) {
+  .euro-progress-gallery {
+    grid-template-columns: 1fr;
+  }
+}

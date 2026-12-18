@@ -18,6 +18,7 @@ import editRoutes from "./edit";
 import inventoryRoutes from "./inventory";
 import registrationRoutes from "./registration";
 import sessionRoutes from "./session";
+import { createReferenceProgressRouter } from "./reference-progress";
 import { buildingOrganizationScope } from "../../services/building/access";
 import { requireAuth, type AuthPayload } from "../../middleware/auth";
 import {
@@ -28,6 +29,7 @@ import {
 const router: ExpressRouter = Router();
 router.use(registrationRoutes);
 router.use(sessionRoutes);
+router.use(createReferenceProgressRouter());
 const organizationSelect = { id: true, name: true, slug: true, logoUrl: true };
 const publicScope = {
   deletedAt: null,
