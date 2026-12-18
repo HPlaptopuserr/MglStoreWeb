@@ -19,7 +19,6 @@ import {
   Building2,
   UsersRound,
   GraduationCap,
-  MapPinned,
   RefreshCcw,
   ShieldCheck,
   Sparkles,
@@ -27,7 +26,6 @@ import {
 import Image from "next/image";
 import { SearchBar } from "../../molecules/SearchBar";
 import { MegaMenu } from "@/components/organisms/MegaMenu";
-import { PartnerMenu } from "@/components/organisms/home/PartnerMenu";
 import { CategoryIcon } from "@/components/atoms/CategoryIcon";
 import { LoginModal } from "@/components/organisms/auth/LoginModal";
 import { useBusinessCategories } from "@/hooks/useBusinessCategories";
@@ -51,7 +49,6 @@ import {
   parseLoginMarketingBanner,
 } from "@/lib/site-banners";
 import { StoreUtilityBar } from "./StoreUtilityBar";
-import { StoresMenu } from "./StoresMenu";
 
 const presentationPdfUrl = "/mgl-sma-taniltsuulga.pdf";
 const mglMallHref = `${companySiteOrigin}/mgl-mall`;
@@ -76,7 +73,7 @@ export const Header = () => {
   const { categories } = useBusinessCategories();
   const router = useRouter();
   const pathname = usePathname();
-  const mobileNavLinks = NAV_LINKS;
+  const mobileNavLinks = NAV_LINKS.filter((link) => link.href !== "/stores");
   const isProfileRoute = pathname.startsWith("/profile");
   const isOrdersRoute = pathname.startsWith(ACCOUNT_ROUTES.orders);
   const isProductsRoute = pathname.startsWith("/products");
@@ -374,8 +371,6 @@ export const Header = () => {
             <div className="container mx-auto flex h-14 items-center gap-4 px-4 lg:gap-6 xl:gap-8">
               <div className="flex h-12 items-center gap-4 lg:gap-6 xl:gap-8">
                 <MegaMenu />
-                <PartnerMenu />
-                <StoresMenu />
                 <div className="relative shrink-0" ref={mglDropdownRef}>
                   <button
                     type="button"
@@ -460,19 +455,6 @@ export const Header = () => {
                 >
                   <Package size={14} />
                   MGL Store
-                </Link>
-                <Link
-                  href="/organizations?location=local"
-                  title="Орон нутгийн гишүүд"
-                  aria-label="Орон нутгийн гишүүд"
-                  className={`flex h-full items-center gap-1.5 text-sm font-semibold transition-colors ${
-                    pathname.startsWith("/organizations")
-                      ? "text-emerald-700"
-                      : "text-gray-600 hover:text-gray-900"
-                  }`}
-                >
-                  <MapPinned size={14} />
-                  Орон нутаг
                 </Link>
                 <Link
                   href="/2003"
