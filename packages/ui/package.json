@@ -21,6 +21,10 @@
       "types": "./src/molecules/MglSystemErrorScreen.tsx",
       "default": "./src/molecules/MglSystemErrorScreen.tsx"
     },
+    "./project-presentation": {
+      "types": "./src/project-presentation/index.ts",
+      "default": "./src/project-presentation/index.ts"
+    },
     "./reel-upload": {
       "types": "./src/lib/reel-upload.ts",
       "default": "./src/lib/reel-upload.ts"

@@ -19,9 +19,11 @@ export function WebsiteImageField({
   onAccessDenied,
   uploadUrl,
   previewUrl,
+  showCaption = true,
 }: {
   uploadUrl?: string;
   previewUrl?: string;
+  showCaption?: boolean;
   companyId: string;
   url: string;
   alt: string;
@@ -171,16 +173,18 @@ export function WebsiteImageField({
           </button>
         )}
       </div>
-      <label>
-        Зурагт юу харагдаж байгааг товч бичих
-        <input
-          type="text"
-          maxLength={200}
-          value={alt}
-          disabled={busy || disabled}
-          onChange={(e) => onChange({ imageAlt: e.target.value })}
-        />
-      </label>
+      {showCaption && (
+        <label>
+          Зурагт юу харагдаж байгааг товч бичих
+          <input
+            type="text"
+            maxLength={200}
+            value={alt}
+            disabled={busy || disabled}
+            onChange={(e) => onChange({ imageAlt: e.target.value })}
+          />
+        </label>
+      )}
       {busy && <p role="status">Зургийг оруулж байна…</p>}
       {error && (
         <p className={styles.error} role="alert">

@@ -14,12 +14,12 @@ export function ProjectHeader({
     { href: "#masterplan", label: "Ерөнхий төлөвлөлт" },
     { href: "#mall", label: "MGL Mall" },
   ],
-  chooseHref = "#choose-block",
+  chooseHref,
 }: ProjectHeaderProps) {
   return (
     <header className="euro-header">
       <Link href={href} className="euro-brand">
-        <Building2 size={34} strokeWidth={1.4} />
+        <Building2 size={34} strokeWidth={1.4} aria-hidden="true" />
         <span>
           {title}
           <small>MGL RESIDENCES & MALL</small>
@@ -32,9 +32,11 @@ export function ProjectHeader({
           </a>
         ))}
       </nav>
-      <a className="euro-button" href={chooseHref}>
-        Байр сонгох <ArrowUpRight size={16} />
-      </a>
+      {chooseHref && (
+        <a className="euro-button" href={chooseHref}>
+          Байр сонгох <ArrowUpRight size={16} aria-hidden="true" />
+        </a>
+      )}
     </header>
   );
 }

@@ -5,7 +5,9 @@ import Image from "next/image";
 import { ArrowUpRight, Maximize2 } from "lucide-react";
 import { apartmentLayouts, asset, salesPhones } from "./content";
 
-export function ApartmentLayouts() {
+export function ApartmentLayouts({
+  contactPhone = salesPhones[0],
+}: { contactPhone?: string } = {}) {
   const [rooms, setRooms] = useState(0);
   const [selectedCode, setSelectedCode] = useState(apartmentLayouts[0].code);
   const visible = apartmentLayouts.filter(
@@ -27,7 +29,8 @@ export function ApartmentLayouts() {
         <p>
           1–3 өрөө · 34.26–71.37 м²
           <br />
-          Танилцуулгын 3D зураг. Давхар бүрийн PDF зураглал дахь талбайгаас зөрүүтэй.
+          Танилцуулгын 3D зураг. Давхар бүрийн PDF зураглал дахь талбайгаас
+          зөрүүтэй.
         </p>
       </div>
       <div
@@ -86,9 +89,14 @@ export function ApartmentLayouts() {
                 <dd>Борлуулалтаас лавлах</dd>
               </div>
             </dl>
-            <a className="euro-button" href={`tel:${salesPhones[0]}`}>
-              Дэлгэрэнгүй лавлах <ArrowUpRight size={18} />
-            </a>
+            {contactPhone && (
+              <a
+                className="euro-button"
+                href={`tel:${contactPhone.replace(/[^+\d]/g, "")}`}
+              >
+                Дэлгэрэнгүй лавлах <ArrowUpRight size={18} />
+              </a>
+            )}
             <p className="euro-note">
               Төлөвлөлтийн төрлийг харуулж байна. Тухайн байрны давхар, үнэ,
               борлуулалтын төлөвийг лавлана уу.

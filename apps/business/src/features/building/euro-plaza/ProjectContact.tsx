@@ -1,37 +1,24 @@
 import Link from "next/link";
-import { Phone } from "lucide-react";
+import { ProjectPresentationContact } from "@mgl/ui/project-presentation";
+
 export function ProjectContact({
   phone = "95114691",
   title = "Mgl Plaza",
+  address = "",
   editHref = "https://mglstore.mn/mgl-club/projects/euro-plaza",
 }: {
   phone?: string;
   title?: string;
+  address?: string;
   editHref?: string;
 }) {
   return (
     <>
-      <section id="contact" className="euro-section euro-contact">
-        <p className="euro-eyebrow">ХОЛБОО БАРИХ</p>
-        <h2>{title}</h2>
-        {phone && (
-          <a
-            className="euro-button"
-            href={`tel:${phone.replace(/[^+\d]/g, "")}`}
-          >
-            <Phone size={18} />
-            {phone}
-          </a>
-        )}
-        <p>
-          <Link
-            href="/building/projects/euro-plaza/introduction"
-            className="euro-text-link"
-          >
-            MGL MALL танилцуулга ↗
-          </Link>
-        </p>
-      </section>
+      <ProjectPresentationContact
+        id="contact"
+        content={{ title, address, contactPhone: phone }}
+        introductionHref="/building/projects/euro-plaza/introduction"
+      />
       <footer className="euro-footer">
         <Link href="/building/projects/euro-plaza">{title}</Link>
         <span>Орон сууц · Худалдаа · Үйлчилгээ</span>

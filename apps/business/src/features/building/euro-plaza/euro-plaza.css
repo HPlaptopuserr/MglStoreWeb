@@ -2,7 +2,7 @@
   --euro-navy: #092330;
   --euro-teal: #65c9c8;
   --euro-muted: #627680;
-  background: #f6f9f9;
+  background: #f8f7f3;
   color: var(--euro-navy);
   font-size: 15px;
   line-height: 1.6;
@@ -50,7 +50,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: 22px 5vw;
+  padding: 22px clamp(20px, 4vw, 48px);
+  border-bottom: 1px solid #ffffff14;
 }
 .euro-brand {
   display: flex;
@@ -58,7 +59,7 @@
   gap: 12px;
   font-size: 24px;
   font-weight: 750;
-  letter-spacing: 1px;
+  letter-spacing: 0;
   line-height: 1.2;
 }
 .euro-brand svg {
@@ -73,8 +74,8 @@
 }
 .euro-header nav {
   display: flex;
-  gap: 26px;
-  font-size: 12px;
+  gap: 20px;
+  font-size: 13px;
   color: #c8dbdf;
 }
 .euro-header nav a:hover {
@@ -193,8 +194,8 @@
   color: #98bfc4;
 }
 .euro-section {
-  padding: 95px 7vw;
-  max-width: 1800px;
+  padding: 88px clamp(20px, 4vw, 48px);
+  max-width: 1280px;
   margin: auto;
 }
 .euro-section h2 {
@@ -254,8 +255,11 @@
   padding: 12px 0;
 }
 .euro-masterplan {
-  background: #eaf2f2;
+  background: #edf2ef;
   max-width: none;
+}
+.euro-masterplan > div:first-child {
+  margin-bottom: 40px;
 }
 .euro-masterplan > a {
   display: block;
@@ -534,8 +538,15 @@
   font-size: 10px;
 }
 @media (max-width: 1100px) {
+  .euro-header {
+    flex-wrap: wrap;
+  }
   .euro-header nav {
-    display: none;
+    order: 3;
+    width: 100%;
+    overflow-x: auto;
+    padding-top: 8px;
+    white-space: nowrap;
   }
   .euro-plan-options {
     grid-template-columns: repeat(4, 1fr);
@@ -699,7 +710,7 @@
 }
 .euro-content-notice {
   margin: 0;
-  padding: 110px 5% 20px;
+  padding: 16px clamp(20px, 4vw, 48px);
   background: #18242b;
   color: #ffe5a3;
 }

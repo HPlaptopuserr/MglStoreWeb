@@ -8,6 +8,18 @@ import "./euro-plaza.css";
 
 export async function EuroPlazaLanding() {
   const { state, unavailable } = await getReferenceProgress();
+  const { content } = state;
+  const hasAbout = Boolean(content.description || content.aboutImageUrl);
+  const navigation = [
+    ...(hasAbout ? [{ href: "#about", label: "Төслийн тухай" }] : []),
+    ...(content.showMasterplan
+      ? [{ href: "#masterplan", label: "Ерөнхий төлөвлөлт" }]
+      : []),
+    { href: "#progress", label: "Бодит үйл явц" },
+    ...(content.showLayouts
+      ? [{ href: "#layouts", label: "Байрны төлөвлөлт" }]
+      : []),
+  ];
   const store = (
     process.env.NEXT_PUBLIC_STORE_URL ||
     (process.env.NODE_ENV === "production"
@@ -16,30 +28,33 @@ export async function EuroPlazaLanding() {
   ).replace(/\/$/, "");
   return (
     <div className="euro-plaza">
-      <a href="#about" className="euro-skip">
+      <a href="#project-content" className="euro-skip">
         Үндсэн агуулга руу
       </a>
       <ProjectHeader
-        title={state.content.title}
-        chooseHref="/building/projects/euro-plaza"
-        navigation={[
-          { href: "#about", label: "Төслийн тухай" },
-          { href: "#masterplan", label: "Ерөнхий төлөвлөлт" },
-          { href: "#progress", label: "Бодит үйл явц" },
-        ]}
+        title={content.title}
+        chooseHref={
+          content.showMasterplan || content.showLayouts
+            ? "/building/projects/euro-plaza"
+            : undefined
+        }
+        navigation={navigation}
       />
-      <main>
+      <main id="project-content" tabIndex={-1}>
         {unavailable && (
           <p role="alert" className="euro-content-notice">
             Шинэчилсэн мэдээлэл ачаалагдсангүй. Эх танилцуулгыг харуулж байна.
           </p>
         )}
-        <ProjectOverview content={state.content} />
+        <ProjectOverview content={content} />
         <ProjectProgressSection state={state} unavailable={unavailable} />
-        {state.content.showLayouts && <ApartmentLayouts />}
+        {content.showLayouts && (
+          <ApartmentLayouts contactPhone={content.contactPhone} />
+        )}
         <ProjectContact
-          phone={state.content.contactPhone}
-          title={state.content.title}
+          phone={content.contactPhone}
+          title={content.title}
+          address={content.address}
           editHref={`${store}/mgl-club/projects/euro-plaza`}
         />
       </main>

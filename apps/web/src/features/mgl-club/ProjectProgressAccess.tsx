@@ -41,8 +41,13 @@ export function ProjectProgressAccess() {
       <p className={styles.eyebrow}>МИНИЙ ТӨСӨЛ · ЭЗЭМШИГЧ</p>
       <h2>MGL Plaza</h2>
       <Link href="/mgl-club/projects/euro-plaza">
-        Танилцуулга, бодит зураг засах →
+        Сайтын хэсгүүдийг засах →
       </Link>
+      <p>
+        <Link href="/mgl-club/projects/euro-plaza?panel=photos">
+          Бодит зураг нэмэх →
+        </Link>
+      </p>
     </section>
   ) : null;
 }

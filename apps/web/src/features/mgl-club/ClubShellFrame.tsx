@@ -20,6 +20,12 @@ export function ClubShellFrame({
 }) {
   const pathname = usePathname();
   const joining = pathname === clubRoutes.join;
+  if (pathname.startsWith("/mgl-club/projects/"))
+    return (
+      <div className={styles.page} data-project-editor="true">
+        {children}
+      </div>
+    );
   if (pathname.startsWith("/mgl-club/companies/"))
     return (
       <div className={styles.page} data-company-site="true">
