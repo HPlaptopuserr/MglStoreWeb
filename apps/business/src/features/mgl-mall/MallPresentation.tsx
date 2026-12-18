@@ -25,7 +25,7 @@ function MallShell({
   active,
 }: {
   children: ReactNode;
-  active?: MallFormatId;
+  active?: MallFormatId | "conversion";
 }) {
   return (
     <div className={styles.site}>
@@ -63,9 +63,19 @@ function MallShell({
               </Link>
             ))}
           </nav>
-          <a href="https://mglstore.mn" className={styles.storeLink}>
-            <ArrowLeft size={15} aria-hidden="true" /> MGL Store
-          </a>
+          <Link
+            href="/mgl-mall/convert"
+            className={styles.conversionLink}
+            aria-current={active === "conversion" ? "page" : undefined}
+          >
+            <Building2 size={18} aria-hidden="true" />
+            <span>
+              Бэлэн объектоо
+              <br />
+              <strong>MGL MALL болгох</strong>
+            </span>
+            <ArrowUpRight size={16} aria-hidden="true" />
+          </Link>
         </div>
       </header>
       <main id="mall-content">{children}</main>
@@ -371,6 +381,99 @@ export function MallFormatPresentation({ format }: { format: MallFormat }) {
               <ArrowUpRight size={22} aria-hidden="true" />
             </Link>
           ))}
+        </div>
+      </section>
+    </MallShell>
+  );
+}
+
+export function MallConversionPresentation() {
+  return (
+    <MallShell active="conversion">
+      <section className={styles.hero} aria-labelledby="conversion-title">
+        <div className={styles.heroCopy}>
+          <span className={styles.eyebrow}>
+            БЭЛЭН ОБЪЕКТТОЙ БИЗНЕС ЭРХЛЭГЧДЭД
+          </span>
+          <h1 id="conversion-title">
+            Бэлэн объектоо
+            <br />
+            <em>MGL MALL</em> болгох.
+          </h1>
+          <p>
+            Өөрийн худалдаа, үйлчилгээний барилга эсвэл бэлэн объектоо MGL MALL
+            сүлжээнд оруулах хамтын ажиллагааны саналаа илгээгээрэй. Байршил,
+            талбай, одоогийн нөхцөлд нь тохирсон боломжийг хамтдаа ярилцъя.
+          </p>
+          <div className={styles.actions}>
+            <a
+              className={styles.primaryAction}
+              href="https://mglstore.mn/company/partnership"
+            >
+              Хамтрах санал илгээх <ArrowUpRight size={17} aria-hidden="true" />
+            </a>
+            <a
+              className={styles.textAction}
+              href="mailto:info@mglstore.mn?subject=MGL%20MALL%20-%20%D0%91%D1%8D%D0%BB%D1%8D%D0%BD%20%D0%BE%D0%B1%D1%8A%D0%B5%D0%BA%D1%82"
+            >
+              И-мэйлээр холбогдох <ArrowUpRight size={17} aria-hidden="true" />
+            </a>
+          </div>
+        </div>
+        <div className={styles.heroVisual}>
+          <figure className={styles.architecture}>
+            <Image
+              src="/mgl-mall/mall-introduction.png"
+              width={872}
+              height={878}
+              sizes="(max-width: 760px) 100vw, 50vw"
+              priority
+              alt="MGL MALL-ийн шар фасадтай худалдаа, үйлчилгээний төвийн загвар зураг"
+            />
+            <figcaption>
+              MGL MALL <span>БАРИЛГЫН ЗАГВАР ЗУРАГ</span>
+            </figcaption>
+          </figure>
+        </div>
+      </section>
+      <section
+        className={styles.locationsSection}
+        aria-labelledby="conversion-info-title"
+      >
+        <div className={styles.sectionHeading}>
+          <div>
+            <span className={styles.eyebrow}>
+              ХАМТЫН АЖИЛЛАГААНЫ ЭХНИЙ АЛХАМ
+            </span>
+            <h2 id="conversion-info-title">Объектоо танилцуулаарай.</h2>
+          </div>
+          <p>
+            Эдгээр мэдээлэл нь танай объектын боломжийг ойлгож, дараагийн алхмыг
+            ярилцахад тусална.
+          </p>
+        </div>
+        <div className={styles.conversionGrid}>
+          <article>
+            <span>01</span>
+            <h3>Байршил ба объект</h3>
+            <p>
+              Аймаг, хот, дүүрэг, хаяг болон барилгын одоогийн ашиглалтын
+              зориулалт.
+            </p>
+          </article>
+          <article>
+            <span>02</span>
+            <h3>Талбай ба орчин</h3>
+            <p>
+              Барилгын болон газрын талбай, давхрын тоо, авто зогсоолын
+              мэдээлэл.
+            </p>
+          </article>
+          <article>
+            <span>03</span>
+            <h3>Зураг ба холбоо</h3>
+            <p>Объектын гадна, дотор зураг болон тантай холбогдох мэдээлэл.</p>
+          </article>
         </div>
       </section>
     </MallShell>

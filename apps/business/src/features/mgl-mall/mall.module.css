@@ -123,12 +123,56 @@
   border: 1px solid #9ee6e04a;
   border-radius: 100px;
 }
-.storeLink {
+.conversionLink {
   display: flex;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 9px;
+  min-height: 64px;
+  padding: 12px 16px;
+  border: 1px solid #dcc35c;
+  border-radius: 18px;
+  background: #ffcf23;
   white-space: nowrap;
+  font-size: 10px;
+  line-height: 1.7;
+  color: #24302c;
+}
+.conversionLink strong {
   font-size: 11px;
+  font-weight: 800;
+}
+.conversionLink:hover,
+.conversionLink[aria-current="page"] {
+  background: #f0be0a;
+  border-color: #a97b00;
+}
+.conversionGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 22px;
+}
+.conversionGrid article {
+  padding: 30px;
+  border: 1px solid #dfe1d9;
+  border-radius: 18px;
+  background: #fff;
+}
+.conversionGrid article > span {
+  font-size: 12px;
+  color: #a27c08;
+  font-weight: 750;
+}
+.conversionGrid h3 {
+  margin: 22px 0 12px;
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: -0.5px;
+}
+.conversionGrid p {
+  font-size: 13px;
+  line-height: 1.9;
   color: var(--mall-muted);
 }
 .hero {
@@ -661,13 +705,19 @@
   .headerInner {
     gap: 18px;
     padding-inline: 24px;
+    flex-wrap: wrap;
+  }
+  .brand {
+    margin-right: auto;
+  }
+  .navigation {
+    order: 3;
+    flex: 0 0 100%;
+    justify-content: center;
   }
   .navigation a {
     padding: 0 11px;
     font-size: 10px;
-  }
-  .storeLink {
-    display: none;
   }
   .hero h1 {
     letter-spacing: -2px;
@@ -704,9 +754,6 @@
   .brandMark {
     width: 30px;
     height: 36px;
-  }
-  .storeLink {
-    display: flex;
   }
   .navigation {
     order: 3;
@@ -754,6 +801,22 @@
   }
 }
 @media (max-width: 760px) {
+  .conversionLink {
+    min-height: 60px;
+    gap: 7px;
+    padding: 10px 12px;
+    border-radius: 15px;
+  }
+  .conversionLink > svg:first-child {
+    display: none;
+  }
+  .conversionLink > svg:last-child {
+    width: 14px;
+  }
+  .conversionGrid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
   .headerInner {
     padding: 13px 14px 10px;
     gap: 12px;
@@ -946,14 +1009,17 @@
 }
 @media (max-width: 430px) {
   .brand {
-    font-size: 15px;
-    gap: 9px;
+    font-size: 14px;
+    gap: 8px;
+    padding: 10px 12px;
+    min-height: 60px;
   }
   .brand small {
-    font-size: 7px;
+    font-size: 6px;
+    letter-spacing: 0.8px;
   }
-  .storeLink {
-    font-size: 10px;
+  .brandMark {
+    width: 24px;
   }
   .heroStats {
     gap: 17px;
