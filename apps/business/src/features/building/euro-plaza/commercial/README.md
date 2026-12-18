@@ -12,4 +12,4 @@ The reference block offers floors 1–16 plus B1. Live project inventory remains
 
 Floor 1 has no remaining commercial space, as confirmed by the user. The customer viewer marks it unavailable while retaining the drawing for reference.
 
-The updated masterplan image includes a proposed 200-space surface parking area; the architectural render is the visible presentation.
+The updated masterplan image includes a proposed 200-space surface parking layout around the MGL MALL parcel, including its front, side and rear aprons. The large park to the right remains green; the architectural render is the visible presentation.

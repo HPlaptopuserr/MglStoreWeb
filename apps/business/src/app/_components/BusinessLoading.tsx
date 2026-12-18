@@ -8,6 +8,7 @@ import "../../shared/ui/loading/digital-loading.css";
 
 export function BusinessLoading({ boot = false }: { boot?: boolean }) {
   const pathname = usePathname();
+  if (pathname === "/mgl-mall" || pathname.startsWith("/mgl-mall/")) return null;
   if (isClubSiteSlug(pathname.slice(1))) return null;
   if (pathname === "/attendance" || pathname.startsWith("/attendance/"))
     return boot ? null : <WorkforceLoadingScreen />;
