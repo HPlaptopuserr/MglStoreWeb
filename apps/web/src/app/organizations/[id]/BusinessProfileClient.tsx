@@ -50,6 +50,7 @@ import { formatOrganizationRating } from "@/lib/organization-presentation";
 import { StorefrontProductCard } from "./_components/StorefrontProductCard";
 import { canManageStorefrontProducts } from "./_components/storefront-product-permissions";
 import { ProductDeleteDialog } from "@/components/organisms/commerce/ProductDeleteDialog";
+import { ProductEditDialog } from "@/components/organisms/commerce/ProductEditDialog";
 import { StoreUtilityBar } from "@/components/organisms/layouts/StoreUtilityBar";
 import { useAuth } from "@/lib/auth-context";
 import {
@@ -1377,11 +1378,13 @@ function StorefrontCatalog({
   search,
   onSearchChange,
   onDelete,
+  onEdit,
 }: {
   products: ProductItem[];
   search: string;
   onSearchChange: (value: string) => void;
   onDelete?: (product: ProductItem) => void;
+  onEdit?: (product: ProductItem) => void;
 }) {
   const [category, setCategory] = useState("all");
   const [sort, setSort] = useState<"default" | "newest" | "price">("default");
@@ -1519,6 +1522,7 @@ function StorefrontCatalog({
               <StorefrontProductCard
                 key={product.id}
                 product={product}
+                onEdit={onEdit ? () => onEdit(product) : undefined}
                 onDelete={onDelete ? () => onDelete(product) : undefined}
               />
             ))}
@@ -1632,7 +1636,8 @@ export default function BusinessProfileClient({
   const [productToDelete, setProductToDelete] = useState<ProductItem | null>(
     null,
   );
-  const [deleteMessage, setDeleteMessage] = useState("");
+  const [productToEdit, setProductToEdit] = useState<ProductItem | null>(null);
+  const [actionMessage, setActionMessage] = useState("");
   const data = useMemo(
     () => ({
       ...initialData,
@@ -1674,18 +1679,19 @@ export default function BusinessProfileClient({
         <div ref={headerSentinelRef}>
           <StorefrontHeader data={data} />
         </div>
-        {deleteMessage && (
+        {actionMessage && (
           <p
             role="status"
             className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-700"
           >
-            {deleteMessage}
+            {actionMessage}
           </p>
         )}
         <StorefrontCatalog
           products={data.products as ProductItem[]}
           search={storeSearch}
           onSearchChange={setStoreSearch}
+          onEdit={canManageProducts ? setProductToEdit : undefined}
           onDelete={canManageProducts ? setProductToDelete : undefined}
         />
       </div>
@@ -1698,8 +1704,20 @@ export default function BusinessProfileClient({
             setDeletedProductIds((current) =>
               new Set(current).add(productToDelete.id),
             );
-            setDeleteMessage(`“${productToDelete.title}” бараа устгагдлаа.`);
+            setActionMessage(`“${productToDelete.title}” бараа устгагдлаа.`);
             setProductToDelete(null);
+            router.refresh();
+          }}
+        />
+      )}
+      {canManageProducts && productToEdit && (
+        <ProductEditDialog
+          key={productToEdit.id}
+          productId={productToEdit.id}
+          onClose={() => setProductToEdit(null)}
+          onSaved={(product) => {
+            setActionMessage(`“${product.name}” барааны мэдээлэл шинэчлэгдлээ.`);
+            setProductToEdit(null);
             router.refresh();
           }}
         />

@@ -2,7 +2,8 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { Heart, ShoppingCart, Star, Trash2 } from "lucide-react";
+import { Heart, ShoppingCart, Star } from "lucide-react";
+import { StorefrontProductMenu } from "./StorefrontProductMenu";
 import { useAuth } from "@/lib/auth-context";
 import {
   resolveMarketplacePricingAudience,
@@ -30,6 +31,7 @@ export interface StorefrontProductCardData {
 
 interface StorefrontProductCardProps {
   product: StorefrontProductCardData;
+  onEdit?: () => void;
   onDelete?: () => void;
 }
 
@@ -44,6 +46,7 @@ function getDiscountPercent(price: number, originalPrice?: number | null) {
 
 export function StorefrontProductCard({
   product,
+  onEdit,
   onDelete,
 }: StorefrontProductCardProps) {
   const { user } = useAuth();
@@ -94,12 +97,14 @@ export function StorefrontProductCard({
               </span>
             )}
           </div>
-          <span
-            aria-hidden="true"
-            className="absolute right-2 top-2 grid h-9 w-9 place-items-center rounded-full bg-white/95 text-slate-600 shadow-sm backdrop-blur transition hover:bg-orange-50 hover:text-orange-600"
-          >
-            <Heart className="h-4 w-4" aria-hidden="true" />
-          </span>
+          {!onEdit && (
+            <span
+              aria-hidden="true"
+              className="absolute right-2 top-2 grid h-9 w-9 place-items-center rounded-full bg-white/95 text-slate-600 shadow-sm backdrop-blur transition hover:bg-orange-50 hover:text-orange-600"
+            >
+              <Heart className="h-4 w-4" aria-hidden="true" />
+            </span>
+          )}
           {unavailable && (
             <div className="absolute inset-x-0 bottom-0 bg-slate-950/75 py-2 text-center text-[11px] font-black text-white backdrop-blur-sm">
               {isPreorder ? "Захиалга дүүрсэн" : "Нөөц дууссан"}
@@ -184,18 +189,12 @@ export function StorefrontProductCard({
           )}
         </div>
       </Link>
-      {onDelete && (
-        <div className="border-t border-slate-100 p-2">
-          <button
-            type="button"
-            onClick={onDelete}
-            aria-label={`${product.title} устгах`}
-            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-rose-50 px-3 text-xs font-bold text-rose-600 transition hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
-          >
-            <Trash2 className="h-4 w-4" aria-hidden="true" />
-            Устгах
-          </button>
-        </div>
+      {onEdit && onDelete && (
+        <StorefrontProductMenu
+          name={product.title}
+          onEdit={onEdit}
+          onDelete={onDelete}
+        />
       )}
     </article>
   );

@@ -28,6 +28,12 @@ export function ProductDeleteDialog({
     return () => element?.close();
   }, []);
 
+  const close = () => {
+    if (submitting.current) return;
+    dialog.current?.close();
+    onClose();
+  };
+
   async function deleteProduct() {
     if (submitting.current) return;
     submitting.current = true;
@@ -49,6 +55,7 @@ export function ProductDeleteDialog({
             : "Барааг устгаж чадсангүй. Дахин оролдоно уу.",
         );
       }
+      dialog.current?.close();
       onDeleted();
     } catch (cause) {
       setError(
@@ -70,7 +77,7 @@ export function ProductDeleteDialog({
       aria-busy={deleting}
       onCancel={(event) => {
         event.preventDefault();
-        if (!submitting.current) onClose();
+        close();
       }}
       className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%_-_2rem)] max-w-md overflow-y-auto rounded-3xl bg-white p-6 text-slate-900 shadow-2xl backdrop:bg-slate-950/50 backdrop:backdrop-blur-sm"
     >
@@ -81,7 +88,7 @@ export function ProductDeleteDialog({
         <button
           type="button"
           disabled={deleting}
-          onClick={onClose}
+          onClick={close}
           aria-label="Хаах"
           className="rounded-xl p-2 hover:bg-slate-100 focus-visible:ring-4 focus-visible:ring-rose-100 disabled:opacity-50"
         >
@@ -113,7 +120,7 @@ export function ProductDeleteDialog({
           autoFocus
           type="button"
           disabled={deleting}
-          onClick={onClose}
+          onClick={close}
           className="min-h-11 rounded-xl border border-slate-200 px-4 font-bold hover:bg-slate-50 focus-visible:ring-4 focus-visible:ring-slate-200 disabled:opacity-50"
         >
           Цуцлах
