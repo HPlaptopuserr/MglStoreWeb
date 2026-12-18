@@ -1,5 +1,6 @@
 import type { DecimalString, ID, URLString } from "../primitives";
 import type { ProductApprovalStatus, ProductRequestType } from "../enums";
+import type { ProductPriceTier } from "../domain/product-price-tier";
 
 export interface CreateProductDto {
   organizationId: ID;
@@ -8,6 +9,7 @@ export interface CreateProductDto {
   sku?: string;
   price: DecimalString;
   costPrice?: DecimalString;
+  priceTier?: ProductPriceTier | null;
   stock?: number;
   categoryId?: ID;
   isActive?: boolean;
@@ -20,6 +22,7 @@ export interface UpdateProductDto {
   sku?: string | null;
   price?: DecimalString;
   costPrice?: DecimalString | null;
+  priceTier?: ProductPriceTier | null;
   stock?: number;
   categoryId?: ID | null;
   isActive?: boolean;

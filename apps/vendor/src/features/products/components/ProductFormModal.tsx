@@ -21,6 +21,7 @@ import { findProductCodeConflict } from "@/lib/products/product-code-match";
 import { ProductSkuField } from "./ProductSkuField";
 import { MasterCatalogSuggestions } from "./MasterCatalogSuggestions";
 import { PreorderCurrencyPriceInput } from "./PreorderCurrencyPriceInput";
+import { ProductPriceTierField } from "./ProductPriceTierField";
 import {
   EBARIMT_TAX_PRODUCT_CODES,
   type EbarimtTaxProductCode,
@@ -31,6 +32,7 @@ import {
 } from "../data/ebarimt-category-tax-defaults";
 import {
   getEbarimtTaxProductCodes,
+  calculateProductTierPrice,
   normalizePosMeasureUnit,
   requiresEbarimtTaxProductCode,
 } from "@mgl/types";
@@ -460,7 +462,10 @@ export function ProductFormModal({
                       </div>
                     )}
                     <div className="space-y-2">
-                      <label className="text-sm font-semibold text-slate-700">
+                      <label
+                        htmlFor="product-cost-price"
+                        className="text-sm font-semibold text-slate-700"
+                      >
                         Авсан үнэ (₮)
                       </label>
                       <div className="relative">
@@ -468,21 +473,49 @@ export function ProductFormModal({
                           ₮
                         </span>
                         <input
+                          id="product-cost-price"
                           type="number"
                           min="0"
-                          step="1"
+                          step="0.01"
                           className="w-full h-12 pl-10 pr-4 rounded-xl border border-slate-200 bg-slate-50/50 text-slate-900 text-sm outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 focus:bg-white transition-all font-medium"
                           placeholder="0"
                           value={form.costPrice}
                           onChange={(e) =>
-                            setForm((f) => ({
-                              ...f,
-                              costPrice: e.target.value,
-                            }))
+                            setForm((current) => {
+                              const costPrice = e.target.value;
+                              const price = current.priceTier
+                                ? calculateProductTierPrice(
+                                    Number(costPrice),
+                                    current.priceTier,
+                                  )
+                                : null;
+                              return {
+                                ...current,
+                                costPrice,
+                                ...(current.priceTier
+                                  ? { price: price === null ? "" : String(price) }
+                                  : {}),
+                              };
+                            })
                           }
                         />
                       </div>
                     </div>
+                    <ProductPriceTierField
+                      costPrice={form.costPrice}
+                      value={form.priceTier}
+                      disabled={saving}
+                      onChange={(priceTier) =>
+                        setForm((current) => ({
+                          ...current,
+                          priceTier,
+                          ...(priceTier ? { preorderPriceCurrency: "MNT" } : {}),
+                          ...(priceTier
+                            ? { price: String(calculateProductTierPrice(Number(current.costPrice), priceTier) ?? "") }
+                            : {}),
+                        }))
+                      }
+                    />
                     <>
                       <div className="space-y-2">
                         <label className="text-sm font-semibold text-slate-700">
@@ -526,7 +559,7 @@ export function ProductFormModal({
                       )}
                     </>
 
-                    {isPreorder ? (
+                    {isPreorder && !form.priceTier ? (
                       <PreorderCurrencyPriceInput
                         amount={form.price}
                         currency={form.preorderPriceCurrency}
@@ -542,7 +575,10 @@ export function ProductFormModal({
                       />
                     ) : (
                       <div className="space-y-2">
-                        <label className="text-sm font-semibold text-slate-700">
+                        <label
+                          htmlFor="product-sale-price"
+                          className="text-sm font-semibold text-slate-700"
+                        >
                           {form.unit === "kg"
                             ? "1 кг-ийн үнэ (₮)"
                             : "Ширхэгийн үнэ (₮)"}{" "}
@@ -553,10 +589,15 @@ export function ProductFormModal({
                             ₮
                           </span>
                           <input
+                            id="product-sale-price"
                             required
+                            readOnly={form.priceTier !== null}
+                            aria-describedby={
+                              form.priceTier ? "product-tier-price-help" : undefined
+                            }
                             type="number"
                             min="0"
-                            step="1"
+                            step="0.01"
                             className="w-full h-12 pl-10 pr-4 rounded-xl border border-slate-200 bg-slate-50/50 text-slate-900 text-sm outline-none focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10 focus:bg-white transition-all font-medium"
                             placeholder="0"
                             value={form.price}
@@ -565,6 +606,11 @@ export function ProductFormModal({
                             }
                           />
                         </div>
+                        {form.priceTier && (
+                          <p id="product-tier-price-help" className="text-xs text-emerald-700">
+                            Үнийн ангиллаар автоматаар тооцсон зарах үнэ.
+                          </p>
+                        )}
                       </div>
                     )}
 

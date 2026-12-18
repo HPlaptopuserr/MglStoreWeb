@@ -1,4 +1,4 @@
-import type { PosMeasureUnit } from "@mgl/types";
+import type { PosMeasureUnit, ProductPriceTier } from "@mgl/types";
 
 export interface ProductImage {
   id: string;
@@ -37,6 +37,7 @@ export interface Product {
   wholesalePrice: number | null;
   orderPrice: number | null;
   costPrice: number | null;
+  priceTier?: ProductPriceTier | null;
   taxType: "VAT_ABLE" | "VAT_FREE" | "VAT_ZERO" | "NOT_VAT";
   cityTaxRate: number;
   classificationCode: string;
@@ -80,6 +81,7 @@ export interface FormState {
   wholesalePrice: string;
   orderPrice: string;
   costPrice: string;
+  priceTier: ProductPriceTier | null;
   taxType: "VAT_ABLE" | "VAT_FREE" | "VAT_ZERO" | "NOT_VAT";
   cityTaxRate: string;
   classificationCode: string;

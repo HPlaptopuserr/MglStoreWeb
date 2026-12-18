@@ -2,7 +2,12 @@
 
 import { MasterCatalogSuggestions } from "@/features/products/components/MasterCatalogSuggestions";
 import type { MasterCatalogProduct } from "@/features/products/types";
-import { normalizePosMeasureUnit } from "@mgl/types";
+import {
+  calculateProductTierPrice,
+  normalizePosMeasureUnit,
+  type ProductPriceTier,
+} from "@mgl/types";
+import { ProductPriceTierField } from "@/features/products/components/ProductPriceTierField";
 import { markedUpPrice } from "./receipt-pricing";
 import { FormEvent, useEffect, useState } from "react";
 import { Loader2, PackagePlus, X } from "lucide-react";
@@ -38,6 +43,7 @@ type FormState = {
   barcode: string;
   price: string;
   costPrice: string;
+  priceTier: ProductPriceTier | null;
   unit: "pcs" | "kg";
 };
 
@@ -50,6 +56,7 @@ function createInitialForm(code: string): FormState {
     barcode: isBarcode ? trimmed : "",
     price: "",
     costPrice: "",
+    priceTier: null,
     unit: "pcs",
   };
 }
@@ -93,15 +100,17 @@ export function QuickProductCreateModal({
 
   if (!open) return null;
 
-  const update = (field: keyof FormState, value: string) => {
+  const update = (field: Exclude<keyof FormState, "priceTier">, value: string) => {
     if (field === "barcode") setSelectedMaster(null);
     if (field === "price") setManualPrice(true);
     setForm((current) => ({
       ...current,
       [field]: value,
-      ...(field === "costPrice" && !manualPrice && markupPercent
-        ? { price: markedUpPrice(value, markupPercent) }
-        : {}),
+      ...(field === "costPrice" && current.priceTier
+        ? { price: String(calculateProductTierPrice(Number(value), current.priceTier) ?? "") }
+        : field === "costPrice" && !manualPrice && markupPercent
+          ? { price: markedUpPrice(value, markupPercent) }
+          : {}),
     }));
     setError("");
   };
@@ -109,13 +118,24 @@ export function QuickProductCreateModal({
   const submit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (saving) return;
-    const price = Number(form.price);
     const costPrice = form.costPrice.trim() ? Number(form.costPrice) : null;
+    const tierPrice = form.priceTier
+      ? calculateProductTierPrice(costPrice ?? 0, form.priceTier)
+      : null;
+    if (form.priceTier && tierPrice === null) {
+      return setError(
+        "Үнийн ангилал ашиглахын өмнө авсан үнийг 0-ээс их дүнгээр зөв оруулна уу.",
+      );
+    }
+    const price = tierPrice ?? Number(form.price);
     if (!form.name.trim()) return setError("Барааны нэрийг оруулна уу.");
     if (!form.sku.trim() && !form.barcode.trim()) {
       return setError("SKU эсвэл баркодын аль нэгийг оруулна уу.");
     }
-    if (!Number.isFinite(price) || price < 0) {
+    if (
+      (!form.priceTier && !form.price.trim()) ||
+      !Number.isFinite(price) || price < 0
+    ) {
       return setError("Борлуулах үнийг зөв оруулна уу.");
     }
     if (costPrice !== null && (!Number.isFinite(costPrice) || costPrice < 0)) {
@@ -137,6 +157,7 @@ export function QuickProductCreateModal({
           barcode: form.barcode.trim() || null,
           price,
           costPrice,
+          priceTier: form.priceTier,
           stock: 0,
           unit: form.unit,
           supplyType: "IN_STOCK",
@@ -151,7 +172,7 @@ export function QuickProductCreateModal({
       if (!response.ok) throw new Error(await readError(response));
       onCreated({
         ...((await response.json()) as CreatedReceiptProduct),
-        manualReceiptPrice: form.price,
+        manualReceiptPrice: String(price),
       });
     } catch (cause) {
       setError(
@@ -254,6 +275,7 @@ export function QuickProductCreateModal({
             </span>
             <input
               required
+              readOnly={form.priceTier !== null}
               min="0"
               step="0.01"
               type="number"
@@ -277,6 +299,20 @@ export function QuickProductCreateModal({
               className="h-11 w-full rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-cyan-500 focus:ring-2 focus:ring-cyan-100"
             />
           </label>
+          <ProductPriceTierField
+            costPrice={form.costPrice}
+            value={form.priceTier}
+            disabled={saving}
+            onChange={(priceTier) => {
+              setManualPrice(true);
+              setError("");
+              setForm((current) => ({
+                ...current,
+                priceTier,
+                ...(priceTier ? { price: String(calculateProductTierPrice(Number(current.costPrice), priceTier) ?? "") } : {}),
+              }));
+            }}
+          />
           <label className="space-y-1.5 sm:col-span-2">
             <span className="text-xs font-bold uppercase tracking-wide text-slate-500">
               Хэмжих нэгж

@@ -1,4 +1,5 @@
 import type { BaseEntity, SoftDelete } from "../common";
+import type { ProductPriceTier } from "./product-price-tier";
 import type {
   ID,
   DecimalString,
@@ -23,6 +24,7 @@ export interface Product extends BaseEntity, SoftDelete {
   wholesalePrice?: DecimalString | null;
   orderPrice?: DecimalString | null;
   costPrice?: DecimalString | null;
+  priceTier?: ProductPriceTier | null;
 
   stock: number;
   isActive: boolean;

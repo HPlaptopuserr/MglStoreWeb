@@ -36,6 +36,8 @@ import {
   EBARIMT_RESTAURANT_SELF_SERVICE_CLASSIFICATION_CODE,
   EBARIMT_VAT_FREE_PRODUCT_CODES,
   EBARIMT_VAT_ZERO_PRODUCT_CODES,
+  calculateProductTierPrice,
+  isProductPriceTier,
   Permission,
   hasPlatformPermission,
   isEbarimtTaxType,
@@ -3759,6 +3761,7 @@ router.post(
         wholesalePrice,
         orderPrice,
         costPrice,
+        priceTier,
         taxType,
         cityTaxRate,
         classificationCode,
@@ -3793,7 +3796,7 @@ router.post(
       let businessCategoryId = inputCategoryId;
       let businessCategoryName: string | null = null;
 
-      if (!organizationId || !name || price === undefined) {
+      if (!organizationId || !name || (price === undefined && !priceTier)) {
         return res
           .status(400)
           .json({ message: "organizationId, name, price шаардлагатай" });
@@ -3817,12 +3820,29 @@ router.post(
       }
 
       const normalizedSupplyType = normalizeSupplyType(supplyType);
+      const normalizedPriceTier = priceTier == null || priceTier === ""
+        ? null
+        : isProductPriceTier(priceTier) ? priceTier : undefined;
+      if (normalizedPriceTier === undefined) {
+        return res.status(400).json({ message: "Үнийн ангилал A+, A, B, C, D, F-ийн аль нэг байна" });
+      }
+      const costPriceNum = costPrice === undefined || costPrice === null || costPrice === ""
+        ? null : Number(costPrice);
+      if (costPriceNum !== null && (!Number.isFinite(costPriceNum) || costPriceNum < 0)) {
+        return res.status(400).json({ message: "Өртөг үнэ буруу байна" });
+      }
+      const tierPrice = normalizedPriceTier
+        ? calculateProductTierPrice(costPriceNum ?? 0, normalizedPriceTier)
+        : null;
+      if (normalizedPriceTier && tierPrice === null) {
+        return res.status(400).json({ message: "Үнийн ангилал ашиглахын өмнө авсан үнийг 0-ээс их дүнгээр зөв оруулна уу" });
+      }
       const normalizedUnit =
         normalizedSupplyType === "CHINA_PREORDER"
           ? "pcs"
           : normalizePosMeasureUnit(unit);
       let preorderConversion = null;
-      if (normalizedSupplyType === "CHINA_PREORDER") {
+      if (normalizedSupplyType === "CHINA_PREORDER" && !normalizedPriceTier) {
         try {
           preorderConversion = await resolvePreorderPrice(
             preorderPriceAmount ?? price,
@@ -3841,8 +3861,8 @@ router.post(
         }
       }
       const priceNum =
-        preorderConversion?.priceMnt ?? parseFloat(String(price));
-      if (isNaN(priceNum) || priceNum < 0) {
+        tierPrice ?? preorderConversion?.priceMnt ?? parseFloat(String(price));
+      if (!Number.isFinite(priceNum) || priceNum < 0) {
         return res.status(400).json({ message: "Үнэ буруу байна" });
       }
       const parseOptionalPrice = (value: unknown) => {
@@ -3854,14 +3874,6 @@ router.post(
       const orderPriceNum = parseOptionalPrice(orderPrice);
       if (wholesalePriceNum === undefined || orderPriceNum === undefined) {
         return res.status(400).json({ message: "Нэмэлт үнэ буруу байна" });
-      }
-
-      const costPriceNum =
-        costPrice === undefined || costPrice === null || costPrice === ""
-          ? null
-          : parseFloat(String(costPrice));
-      if (costPriceNum !== null && (isNaN(costPriceNum) || costPriceNum < 0)) {
-        return res.status(400).json({ message: "Өртөг үнэ буруу байна" });
       }
 
       const displayStockNum =
@@ -4148,6 +4160,7 @@ router.post(
             wholesalePrice: wholesalePriceNum,
             orderPrice: orderPriceNum,
             costPrice: costPriceNum,
+            priceTier: normalizedPriceTier,
             taxType: normalizedTaxType,
             cityTaxRate: normalizedCityTaxRate,
             classificationCode: normalizedClassificationCode,
@@ -4373,6 +4386,7 @@ router.patch("/products/:id", requireAuth, async (req, res) => {
       wholesalePrice,
       orderPrice,
       costPrice,
+      priceTier,
       taxType,
       cityTaxRate,
       classificationCode,
@@ -4422,6 +4436,26 @@ router.patch("/products/:id", requireAuth, async (req, res) => {
       supplyType !== undefined
         ? normalizeSupplyType(supplyType)
         : existing.supplyType;
+    const nextPriceTier = priceTier === undefined
+      ? existing.priceTier ?? null
+      : priceTier === null || priceTier === ""
+        ? null : isProductPriceTier(priceTier) ? priceTier : undefined;
+    if (nextPriceTier === undefined) {
+      return res.status(400).json({ message: "Үнийн ангилал A+, A, B, C, D, F-ийн аль нэг байна" });
+    }
+    const nextCostPrice = costPrice === undefined
+      ? (existing.costPrice === null ? null : Number(existing.costPrice))
+      : costPrice === null || costPrice === "" ? null : Number(costPrice);
+    if (costPrice !== undefined && nextCostPrice !== null && (!Number.isFinite(nextCostPrice) || nextCostPrice < 0)) {
+      return res.status(400).json({ message: "Өртөг үнэ буруу байна" });
+    }
+    const applyTierPricing = Boolean(nextPriceTier) &&
+      (priceTier !== undefined || costPrice !== undefined || price !== undefined || supplyType !== undefined);
+    const tierPrice = nextPriceTier && applyTierPricing
+      ? calculateProductTierPrice(nextCostPrice ?? 0, nextPriceTier) : null;
+    if (applyTierPricing && tierPrice === null) {
+      return res.status(400).json({ message: "Үнийн ангилал ашиглахын өмнө авсан үнийг 0-ээс их дүнгээр зөв оруулна уу" });
+    }
     const nextUnit =
       nextSupplyType === "CHINA_PREORDER"
         ? "pcs"
@@ -4504,7 +4538,19 @@ router.patch("/products/:id", requireAuth, async (req, res) => {
         preorderPriceCurrency !== undefined ||
         preorderPriceAmount !== undefined ||
         supplyType !== undefined);
-    if (shouldRefreshPreorderPrice) {
+    if (tierPrice !== null) {
+      data.price = tierPrice;
+      if (nextSupplyType === "CHINA_PREORDER") {
+        Object.assign(data, {
+          preorderPriceCurrency: null,
+          preorderPriceAmount: null,
+          preorderExchangeRate: null,
+          preorderMarkupPercent: null,
+          preorderRateSource: null,
+          preorderRateFetchedAt: null,
+        });
+      }
+    } else if (shouldRefreshPreorderPrice) {
       try {
         const conversion = await resolvePreorderPrice(
           preorderPriceAmount ??
@@ -4547,8 +4593,8 @@ router.patch("/products/:id", requireAuth, async (req, res) => {
       }
       data[field] = parsed;
     }
-    if (costPrice !== undefined)
-      data.costPrice = costPrice ? parseFloat(String(costPrice)) : null;
+    if (costPrice !== undefined) data.costPrice = nextCostPrice;
+    if (priceTier !== undefined || supplyType !== undefined) data.priceTier = nextPriceTier;
     if (taxType !== undefined) data.taxType = nextTaxType;
     if (cityTaxRate !== undefined) {
       const normalizedCityTaxRate = normalizePercent(cityTaxRate, 0);

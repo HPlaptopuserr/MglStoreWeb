@@ -96,3 +96,5 @@ export * from "./study-teachers";
 export * from "./domain/pos-onboarding";
 
 export * from "./domain/mgl-club-pos";
+
+export * from "./domain/product-price-tier";

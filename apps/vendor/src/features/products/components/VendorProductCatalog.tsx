@@ -8,7 +8,7 @@ import {
   type ProductCatalogViewMode,
 } from "@mgl/ui";
 import type { Product } from "../types";
-import { formatPosQuantity } from "@mgl/types";
+import { formatPosQuantity, PRODUCT_PRICE_TIERS } from "@mgl/types";
 
 interface Props {
   products: Product[];
@@ -54,11 +54,16 @@ function toCatalogItem(product: Product): ProductCatalogItem {
     statusLabel: product.isActive ? "Идэвхтэй" : "Идэвхгүй",
     statusTone: product.isActive ? "success" : "neutral",
     badge:
-      product.supplyType === "CHINA_PREORDER"
-        ? "Хятадаас захиалгаар"
-        : product.marketplacePriority > 0
-          ? `Эхэнд #${product.marketplacePriority}`
+      [
+        product.supplyType === "CHINA_PREORDER"
+          ? "Хятадаас захиалгаар"
+          : product.marketplacePriority > 0
+            ? `Эхэнд #${product.marketplacePriority}`
+            : null,
+        product.priceTier
+          ? `${PRODUCT_PRICE_TIERS[product.priceTier].label} · +${PRODUCT_PRICE_TIERS[product.priceTier].markupPercent}%`
           : null,
+      ].filter(Boolean).join(" · ") || null,
   };
 }
 

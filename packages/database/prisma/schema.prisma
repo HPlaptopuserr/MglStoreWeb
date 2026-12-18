@@ -1325,6 +1325,7 @@ model Product {
   wholesalePrice         Decimal?                      @db.Decimal(18, 2)
   orderPrice             Decimal?                      @db.Decimal(18, 2)
   costPrice              Decimal?                      @db.Decimal(18, 2)
+  priceTier              ProductPriceTier?
   /// Denormalized cache. Canonical stock lives in WarehouseInventory.quantity.
   /// Updated by POS sales and inventory operations. Do not treat as source of truth
   /// when warehouse management is active for this product.
@@ -2874,6 +2875,15 @@ enum ProductRequestType {
 enum ProductSupplyType {
   IN_STOCK
   CHINA_PREORDER
+}
+
+enum ProductPriceTier {
+  A_PLUS
+  A
+  B
+  C
+  D
+  F
 }
 
 /// Operational capabilities assigned to organization members.

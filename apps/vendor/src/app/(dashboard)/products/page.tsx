@@ -34,6 +34,8 @@ import {
   isValidEbarimtClassificationCode,
   isValidEbarimtTaxProductCode,
   normalizePosMeasureUnit,
+  calculateProductTierPrice,
+  PRODUCT_PRICE_TIERS,
   requiresEbarimtTaxProductCode,
 } from "@mgl/types";
 import { API, authFetch } from "@/lib/api";
@@ -78,6 +80,7 @@ const EMPTY_FORM: FormState = {
   wholesalePrice: "",
   orderPrice: "",
   costPrice: "",
+  priceTier: null,
   taxType: "VAT_ABLE",
   cityTaxRate: "0",
   classificationCode: EBARIMT_GROCERY_FALLBACK_CLASSIFICATION_CODE,
@@ -488,9 +491,11 @@ export default function ProductsPage() {
       barcode: p.barcode || "",
       description: p.description || "",
       price: String(
-        p.supplyType === "CHINA_PREORDER"
-          ? (p.preorderPriceAmount ?? p.price)
-          : p.price,
+        p.priceTier
+          ? (calculateProductTierPrice(Number(p.costPrice), p.priceTier) ?? "")
+          : p.supplyType === "CHINA_PREORDER"
+            ? (p.preorderPriceAmount ?? p.price)
+            : p.price,
       ),
       wholesalePrice: p.wholesalePrice == null ? "" : String(p.wholesalePrice),
       orderPrice:
@@ -498,6 +503,7 @@ export default function ProductsPage() {
           ? ""
           : String(p.orderPrice),
       costPrice: p.costPrice != null ? String(p.costPrice) : "",
+      priceTier: p.priceTier ?? null,
       taxType: p.taxType || "VAT_ABLE",
       cityTaxRate: p.cityTaxRate != null ? String(p.cityTaxRate) : "0",
       classificationCode:
@@ -536,8 +542,21 @@ export default function ProductsPage() {
     const orgId = getOrgId();
     if (!orgId) return showToast("error", "Нэвтрэх мэдээлэл олдсонгүй");
     if (!form.name.trim()) return showToast("error", "Барааны нэр оруулна уу");
-    const price = parseFloat(form.price);
-    if (isNaN(price) || price < 0)
+    const priceTier = form.priceTier;
+    const tierPrice = priceTier
+      ? calculateProductTierPrice(Number(form.costPrice), priceTier)
+      : null;
+    if (priceTier && tierPrice === null) {
+      return showToast(
+        "error",
+        "Үнийн ангилал ашиглахын өмнө авсан үнийг 0-ээс их дүнгээр зөв оруулна уу",
+      );
+    }
+    const price = tierPrice ?? Number(form.price);
+    if (
+      (!priceTier && !form.price.trim()) ||
+      !Number.isFinite(price) || price < 0
+    )
       return showToast(
         "error",
         form.unit === "kg"
@@ -563,8 +582,8 @@ export default function ProductsPage() {
 
     let costPrice: number | null = null;
     if (form.costPrice.trim() !== "") {
-      costPrice = parseFloat(form.costPrice);
-      if (isNaN(costPrice) || costPrice < 0)
+      costPrice = Number(form.costPrice);
+      if (!Number.isFinite(costPrice) || costPrice < 0)
         return showToast("error", "Авсан үнэ буруу байна");
     }
 
@@ -682,6 +701,7 @@ export default function ProductsPage() {
         wholesalePrice,
         orderPrice: form.supplyType === "CHINA_PREORDER" ? null : orderPrice,
         costPrice,
+        priceTier,
         taxType: form.taxType,
         cityTaxRate,
         classificationCode: form.classificationCode.trim(),
@@ -711,7 +731,7 @@ export default function ProductsPage() {
             : null,
         preorderPriceCurrency:
           form.supplyType === "CHINA_PREORDER"
-            ? form.preorderPriceCurrency
+            ? (priceTier ? "MNT" : form.preorderPriceCurrency)
             : null,
         preorderPriceAmount:
           form.supplyType === "CHINA_PREORDER" ? price : null,
@@ -1178,7 +1198,7 @@ export default function ProductsPage() {
                 )}
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <span
                   className={`text-xs font-bold px-3 py-1 rounded-full ${selectedProduct.isActive ? "bg-emerald-50 text-emerald-600" : "bg-slate-100 text-slate-500"}`}
                 >
@@ -1187,6 +1207,12 @@ export default function ProductsPage() {
                 {selectedProduct.supplyType === "CHINA_PREORDER" && (
                   <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-bold text-blue-700">
                     Хятадаас захиалгаар
+                  </span>
+                )}
+                {selectedProduct.priceTier && (
+                  <span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">
+                    Үнийн ангилал {PRODUCT_PRICE_TIERS[selectedProduct.priceTier].label}
+                    {" · +"}{PRODUCT_PRICE_TIERS[selectedProduct.priceTier].markupPercent}%
                   </span>
                 )}
                 {(selectedProduct.marketplacePriority || 0) > 0 && (
