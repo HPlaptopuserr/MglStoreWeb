@@ -62,7 +62,6 @@ import {
   getWebProductsEnabledOrganizationIds,
   hasPublicProductCatalogQuality,
   hasPublicProductState,
-  isOrgWebProductsEnabled,
   PUBLIC_PRODUCT_STATE_FILTER,
 } from "../../services/product-visibility.service";
 import { getReviewStatusForVendorMutation } from "../../services/vendor-content-review.service";
@@ -3502,10 +3501,10 @@ router.get("/products/:id/recommendations", optionalAuth, async (req, res) => {
       return res.status(404).json({ message: "Бараа олдсонгүй" });
     }
 
+    // Marketplace opt-in controls discovery, not links from the public storefront.
     const sourceIsPubliclyVisible =
       hasPublicProductState(source) &&
-      hasPublicProductCatalogQuality(source) &&
-      (await isOrgWebProductsEnabled(source.organizationId));
+      hasPublicProductCatalogQuality(source);
 
     if (!canBypassVisibility && !sourceIsPubliclyVisible) {
       return res.status(404).json({ message: "Бараа олдсонгүй" });
@@ -3697,10 +3696,10 @@ router.get("/products/:id", optionalAuth, async (req, res) => {
       return res.status(404).json({ message: "Бараа олдсонгүй" });
     }
 
+    // Match direct access to the public storefront, independently of discovery opt-in.
     const isPubliclyVisible =
       hasPublicProductState(product) &&
-      hasPublicProductCatalogQuality(product) &&
-      (await isOrgWebProductsEnabled(product.organizationId));
+      hasPublicProductCatalogQuality(product);
 
     if (!canBypassVisibility && !isPubliclyVisible) {
       return res.status(404).json({ message: "Бараа олдсонгүй" });
