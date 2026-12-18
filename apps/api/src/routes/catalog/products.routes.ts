@@ -39,6 +39,7 @@ import {
   calculateProductTierPrice,
   isProductPriceTier,
   Permission,
+  isRestaurantProductType,
   hasPlatformPermission,
   isEbarimtTaxType,
   isFullAdmin,
@@ -3766,6 +3767,7 @@ router.post(
         cityTaxRate,
         classificationCode,
         taxProductCode,
+        restaurantProductType,
         isRestaurantMenuItem,
         isTakeawayAvailable,
         takeawayPackagingFee,
@@ -4060,6 +4062,16 @@ router.post(
             "Marketplace дараалал 0-1,000,000 хооронд бүхэл тоо байх ёстой",
         });
       }
+      if (
+        restaurantProductType !== undefined &&
+        !isRestaurantProductType(restaurantProductType)
+      ) {
+        return res
+          .status(400)
+          .json({
+            message: "Бүтээгдэхүүний бүртгэлийн төрлийг зөв сонгоно уу",
+          });
+      }
       const normalizedSpecifications =
         normalizeProductSpecifications(specifications);
       if (
@@ -4165,6 +4177,11 @@ router.post(
             cityTaxRate: normalizedCityTaxRate,
             classificationCode: normalizedClassificationCode,
             taxProductCode: normalizedTaxProductCode,
+            restaurantProductType: isRestaurantProductType(
+              restaurantProductType,
+            )
+              ? restaurantProductType
+              : null,
             isRestaurantMenuItem: restaurantMenuEnabled,
             isTakeawayAvailable: takeawayAvailable,
             takeawayPackagingFee: normalizedTakeawayPackagingFee,
@@ -4391,6 +4408,7 @@ router.patch("/products/:id", requireAuth, async (req, res) => {
       cityTaxRate,
       classificationCode,
       taxProductCode,
+      restaurantProductType,
       isRestaurantMenuItem,
       isTakeawayAvailable,
       takeawayPackagingFee,
@@ -4515,6 +4533,15 @@ router.patch("/products/:id", requireAuth, async (req, res) => {
     if (name !== undefined) data.name = String(name).trim();
     if (description !== undefined)
       data.description = description ? String(description).trim() : null;
+    if (restaurantProductType !== undefined) {
+      if (!isRestaurantProductType(restaurantProductType))
+        return res
+          .status(400)
+          .json({
+            message: "Бүтээгдэхүүний бүртгэлийн төрлийг зөв сонгоно уу",
+          });
+      data.restaurantProductType = restaurantProductType;
+    }
     if (specifications !== undefined) {
       const normalizedSpecifications =
         normalizeProductSpecifications(specifications);

@@ -129,6 +129,7 @@ export type CafeDailyStockItem = {
 };
 
 export type CafeDailyStockResponse = {
+  unclassifiedCount: number;
   date: string;
   branch: { id: string; name: string };
   totals: {

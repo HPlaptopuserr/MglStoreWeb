@@ -155,11 +155,18 @@ router.put("/products/:id/recipe", requireAuth, async (req, res) => {
           managedByWarehouseId: null,
           deletedAt: null,
         },
-        select: { id: true },
+        select: { id: true, restaurantProductType: true },
       });
       if (!currentProduct)
         throw new RecipeConflict(
           "Бүтээгдэхүүний мэдээлэл өөрчлөгдсөн байна. Дахин ачаална уу.",
+        );
+      if (
+        currentProduct.restaurantProductType === "RESALE" ||
+        currentProduct.restaurantProductType === "SERVICE"
+      )
+        throw new RecipeConflict(
+          "Жор оруулахын тулд бүтээгдэхүүний төрлийг «Орцоор бэлтгэдэг бүтээгдэхүүн» болгоно уу.",
         );
       const current = await tx.productRecipe.findUnique({
         where: { productId: product.id },
@@ -178,6 +185,11 @@ router.put("/products/:id/recipe", requireAuth, async (req, res) => {
         create: { productId: product.id, data },
         update: { data, version: { increment: 1 } },
       });
+      if (currentProduct.restaurantProductType === null)
+        await tx.product.update({
+          where: { id: product.id },
+          data: { restaurantProductType: "PREPARED" },
+        });
       if (body.updateProductCost && cost.unitCost !== null)
         await tx.product.update({
           where: { id: product.id },

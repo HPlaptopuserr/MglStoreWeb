@@ -98,3 +98,4 @@ export * from "./domain/pos-onboarding";
 export * from "./domain/mgl-club-pos";
 
 export * from "./domain/product-price-tier";
+export * from "./domain/restaurant-product-type";

@@ -184,8 +184,11 @@ beforeEach(() => {
   stub(
     prisma.product,
     "findMany",
-    async (input: { where: { organizationId: string } }) => {
+    async (input: {
+      where: { organizationId: string; restaurantProductType: string };
+    }) => {
       assert.equal(input.where.organizationId, "store");
+      assert.equal(input.where.restaurantProductType, "PREPARED");
       return [{ id: "food", name: "Бууз" }];
     },
   );

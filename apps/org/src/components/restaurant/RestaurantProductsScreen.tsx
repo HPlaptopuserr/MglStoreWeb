@@ -35,6 +35,10 @@ import {
   type RestaurantMenuCategory,
 } from "@/lib/restaurant-pos-api";
 import {
+  type RestaurantProductType,
+  RESTAURANT_PRODUCT_TYPES,
+  RESTAURANT_PRODUCT_TYPE_LABELS,
+  isRestaurantProductType,
   SELF_SERVICE_TAKEAWAY_PACKAGING_FEE,
   getEbarimtTaxProductCodes,
   isValidEbarimtClassificationCode,
@@ -47,6 +51,7 @@ type KitchenStation = "HOT_KITCHEN" | "COLD_KITCHEN" | "BAR";
 type TaxType = "VAT_ABLE" | "VAT_FREE" | "VAT_ZERO" | "NOT_VAT";
 
 type RestaurantProduct = {
+  restaurantProductType: RestaurantProductType | null;
   id: string;
   name: string;
   description: string | null;
@@ -74,6 +79,7 @@ type RestaurantProduct = {
 };
 
 type MenuForm = {
+  restaurantProductType: RestaurantProductType | "";
   name: string;
   description: string;
   sku: string;
@@ -113,6 +119,7 @@ const taxTypes: Array<{ value: TaxType; label: string }> = [
 ];
 
 const createEmptyForm = (isCafe: boolean): MenuForm => ({
+  restaurantProductType: "PREPARED",
   name: "",
   description: "",
   sku: "",
@@ -174,9 +181,7 @@ export function RestaurantProductsScreen() {
   }
 
   return (
-    <RestaurantProductsContent
-      onLock={() => setProductsUnlocked(false)}
-    />
+    <RestaurantProductsContent onLock={() => setProductsUnlocked(false)} />
   );
 }
 
@@ -196,12 +201,17 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
     string | null
   >(null);
   const [formOpen, setFormOpen] = useState(false);
-  const [recipeProduct, setRecipeProduct] =
-    useState<RestaurantProduct | null>(null);
+  const [recipeProduct, setRecipeProduct] = useState<RestaurantProduct | null>(
+    null,
+  );
   const [categoryManagerOpen, setCategoryManagerOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<MenuForm>(() => createEmptyForm(isCafe));
   const [query, setQuery] = useState("");
+  const [stockType, setStockType] = useState<
+    RestaurantProductType | "ALL" | "UNCLASSIFIED"
+  >("ALL");
+  const [typeSavingId, setTypeSavingId] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<"ALL" | MenuCategory>(
     "ALL",
   );
@@ -262,9 +272,58 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
         !normalizedQuery ||
         product.name.toLowerCase().includes(normalizedQuery) ||
         (product.sku || "").toLowerCase().includes(normalizedQuery);
-      return matchesCategory && matchesQuery;
+      return (
+        matchesCategory &&
+        matchesQuery &&
+        (stockType === "ALL" ||
+          (stockType === "UNCLASSIFIED"
+            ? !product.restaurantProductType
+            : product.restaurantProductType === stockType))
+      );
     });
-  }, [activeCategory, products, query]);
+  }, [activeCategory, products, query, stockType]);
+
+  const changeProductType = async (
+    product: RestaurantProduct,
+    value: string,
+  ) => {
+    if (!isRestaurantProductType(value) || typeSavingId) return;
+    setTypeSavingId(product.id);
+    try {
+      const response = await authFetch(`${API}/products/${product.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ restaurantProductType: value }),
+      });
+      if (!response.ok) {
+        const result: unknown = await response.json().catch(() => null);
+        throw new Error(
+          result &&
+            typeof result === "object" &&
+            "message" in result &&
+            typeof result.message === "string"
+            ? result.message
+            : "Бүртгэлийн төрлийг хадгалж чадсангүй",
+        );
+      }
+      setProducts((current) =>
+        current.map((item) =>
+          item.id === product.id
+            ? { ...item, restaurantProductType: value }
+            : item,
+        ),
+      );
+      showMessage("success", "Бүртгэлийн төрөл хадгалагдлаа");
+    } catch (error) {
+      showMessage(
+        "error",
+        error instanceof Error
+          ? error.message
+          : "Бүртгэлийн төрлийг хадгалж чадсангүй",
+      );
+    } finally {
+      setTypeSavingId(null);
+    }
+  };
 
   const activeCount = products.filter((product) => product.isActive).length;
   const kitchenCount = products.filter(
@@ -290,6 +349,7 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
   const openEdit = (product: RestaurantProduct) => {
     setEditingId(product.id);
     setForm({
+      restaurantProductType: product.restaurantProductType ?? "",
       name: product.name,
       description: product.description || "",
       sku: product.sku || "",
@@ -414,6 +474,10 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
       return;
     }
 
+    if (!isRestaurantProductType(form.restaurantProductType)) {
+      showMessage("error", "Бүтээгдэхүүний бүртгэлийн төрлийг сонгоно уу");
+      return;
+    }
     setSaving(true);
     try {
       const response = await authFetch(
@@ -426,12 +490,18 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
             name: form.name.trim(),
             description: form.description.trim() || null,
             sku: form.sku.trim() || null,
-            unit: form.isSoldByPiece ? "ширхэг" : "порц",
+            unit:
+              form.restaurantProductType === "RESALE" || form.isSoldByPiece
+                ? "ширхэг"
+                : form.restaurantProductType === "SERVICE"
+                  ? "удаа"
+                  : "порц",
             price,
             costPrice,
             stock: 0,
             supplyType: "IN_STOCK",
             isRestaurantMenuItem: true,
+            restaurantProductType: form.restaurantProductType,
             menuCategory: form.menuCategory,
             kitchenStation: form.kitchenStation,
             preparationMinutes,
@@ -698,6 +768,27 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
         />
       </div>
 
+      <div
+        className="flex flex-wrap gap-2"
+        aria-label="Бүртгэлийн төрлөөр шүүх"
+      >
+        {(["ALL", ...RESTAURANT_PRODUCT_TYPES, "UNCLASSIFIED"] as const).map(
+          (value) => (
+            <FilterButton
+              key={value}
+              active={stockType === value}
+              onClick={() => setStockType(value)}
+              label={
+                value === "ALL"
+                  ? "Бүх төрөл"
+                  : value === "UNCLASSIFIED"
+                    ? `Төрөл сонгоогүй (${products.filter((item) => !item.restaurantProductType).length})`
+                    : RESTAURANT_PRODUCT_TYPE_LABELS[value]
+              }
+            />
+          ),
+        )}
+      </div>
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex min-w-0 gap-2 overflow-x-auto pb-1">
           <FilterButton
@@ -780,7 +871,10 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
                       <h3 className="truncate text-sm font-black text-slate-950">
                         {product.name}
                       </h3>
-                      <ProductHistoryTrigger productId={product.id} name={product.name} />
+                      <ProductHistoryTrigger
+                        productId={product.id}
+                        name={product.name}
+                      />
                       <span
                         className={`h-2 w-2 shrink-0 rounded-full ${
                           product.isActive ? "bg-emerald-500" : "bg-slate-300"
@@ -797,15 +891,35 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
                           ? ` · Ширхэгийн сав ${product.pieceSmallPackSize}ш/${formatMoney(product.pieceSmallPackFee)}, ${product.pieceLargePackSize}ш/${formatMoney(product.pieceLargePackFee)}`
                           : ` · Сав ${formatMoney(product.takeawayPackagingFee)}`}
                     </p>
-                    <button
-                      type="button"
-                      onClick={() => setRecipeProduct(product)}
-                      className="mt-2 inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-bold text-indigo-700 hover:bg-indigo-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600"
-                      aria-label={`${product.name} орц, жор`}
+                    {product.restaurantProductType === "PREPARED" && (
+                      <button
+                        type="button"
+                        onClick={() => setRecipeProduct(product)}
+                        className="mt-2 inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-xs font-bold text-indigo-700 hover:bg-indigo-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600"
+                        aria-label={`${product.name} орц, жор`}
+                      >
+                        <NotebookText className="h-4 w-4" />
+                        Орц, жор
+                      </button>
+                    )}
+                    <select
+                      aria-label={`${product.name} бүртгэлийн төрөл`}
+                      value={product.restaurantProductType ?? ""}
+                      disabled={typeSavingId !== null}
+                      onChange={(event) =>
+                        void changeProductType(product, event.target.value)
+                      }
+                      className="max-w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-700 disabled:opacity-50"
                     >
-                      <NotebookText className="h-4 w-4" />
-                      Орц, жор
-                    </button>
+                      <option value="" disabled>
+                        Бүртгэлийн төрөл сонгох
+                      </option>
+                      {RESTAURANT_PRODUCT_TYPES.map((value) => (
+                        <option key={value} value={value}>
+                          {RESTAURANT_PRODUCT_TYPE_LABELS[value]}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 
@@ -878,9 +992,13 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
           onClose={() => setRecipeProduct(null)}
           onSaved={(costPrice) => {
             if (costPrice !== null) {
-              setProducts((current) => current.map((product) =>
-                product.id === recipeProduct.id ? { ...product, costPrice } : product,
-              ));
+              setProducts((current) =>
+                current.map((product) =>
+                  product.id === recipeProduct.id
+                    ? { ...product, costPrice }
+                    : product,
+                ),
+              );
             }
           }}
         />
@@ -1264,6 +1382,32 @@ function MenuItemForm({
         >
           <div className="grid gap-6 p-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(280px,0.75fr)]">
             <div className="space-y-5">
+              <Field label="Бүртгэлийн төрөл" required>
+                <select
+                  required
+                  value={form.restaurantProductType}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (isRestaurantProductType(value))
+                      update("restaurantProductType", value);
+                  }}
+                  className={inputClass}
+                >
+                  <option value="" disabled>
+                    Төрөл сонгох
+                  </option>
+                  {RESTAURANT_PRODUCT_TYPES.map((value) => (
+                    <option key={value} value={value}>
+                      {RESTAURANT_PRODUCT_TYPE_LABELS[value]}
+                    </option>
+                  ))}
+                </select>
+                <p className="mt-2 text-xs leading-5 text-slate-500">
+                  Ус, ундаа, бялуу, пиво, дарс, чипс, самар → шууд бараа. Хоол,
+                  кофе, bubble tea, shake, smoothie, цай → орцоор бэлтгэх.
+                  Үйлчилгээний төлбөр нөөцөд тооцогдохгүй.
+                </p>
+              </Field>
               <Field
                 label={isCafe ? "Бүтээгдэхүүний нэр" : "Хоолны нэр"}
                 required

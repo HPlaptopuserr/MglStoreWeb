@@ -1,5 +1,7 @@
 "use client";
 
+import { PreparedProductsPanel } from "./PreparedProductsPanel";
+import { ProductRecipeEditor } from "@/features/recipes/ProductRecipeEditor";
 import { SupplyRegisterDialog } from "./SupplyRegisterDialog";
 import { SupplyOverviewChart } from "./SupplyOverviewChart";
 import {
@@ -111,6 +113,10 @@ function MonthlySupplyContent() {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [materials, setMaterials] = useState<MaterialDraft[]>([]);
   const [products, setProducts] = useState<ProductChoice[]>([]);
+  const [view, setView] = useState<"materials" | "recipes">("recipes");
+  const [recipeProduct, setRecipeProduct] = useState<ProductChoice | null>(
+    null,
+  );
   const [posBindings, setPosBindings] = useState<SupplyPosBinding[]>([]);
   const [posSources, setPosSources] = useState<RecipeSaleSource[]>([]);
   const [uncapturedSaleLines, setUncapturedSaleLines] = useState(0);
@@ -519,16 +525,18 @@ function MonthlySupplyContent() {
           {error}
         </p>
       )}
-      {loaded && !loading && pendingCarry && (
-        <p
-          role="status"
-          className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900"
-        >
-          {pendingCarry.message} Энэ сарын орлого, зарцуулалтаа бүртгэж болно.
-          Эхний үлдэгдэл хараахан шилжээгүй тул үлдэгдэл, өртгийн тооцоо түр
-          дүнтэй байна. Өмнөх сарын алдааг зассаны дараа дахин ачаалахад эхний
-          үлдэгдэл шилжинэ.
-        </p>
+      {loaded && !loading && pendingCarry && view === "materials" && (
+        <details className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900">
+          <summary className="cursor-pointer font-semibold">
+            Эхний үлдэгдэл хүлээгдэж байна. Энэ сарын орлого, зарцуулалтаа
+            бүртгэж болно.
+          </summary>
+          <p className="mt-2 leading-6">
+            {pendingCarry.message} Эхний үлдэгдэл шилжээгүй тул үлдэгдэл,
+            өртгийн тооцоо түр дүнтэй байна. Өмнөх сарын алдааг зассаны дараа
+            дахин ачаалахад эхний үлдэгдэл шилжинэ.
+          </p>
+        </details>
       )}
       {notice && (
         <p
@@ -538,10 +546,55 @@ function MonthlySupplyContent() {
           {notice}
         </p>
       )}
+      {loaded && !loading && (
+        <>
+          <div
+            className="flex flex-wrap gap-2"
+            aria-label="Нөөцийн бүртгэлийн хэсэг"
+          >
+            <button
+              type="button"
+              aria-pressed={view === "materials"}
+              onClick={() => setView("materials")}
+              className={view === "materials" ? primary : button}
+            >
+              Түүхий эдийн нөөц
+            </button>
+            <button
+              type="button"
+              aria-pressed={view === "recipes"}
+              onClick={() => setView("recipes")}
+              className={view === "recipes" ? primary : button}
+            >
+              Бүтээгдэхүүний орц, жор · {products.length}
+            </button>
+          </div>
+          {recipeProduct && (
+            <ProductRecipeEditor
+              product={{
+                id: recipeProduct.id,
+                name: recipeProduct.name,
+                price: recipeProduct.price ?? 0,
+              }}
+              onClose={() => setRecipeProduct(null)}
+              onSaved={() => {
+                setRecipeProduct(null);
+                if (!dirty) setReload((value) => value + 1);
+                else
+                  setNotice(
+                    "Жор хадгалагдлаа. Түүхий эдийн өөрчлөлтөө хадгалсны дараа дахин ачаална уу.",
+                  );
+              }}
+            />
+          )}
+        </>
+      )}
       {loading ? (
         <p role="status" className="py-10 text-center">
           Сарын мэдээлэл ачаалж байна…
         </p>
+      ) : loaded && view === "recipes" ? (
+        <PreparedProductsPanel products={products} onEdit={setRecipeProduct} />
       ) : loaded ? (
         <>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

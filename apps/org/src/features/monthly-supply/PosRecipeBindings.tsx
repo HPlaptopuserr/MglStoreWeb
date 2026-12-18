@@ -9,6 +9,7 @@ import {
 } from "@mgl/types";
 import type { MaterialDraft } from "./supply-draft";
 export type SupplyProductChoice = {
+  price?: number;
   id: string;
   name: string;
   recipe?: ProductRecipe | null;

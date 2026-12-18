@@ -358,3 +358,45 @@ test("opening-stock unit price supplies the recipe cost: 200 g at 18000 per kg c
   assert.equal((await response.json()).cost.unitCost, 3600);
   assert.equal(costPrice, 999);
 });
+
+test("direct goods and services cannot acquire new recipe consumption", async () => {
+  for (const restaurantProductType of ["RESALE", "SERVICE"]) {
+    stub(prisma.product, "findFirst", async () => ({
+      id: "product",
+      organizationId: "store",
+      managedByWarehouseId: null,
+      restaurantProductType,
+    }));
+    assert.equal(
+      (await put({ recipe, expectedVersion: 0, updateProductCost: false }))
+        .status,
+      409,
+    );
+  }
+  assert.equal(writes, 0);
+});
+
+test("saving a recipe classifies an unclassified product as prepared without changing its cost", async () => {
+  stub(prisma.product, "findFirst", async () => ({
+    id: "product",
+    organizationId: "store",
+    managedByWarehouseId: null,
+    restaurantProductType: null,
+  }));
+  let classified = false;
+  stub(
+    prisma.product,
+    "update",
+    async (input: { data: { restaurantProductType: string } }) => {
+      assert.deepEqual(input.data, { restaurantProductType: "PREPARED" });
+      classified = true;
+    },
+  );
+  assert.equal(
+    (await put({ recipe, expectedVersion: 0, updateProductCost: false }))
+      .status,
+    200,
+  );
+  assert.equal(classified, true);
+  assert.equal(costPrice, 999);
+});

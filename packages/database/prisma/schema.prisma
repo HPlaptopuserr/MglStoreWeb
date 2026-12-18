@@ -1301,6 +1301,12 @@ model Category {
   @@index([parentId])
 }
 
+enum RestaurantProductType {
+  RESALE
+  PREPARED
+  SERVICE
+}
+
 model Product {
   recipe ProductRecipe?
   warehouseRetailItems WarehouseRetailOrderItem[]
@@ -1335,6 +1341,7 @@ model Product {
   cityTaxRate            Decimal                       @default(0) @db.Decimal(5, 2)
   classificationCode     String                        @default("6212991")
   taxProductCode         String?
+  restaurantProductType  RestaurantProductType?
   isRestaurantMenuItem   Boolean                       @default(false)
   isTakeawayAvailable    Boolean                       @default(true)
   takeawayPackagingFee   Decimal                       @default(0) @db.Decimal(18, 2)

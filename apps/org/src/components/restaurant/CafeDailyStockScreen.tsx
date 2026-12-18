@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { formatPaymentBranding } from "@mgl/ui";
 
 import { ProductHistoryTrigger } from "@mgl/ui";
@@ -210,7 +211,7 @@ export function CafeDailyStockScreen() {
         setBranchId((current) =>
           uniqueBranches.some((branch) => branch.id === current)
             ? current
-            : uniqueBranches[0]?.id ?? "",
+            : (uniqueBranches[0]?.id ?? ""),
         );
         if (uniqueBranches.length === 0) {
           setError("Өдрийн бүртгэл хөтлөх идэвхтэй касс, салбар олдсонгүй.");
@@ -296,8 +297,7 @@ export function CafeDailyStockScreen() {
           openingQty,
           receivedQty,
           wasteQty,
-          remainingQty:
-            openingQty + receivedQty - item.soldQty - wasteQty,
+          remainingQty: openingQty + receivedQty - item.soldQty - wasteQty,
         };
       }),
     [data?.items, drafts],
@@ -542,6 +542,18 @@ export function CafeDailyStockScreen() {
 
   return (
     <div className="space-y-5">
+      {(data?.unclassifiedCount ?? 0) > 0 && (
+        <p
+          role="status"
+          className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900"
+        >
+          {data?.unclassifiedCount} бүтээгдэхүүний бүртгэлийн төрөл сонгоогүй
+          байна.{" "}
+          <Link href="/dashboard/products" className="font-bold underline">
+            Бүтээгдэхүүн хэсэгт төрлийг сонгох
+          </Link>
+        </p>
+      )}
       <header className="rounded-3xl bg-slate-950 px-5 py-6 text-white shadow-sm sm:px-7">
         <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">
           <div>
@@ -552,8 +564,9 @@ export function CafeDailyStockScreen() {
               Өдрийн бараа ба үлдэгдэл
             </h1>
             <p className="mt-2 max-w-2xl text-sm font-semibold leading-6 text-slate-400">
-              Өдрийн бараагаа орлогодож, зарагдсан тоог кассын борлуулалтаас
-              автоматаар тооцон үлдэгдлээ шууд хянана.
+              Ус, ундаа, бялуу, пиво, дарс, чипс, самар зэрэг шууд борлуулах
+              барааны орлого, үлдэгдэл. Хоол, кофе, bubble tea, shake, smoothie,
+              цайны орцын зарцуулалтыг «Түүхий эд материал» хэсэгт хөтөлнө.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -564,7 +577,11 @@ export function CafeDailyStockScreen() {
                 className="h-11 rounded-xl border border-white/15 bg-white/10 px-3 text-sm font-black text-white outline-none"
               >
                 {branches.map((branch) => (
-                  <option key={branch.id} value={branch.id} className="text-slate-950">
+                  <option
+                    key={branch.id}
+                    value={branch.id}
+                    className="text-slate-950"
+                  >
                     {branch.name}
                   </option>
                 ))}
@@ -689,7 +706,9 @@ export function CafeDailyStockScreen() {
               disabled={loading || saving}
               className="inline-flex h-11 items-center gap-2 rounded-xl border border-slate-200 px-4 text-sm font-black text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
             >
-              <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+              <RefreshCw
+                className={`h-4 w-4 ${loading ? "animate-spin" : ""}`}
+              />
               Шинэчлэх
             </button>
             <button
@@ -794,7 +813,10 @@ export function CafeDailyStockScreen() {
                   const draft = drafts[item.productId];
                   const computed = computedById.get(item.productId) || item;
                   return (
-                    <tr key={item.productId} className="border-t border-slate-100">
+                    <tr
+                      key={item.productId}
+                      className="border-t border-slate-100"
+                    >
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-3">
                           <div
@@ -811,7 +833,11 @@ export function CafeDailyStockScreen() {
                           </div>
                           <div>
                             <p className="font-black text-slate-900">
-                              {item.name}<ProductHistoryTrigger productId={item.productId} name={item.name} />
+                              {item.name}
+                              <ProductHistoryTrigger
+                                productId={item.productId}
+                                name={item.name}
+                              />
                             </p>
                             <p className="mt-1 text-xs font-semibold text-slate-400">
                               {item.categoryName} · {item.unit}
@@ -887,7 +913,11 @@ export function CafeDailyStockScreen() {
                           value={draft?.note ?? ""}
                           maxLength={500}
                           onChange={(event) =>
-                            updateDraft(item.productId, "note", event.target.value)
+                            updateDraft(
+                              item.productId,
+                              "note",
+                              event.target.value,
+                            )
                           }
                           placeholder="Ж: 2 ширхэг гэмтсэн"
                           className="h-10 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 text-sm font-semibold outline-none focus:border-slate-400 focus:bg-white"
@@ -904,7 +934,8 @@ export function CafeDailyStockScreen() {
         {data ? (
           <footer className="flex flex-col gap-2 border-t border-slate-100 p-4 text-xs font-bold text-slate-500 sm:flex-row sm:items-center sm:justify-between sm:px-5">
             <span>
-              {visibleItems.length.toLocaleString("mn-MN")} / {data.items.length.toLocaleString("mn-MN")} бүтээгдэхүүн
+              {visibleItems.length.toLocaleString("mn-MN")} /{" "}
+              {data.items.length.toLocaleString("mn-MN")} бүтээгдэхүүн
             </span>
             <span className="inline-flex items-center gap-1.5">
               <CalendarDays className="h-4 w-4" />
@@ -928,7 +959,8 @@ export function CafeDailyStockScreen() {
             </p>
           </div>
           <span className="rounded-full bg-slate-100 px-3 py-1.5 text-xs font-black text-slate-600">
-            {data?.receipts.filter((receipt) => !receipt.voidedAt).length ?? 0} мөр
+            {data?.receipts.filter((receipt) => !receipt.voidedAt).length ?? 0}{" "}
+            мөр
           </span>
         </div>
         {!data || data.receipts.length === 0 ? (
@@ -1056,10 +1088,15 @@ export function CafeDailyStockScreen() {
                   >
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-black text-slate-900">
-                        {item.name}<ProductHistoryTrigger productId={item.productId} name={item.name} />
+                        {item.name}
+                        <ProductHistoryTrigger
+                          productId={item.productId}
+                          name={item.name}
+                        />
                       </span>
                       <span className="mt-1 block text-xs font-semibold text-slate-400">
-                        {item.categoryName} · Одоогийн орлого {formatQty(item.receivedQty)} {item.unit}
+                        {item.categoryName} · Одоогийн орлого{" "}
+                        {formatQty(item.receivedQty)} {item.unit}
                       </span>
                     </span>
                     <span className="flex shrink-0 items-center gap-2">
@@ -1107,7 +1144,8 @@ export function CafeDailyStockScreen() {
 
             <div className="flex flex-col gap-3 border-t border-slate-100 p-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
               <p className="text-sm font-bold text-slate-500">
-                {selectedReceiptItems.length} бүтээгдэхүүн · Нийт {formatQty(
+                {selectedReceiptItems.length} бүтээгдэхүүн · Нийт{" "}
+                {formatQty(
                   selectedReceiptItems.reduce(
                     (sum, item) => sum + item.quantity,
                     0,

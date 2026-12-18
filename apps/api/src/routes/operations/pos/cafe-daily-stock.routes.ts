@@ -48,7 +48,10 @@ const parseDailyStockItems = (value: unknown): DailyStockInput[] | null => {
     const productId = String(source.productId ?? "").trim();
     const openingQty = normalizeQty(source.openingQty);
     const wasteQty = normalizeQty(source.wasteQty);
-    const note = String(source.note ?? "").trim().slice(0, 500) || null;
+    const note =
+      String(source.note ?? "")
+        .trim()
+        .slice(0, 500) || null;
     if (
       !productId ||
       productIds.has(productId) ||
@@ -88,10 +91,7 @@ const parseReceiptItems = (value: unknown): ReceiptInput[] | null => {
   return items;
 };
 
-async function resolveCafeBranch(
-  actor: AuthUser,
-  branchId: string,
-) {
+async function resolveCafeBranch(actor: AuthUser, branchId: string) {
   const branch = await prisma.branch.findFirst({
     where: { id: branchId, deletedAt: null },
     select: { id: true, name: true, organizationId: true },
@@ -103,7 +103,11 @@ async function resolveCafeBranch(
     where: { key: `self-service-mode-${branch.organizationId}` },
     select: { value: true },
   });
-  if (String(setting?.value ?? "").trim().toUpperCase() !== "CAFE") {
+  if (
+    String(setting?.value ?? "")
+      .trim()
+      .toUpperCase() !== "CAFE"
+  ) {
     return null;
   }
   return branch;
@@ -114,11 +118,20 @@ async function buildDailyStockResponse(input: {
   date: NonNullable<ReturnType<typeof parseCafeBusinessDate>>;
 }) {
   const { branch, date } = input;
-  const [products, entries, categories, soldGroups, receivedGroups, receipts] = await Promise.all([
+  const [
+    products,
+    entries,
+    categories,
+    soldGroups,
+    receivedGroups,
+    receipts,
+    unclassifiedCount,
+  ] = await Promise.all([
     prisma.product.findMany({
       where: {
         organizationId: branch.organizationId,
         isRestaurantMenuItem: true,
+        restaurantProductType: "RESALE",
         deletedAt: null,
       },
       orderBy: [{ isActive: "desc" }, { name: "asc" }],
@@ -163,7 +176,11 @@ async function buildDailyStockResponse(input: {
       _sum: { quantity: true },
     }),
     prisma.cafeDailyStockReceipt.findMany({
-      where: { branchId: branch.id, businessDate: date.databaseDate },
+      where: {
+        branchId: branch.id,
+        businessDate: date.databaseDate,
+        product: { restaurantProductType: "RESALE" },
+      },
       orderBy: { createdAt: "desc" },
       take: 200,
       select: {
@@ -183,9 +200,19 @@ async function buildDailyStockResponse(input: {
         },
       },
     }),
+    prisma.product.count({
+      where: {
+        organizationId: branch.organizationId,
+        isRestaurantMenuItem: true,
+        deletedAt: null,
+        restaurantProductType: null,
+      },
+    }),
   ]);
 
-  const entryByProduct = new Map(entries.map((entry) => [entry.productId, entry]));
+  const entryByProduct = new Map(
+    entries.map((entry) => [entry.productId, entry]),
+  );
   const soldByProduct = new Map(
     soldGroups.map((group) => [group.productId, Number(group._sum.qty ?? 0)]),
   );
@@ -213,7 +240,7 @@ async function buildDailyStockResponse(input: {
       isActive: product.isActive,
       menuCategory: product.menuCategory,
       categoryName: product.menuCategory
-        ? categoryByCode.get(product.menuCategory) ?? product.menuCategory
+        ? (categoryByCode.get(product.menuCategory) ?? product.menuCategory)
         : "Ангилалгүй",
       openingQty,
       receivedQty,
@@ -231,6 +258,7 @@ async function buildDailyStockResponse(input: {
   });
 
   return {
+    unclassifiedCount,
     date: date.dateKey,
     branch: { id: branch.id, name: branch.name },
     totals: calculateCafeTotals(items),
@@ -263,7 +291,9 @@ router.get("/restaurant/pos/cafe-daily-stock", async (req, res) => {
     const branchId = String(req.query.branchId ?? "").trim();
     const date = parseCafeBusinessDate(req.query.date);
     if (!branchId || !date) {
-      return res.status(400).json({ message: "Салбар болон зөв огноо сонгоно уу" });
+      return res
+        .status(400)
+        .json({ message: "Салбар болон зөв огноо сонгоно уу" });
     }
     const branch = await resolveCafeBranch(actor, branchId);
     if (!branch) {
@@ -305,22 +335,22 @@ router.put("/restaurant/pos/cafe-daily-stock", async (req, res) => {
         id: { in: productIds },
         organizationId: branch.organizationId,
         isRestaurantMenuItem: true,
+        restaurantProductType: "RESALE",
         deletedAt: null,
       },
       select: { id: true },
     });
     if (products.length !== productIds.length) {
       return res.status(400).json({
-        message: "Зарим бүтээгдэхүүн кофе шопын менюд байхгүй байна",
+        message:
+          "Зөвхөн шууд борлуулах барааг энэ хэсэгт бүртгэнэ. Бүтээгдэхүүний төрлийг шалгана уу",
       });
     }
 
     await prisma.$transaction(
       items.map((item) => {
         const empty =
-          item.openingQty === 0 &&
-          item.wasteQty === 0 &&
-          !item.note;
+          item.openingQty === 0 && item.wasteQty === 0 && !item.note;
         if (empty) {
           return prisma.cafeDailyStock.deleteMany({
             where: {
@@ -375,9 +405,14 @@ router.post("/restaurant/pos/cafe-daily-stock/receipts", async (req, res) => {
     const branchId = String(req.body?.branchId ?? "").trim();
     const date = parseCafeBusinessDate(req.body?.date);
     const items = parseReceiptItems(req.body?.items);
-    const note = String(req.body?.note ?? "").trim().slice(0, 500) || null;
+    const note =
+      String(req.body?.note ?? "")
+        .trim()
+        .slice(0, 500) || null;
     if (!branchId || !date || !items) {
-      return res.status(400).json({ message: "Барааны орлогын мэдээлэл буруу байна" });
+      return res
+        .status(400)
+        .json({ message: "Барааны орлогын мэдээлэл буруу байна" });
     }
     const branch = await resolveCafeBranch(actor, branchId);
     if (!branch) {
@@ -391,13 +426,15 @@ router.post("/restaurant/pos/cafe-daily-stock/receipts", async (req, res) => {
         id: { in: productIds },
         organizationId: branch.organizationId,
         isRestaurantMenuItem: true,
+        restaurantProductType: "RESALE",
         deletedAt: null,
       },
       select: { id: true },
     });
     if (products.length !== productIds.length) {
       return res.status(400).json({
-        message: "Зарим бүтээгдэхүүн кофе шопын менюд байхгүй байна",
+        message:
+          "Зөвхөн шууд борлуулах барааг энэ хэсэгт бүртгэнэ. Бүтээгдэхүүний төрлийг шалгана уу",
       });
     }
 
@@ -419,9 +456,9 @@ router.post("/restaurant/pos/cafe-daily-stock/receipts", async (req, res) => {
       ),
     );
 
-    return res.status(201).json(
-      await buildDailyStockResponse({ branch, date }),
-    );
+    return res
+      .status(201)
+      .json(await buildDailyStockResponse({ branch, date }));
   } catch (error) {
     console.error("Cafe daily stock receipt error", error);
     return res.status(500).json({ message: "Бараа орлогодоход алдаа гарлаа" });
@@ -449,7 +486,9 @@ router.delete(
       }
       const branch = await resolveCafeBranch(actor, receipt.branchId);
       if (!branch) {
-        return res.status(403).json({ message: "Орлогын бүртгэл цуцлах эрхгүй байна" });
+        return res
+          .status(403)
+          .json({ message: "Орлогын бүртгэл цуцлах эрхгүй байна" });
       }
       if (!receipt.voidedAt) {
         await prisma.cafeDailyStockReceipt.update({
@@ -466,7 +505,9 @@ router.delete(
       return res.json(await buildDailyStockResponse({ branch, date }));
     } catch (error) {
       console.error("Cafe daily stock receipt void error", error);
-      return res.status(500).json({ message: "Орлогын бүртгэл цуцлахад алдаа гарлаа" });
+      return res
+        .status(500)
+        .json({ message: "Орлогын бүртгэл цуцлахад алдаа гарлаа" });
     }
   },
 );

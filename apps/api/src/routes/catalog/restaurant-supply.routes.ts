@@ -79,12 +79,14 @@ router.get(
         prisma.product.findMany({
           where: {
             organizationId,
+            restaurantProductType: "PREPARED",
             managedByWarehouseId: null,
             deletedAt: null,
           },
           select: {
             id: true,
             name: true,
+            price: true,
             recipe: { select: { data: true, version: true } },
           },
           orderBy: { name: "asc" },
@@ -111,6 +113,7 @@ router.get(
           return {
             id: product.id,
             name: product.name,
+            price: Number(product.price),
             recipe: recipe?.ok ? recipe.value : null,
             recipeVersion: product.recipe?.version ?? 0,
           };
@@ -255,6 +258,7 @@ router.put(
               where: {
                 id: { in: productIds },
                 organizationId,
+                restaurantProductType: "PREPARED",
                 managedByWarehouseId: null,
               },
             });

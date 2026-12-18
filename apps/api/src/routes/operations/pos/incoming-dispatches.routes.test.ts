@@ -56,6 +56,7 @@ beforeEach(() => {
     isActive: true,
     deletedAt: null,
   }));
+  stub(prisma.organization, "findUnique", async () => null);
   stub(prisma.organizationMember, "findFirst", async () => ({
     organizationId: "store",
     role: orgRole,

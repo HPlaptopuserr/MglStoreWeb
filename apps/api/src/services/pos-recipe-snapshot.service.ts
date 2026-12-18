@@ -90,6 +90,12 @@ export async function capturePosRecipeSnapshots(
   const recipes = await tx.productRecipe.findMany({
     where: {
       productId: { in: [...new Set(lines.map((line) => line.productId))] },
+      product: {
+        OR: [
+          { restaurantProductType: "PREPARED" },
+          { restaurantProductType: null },
+        ],
+      },
     },
     select: { productId: true, version: true, data: true },
   });

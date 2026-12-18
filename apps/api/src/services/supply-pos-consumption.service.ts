@@ -34,7 +34,13 @@ export async function readSupplyPosSources(
       where: {
         sale,
         recipeSnapshot: null,
-        product: { recipe: { isNot: null } },
+        product: {
+          recipe: { isNot: null },
+          OR: [
+            { restaurantProductType: "PREPARED" },
+            { restaurantProductType: null },
+          ],
+        },
       },
     }),
   ]);
