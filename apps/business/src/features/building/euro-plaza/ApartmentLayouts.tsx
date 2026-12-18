@@ -67,7 +67,7 @@ export function ApartmentLayouts() {
             </a>
           </div>
           <div className="euro-plan-details" aria-live="polite">
-            <p className="euro-eyebrow">ЕВРО ПЛАЗА / «{selected.code}» АЙЛ</p>
+            <p className="euro-eyebrow">Mgl Plaza / «{selected.code}» АЙЛ</p>
             <h3>
               {selected.area.toFixed(2)} <span>м²</span>
             </h3>

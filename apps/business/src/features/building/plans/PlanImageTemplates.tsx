@@ -37,7 +37,7 @@ export function PlanImageTemplates({ onAdd, onError, disabled }: {
     }
   }
   return <details className="plan-template-picker">
-    <summary>Бэлдсэн Евро Плаза зургаас сонгох</summary>
+    <summary>Бэлдсэн Mgl Plaza зургаас сонгох</summary>
     <p>Сонгосон зураг идэвхжих хүрээнүүдийн хамт шинэ план болж нэмэгдэнэ. Хүрээнүүдийг бүртгэлтэй нэгжтэй холбоод тохирох давхруудад онооно. Бусад блокт «План зураг оруулах» товчоор өөрийн зургаа оруулаарай.</p>
     <div className="plan-template-grid">
       {templates.map((template) => <button key={template.id} type="button" disabled={disabled || loading !== null} onClick={() => void addTemplate(template.id, template.name)}>

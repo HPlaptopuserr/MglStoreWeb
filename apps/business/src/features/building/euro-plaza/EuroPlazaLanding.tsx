@@ -10,7 +10,7 @@ export function EuroPlazaLanding() {
       <a href="#about" className="euro-skip">
         Үндсэн агуулга руу
       </a>
-      <ProjectHeader />
+      <ProjectHeader chooseHref="/building/projects/euro-plaza" />
       <main>
         <ProjectOverview />
         <ApartmentLayouts />

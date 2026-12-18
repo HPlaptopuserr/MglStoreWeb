@@ -1,0 +1,206 @@
+.masterplan-page {
+  --masterplan-header-height: 72px;
+  --masterplan-footer-height: 68px;
+  height: 100dvh;
+  overflow: hidden;
+}
+
+.masterplan-page .masterplan-section {
+  position: relative;
+  height: 100%;
+  margin: 0;
+}
+
+.masterplan-page .masterplan-toolbar {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--masterplan-header-height);
+  z-index: 3;
+  flex-direction: row;
+  align-items: center;
+  padding: 12px 24px;
+  border-radius: 0;
+  background: linear-gradient(#092330e8, #09233080 70%, transparent);
+  pointer-events: none;
+}
+
+.masterplan-page .masterplan-toolbar a {
+  pointer-events: auto;
+  background: #092330cc;
+}
+
+.masterplan-page-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+  color: #a3efea;
+}
+
+.masterplan-page-brand h1 {
+  margin: 0;
+  color: white;
+  font-size: 17px;
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: 1px;
+}
+
+.masterplan-page-brand p {
+  margin: 6px 0 0;
+  font-size: 8px;
+  letter-spacing: 1.2px;
+}
+
+.masterplan-page .masterplan-instruction {
+  display: none;
+}
+
+.masterplan-page .masterplan-data-label {
+  display: none;
+}
+
+.masterplan-page-details {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid #9adfd950;
+  border-radius: 24px;
+}
+
+.masterplan-page-details:hover {
+  background: #ffffff15;
+}
+
+.masterplan-page .masterplan-workspace {
+  height: 100%;
+  min-height: 0;
+  display: block;
+  background: #092330;
+  border-radius: 0;
+}
+
+.masterplan-page .masterplan-image-scroll {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  overflow: hidden;
+  container-type: size;
+  overscroll-behavior: contain;
+  background-size: cover;
+  background-position: center;
+}
+
+.masterplan-page .masterplan-image-scroll::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: inherit;
+  background-position: center;
+  background-size: cover;
+  filter: blur(18px);
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+.masterplan-page .masterplan-canvas {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(100cqw, calc(100cqh * 1672 / 941));
+  height: min(100cqh, calc(100cqw * 941 / 1672));
+  min-width: 0;
+}
+
+.masterplan-page .masterplan-block-list {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 3;
+  min-height: var(--masterplan-footer-height);
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 24px;
+  overflow-x: auto;
+  background: linear-gradient(transparent, #092330d9 30%);
+  overscroll-behavior-x: contain;
+}
+
+.masterplan-page .masterplan-block-list button {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 10px 16px;
+  border-color: #8cebe040;
+  background: #ffffff08;
+  color: #d9ecec;
+}
+
+.masterplan-page .masterplan-block-list button:hover,
+.masterplan-page .masterplan-block-list button[aria-pressed="true"] {
+  background: #a3efea;
+  border-color: #a3efea;
+  color: #092330;
+}
+
+.masterplan-page :is(a, button, .masterplan-image-scroll):focus-visible {
+  outline: 3px solid #a3efea;
+  outline-offset: -3px;
+}
+
+.masterplan-page-loading {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  padding: 24px;
+  background: #092330;
+  color: #d9ecec;
+  text-align: center;
+  font-size: 14px;
+}
+
+@media (max-width: 1100px) {
+  .masterplan-page .masterplan-data-label {
+    display: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .masterplan-page .masterplan-image-scroll {
+    display: block;
+    overflow-x: auto;
+    overflow-y: hidden;
+    height: calc(100% - 76px);
+  }
+
+  .masterplan-page .masterplan-canvas {
+    position: relative;
+    left: 0;
+    top: 0;
+    transform: none;
+    width: max(100cqw, calc(100cqh * 1672 / 941));
+    height: 100cqh;
+  }
+
+  .masterplan-page .masterplan-toolbar {
+    padding: 10px 16px;
+    gap: 12px;
+  }
+
+  .masterplan-page .masterplan-instruction {
+    display: none;
+  }
+
+  .masterplan-page .masterplan-block-list {
+    padding-inline: 16px;
+  }
+
+  .masterplan-page-details {
+    padding-inline: 12px;
+  }
+}

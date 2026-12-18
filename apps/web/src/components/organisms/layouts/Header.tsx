@@ -44,6 +44,7 @@ import {
 } from "@/lib/auth-context";
 import { MobileBottomNav } from "@/components/organisms/layouts/MobileBottomNav";
 import { API, resolveApiAssetUrl } from "@/lib/api";
+import { companySiteOrigin } from "@/lib/company-site-url";
 import {
   AUTH_LOGIN_BANNER_KEY,
   createLoginMarketingBanner,
@@ -53,8 +54,7 @@ import { StoreUtilityBar } from "./StoreUtilityBar";
 import { StoresMenu } from "./StoresMenu";
 
 const presentationPdfUrl = "/mgl-sma-taniltsuulga.pdf";
-// Render organization verified against the MGL Plaza contact number 95114691.
-const mglPlazaHref = "/organizations/c5a82835-37cd-4d6f-b8e7-a8d113179b33";
+const mglPlazaHref = `${companySiteOrigin}/building/projects/euro-plaza`;
 
 export const Header = () => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -490,8 +490,8 @@ export const Header = () => {
                 <Link href="/mgl-club" title="MGL CLUB — Бизнесийн хамтын нийгэмлэг" className="inline-flex items-center gap-2 self-center whitespace-nowrap rounded-full border border-teal-200 bg-teal-50 px-4 py-2 text-sm font-bold text-teal-900 transition-colors hover:border-teal-300 hover:bg-teal-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-teal-600">
                   <UsersRound size={15} aria-hidden="true" />MGL CLUB
                 </Link>
-                <Link href={mglPlazaHref} title="Mgl Plaza — Байгууллагын танилцуулга" className="inline-flex items-center gap-2 self-center whitespace-nowrap rounded-full border border-sky-200 bg-sky-50 px-4 py-2 text-sm font-bold text-sky-900 transition-colors hover:border-sky-300 hover:bg-sky-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-600">
-                  <Building2 size={15} aria-hidden="true" />Mgl Plaza
+                <Link href={mglPlazaHref} title="MGL PLAZA — Хотхоны интерактив төлөвлөлт" className="inline-flex items-center gap-2 self-center whitespace-nowrap rounded-full border border-sky-200 bg-sky-50 px-4 py-2 text-sm font-bold text-sky-900 transition-colors hover:border-sky-300 hover:bg-sky-100 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-sky-600">
+                  <Building2 size={15} aria-hidden="true" />MGL PLAZA
                 </Link>
 
               </div>
@@ -595,8 +595,8 @@ export const Header = () => {
             <Link href="/mgl-club" onClick={closeMobile} className="mt-3 flex min-h-20 items-center gap-4 rounded-2xl border border-teal-200 bg-teal-50 p-4 text-teal-950 transition hover:bg-teal-100 focus-visible:ring-2 focus-visible:ring-teal-600">
               <UsersRound size={24} aria-hidden="true" /><span className="flex-1"><span className="block text-sm font-bold">MGL CLUB</span><span className="mt-1 block text-xs text-teal-800">Бизнесээ таниул · Хамтрагчаа ол</span></span><ChevronRight size={20} aria-hidden="true" />
             </Link>
-            <Link href={mglPlazaHref} onClick={closeMobile} title="Mgl Plaza — Байгууллагын танилцуулга" className="mt-3 flex min-h-20 items-center gap-4 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sky-950 transition-colors hover:bg-sky-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600">
-              <Building2 size={24} aria-hidden="true" /><span className="flex-1"><span className="block text-sm font-bold">Mgl Plaza</span><span className="mt-1 block text-xs text-sky-800">Байгууллагын танилцуулга · 95114691</span></span><ChevronRight size={20} aria-hidden="true" />
+            <Link href={mglPlazaHref} onClick={closeMobile} title="MGL PLAZA — Хотхоны интерактив төлөвлөлт" className="mt-3 flex min-h-20 items-center gap-4 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sky-950 transition-colors hover:bg-sky-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600">
+              <Building2 size={24} aria-hidden="true" /><span className="flex-1"><span className="block text-sm font-bold">MGL PLAZA</span><span className="mt-1 block text-xs text-sky-800">Хотхон · Давхар · Талбай сонгох</span></span><ChevronRight size={20} aria-hidden="true" />
             </Link>
 
 

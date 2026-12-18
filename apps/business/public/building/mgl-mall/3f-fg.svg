@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-3.5 -.6 50.3 29"><defs>
+<pattern id="hatchU" width="0.35" height="0.35" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+<rect width="0.35" height="0.35" fill="#F1F1F1"/><line x1="0" y1="0" x2="0" y2="0.35" stroke="#C4C4C4" stroke-width="0.04"/></pattern>
+<pattern id="hatchS" width="0.4" height="0.4" patternUnits="userSpaceOnUse" patternTransform="rotate(-45)">
+<line x1="0" y1="0" x2="0" y2="0.4" stroke="#BDBDBD" stroke-width="0.035"/></pattern>
+</defs><path d="M5.00,19.20 L4.00,19.20 L4.00,18.20 L4.00,17.20 L4.00,16.20 L4.00,15.20 L4.00,14.20 L4.00,13.20 L5.00,13.20 L6.00,13.20 L7.00,13.20 L8.00,13.20 L9.00,13.20 L10.00,13.20 L11.00,13.20 L12.00,13.20 L13.00,13.20 L14.00,13.20 L15.00,13.20 L16.00,13.20 L17.00,13.20 L18.00,13.20 L19.00,13.20 L20.00,13.20 L21.00,13.20 L21.00,14.20 L21.00,15.20 L21.00,16.20 L21.00,17.20 L21.00,18.20 L21.00,19.20 L20.00,19.20 L19.00,19.20 L18.00,19.20 L17.00,19.20 L16.00,19.20 L15.00,19.20 L14.00,19.20 L13.00,19.20 L12.00,19.20 L11.00,19.20 L10.00,19.20 L9.00,19.20 L8.00,19.20 L7.00,19.20 L6.00,19.20 L5.00,19.20Z" fill="none" stroke="#2b2b2b" stroke-width=".04"/><path d="M24.00,19.20 L23.00,19.20 L23.00,18.20 L23.00,17.20 L23.00,16.20 L23.00,15.20 L23.00,14.20 L23.00,13.20 L24.00,13.20 L25.00,13.20 L26.00,13.20 L27.00,13.20 L28.00,13.20 L29.00,13.20 L30.00,13.20 L31.00,13.20 L32.00,13.20 L33.00,13.20 L34.00,13.20 L35.00,13.20 L36.00,13.20 L37.00,13.20 L37.00,14.20 L36.00,14.20 L36.00,15.20 L37.00,15.20 L37.00,16.20 L37.00,17.20 L37.00,18.20 L37.00,19.20 L36.00,19.20 L35.00,19.20 L34.00,19.20 L33.00,19.20 L32.00,19.20 L31.00,19.20 L30.00,19.20 L29.00,19.20 L28.00,19.20 L27.00,19.20 L26.00,19.20 L25.00,19.20 L24.00,19.20Z" fill="none" stroke="#2b2b2b" stroke-width=".04"/><path d="M-0.50,21.60 L-0.50,20.60 L-0.50,19.60 L-0.50,18.60 L-0.50,17.60 L-1.50,17.60 L-1.50,16.60 L-1.50,15.60 L-1.50,14.60 L-0.50,14.60 L-0.50,15.60 L0.50,15.60 L0.50,14.60 L1.50,14.60 L2.50,14.60 L2.50,15.60 L2.50,16.60 L2.50,17.60 L2.50,18.60 L2.50,19.60 L2.50,20.60 L2.50,21.60 L2.50,21.60 L2.50,22.60 L1.50,22.60 L0.50,22.60 L-0.50,22.60 L-0.50,21.60 L-0.50,21.60Z" fill="none" stroke="#2b2b2b" stroke-width=".04"/><path d="M0.50,14.20 L0.50,13.20 L1.50,13.20 L2.50,13.20 L2.50,14.20 L1.50,14.20 L0.50,14.20Z" fill="none" stroke="#2b2b2b" stroke-width=".04"/><path d="M0.50,9.80 L0.50,8.80 L0.50,7.80 L1.50,7.80 L2.50,7.80 L2.50,8.80 L2.50,9.80 L2.50,10.80 L1.50,10.80 L0.50,10.80 L0.50,9.80Z" fill="none" stroke="#2b2b2b" stroke-width=".04"/><path d="M-0.50,6.80 L-0.50,5.80 L-0.50,4.80 L0.50,4.80 L1.50,4.80 L2.50,4.80 L2.50,5.80 L2.50,6.80 L2.50,7.80 L1.50,7.80 L0.50,7.80 L0.50,6.80 L-0.50,6.80Z" fill="none" stroke="#2b2b2b" stroke-width=".04"/><path d="M0.50,2.60 L0.50,1.60 L0.50,0.60 L1.50,0.60 L2.50,0.60 L2.50,1.60 L2.50,2.60 L2.50,3.60 L2.50,4.60 L1.50,4.60 L0.50,4.60 L0.50,3.60 L0.50,2.60Z" fill="none" stroke="#2b2b2b" stroke-width=".04"/><path d="M5.80,11.70 L4.80,11.70 L4.80,10.70 L4.80,9.70 L4.80,8.70 L4.80,7.70 L5.80,7.70 L6.80,7.70 L6.80,8.70 L7.80,8.70 L7.80,7.70 L8.80,7.70 L9.80,7.70 L10.80,7.70 L11.80,7.70 L12.80,7.70 L13.80,7.70 L13.80,8.70 L14.80,8.70 L14.80,7.70 L15.80,7.70 L16.80,7.70 L17.80,7.70 L17.80,8.70 L17.80,9.70 L17.80,10.70 L17.80,11.70 L16.80,11.70 L15.80,11.70 L14.80,11.70 L13.80,11.70 L12.80,11.70 L11.80,11.70 L10.80,11.70 L9.80,11.70 L8.80,11.70 L7.80,11.70 L6.80,11.70 L5.80,11.70Z" fill="none" stroke="#2b2b2b" stroke-width=".04"/><path d="M4.00,6.70 L4.00,5.70 L5.00,5.70 L6.00,5.70 L7.00,5.70 L7.00,6.70 L7.00,7.70 L6.00,7.70 L5.00,7.70 L4.00,7.70 L4.00,6.70Z" fill="none" stroke="#2b2b2b" stroke-width=".04"/><path d="M4.00,1.40 L4.00,0.40 L5.00,0.40 L6.00,0.40 L7.00,0.40 L7.00,1.40 L7.00,2.40 L7.00,3.40 L6.00,3.40 L5.00,3.40 L4.00,3.40 L4.00,2.40 L4.00,1.40Z" fill="none" stroke="#2b2b2b" stroke-width=".04"/><path d="M14.80,4.70 L14.80,3.70 L14.80,2.70 L14.80,1.70 L14.80,0.70 L15.80,0.70 L16.80,0.70 L17.80,0.70 L17.80,1.70 L17.80,2.70 L17.80,3.70 L17.80,4.70 L17.80,5.70 L17.80,6.70 L17.80,7.70 L16.80,7.70 L15.80,7.70 L14.80,7.70 L14.80,6.70 L14.80,5.70 L14.80,4.70Z" fill="none" stroke="#2b2b2b" stroke-width=".04"/><path d="M19.30,9.70 L19.30,8.70 L19.30,7.70 L19.30,6.70 L19.30,5.70 L19.30,4.70 L19.30,3.70 L19.30,2.70 L19.30,1.70 L19.30,0.70 L20.30,0.70 L21.30,0.70 L21.30,1.70 L22.30,1.70 L22.30,2.70 L22.30,3.70 L22.30,4.70 L22.30,5.70 L22.30,6.70 L21.30,6.70 L21.30,7.70 L21.30,8.70 L22.30,8.70 L22.30,9.70 L22.30,10.70 L22.30,11.70 L21.30,11.70 L20.30,11.70 L19.30,11.70 L19.30,10.70 L19.30,9.70Z" fill="none" stroke="#2b2b2b" stroke-width=".04"/><path d="M31.20,8.70 L31.20,7.70 L32.20,7.70 L33.20,7.70 L34.20,7.70 L35.20,7.70 L36.20,7.70 L36.20,8.70 L36.20,9.70 L36.20,10.70 L36.20,11.70 L35.20,11.70 L34.20,11.70 L33.20,11.70 L32.20,11.70 L31.20,11.70 L31.20,10.70 L31.20,9.70 L31.20,8.70Z" fill="none" stroke="#2b2b2b" stroke-width=".04"/><path d="M38.40,9.70 L38.40,8.70 L38.40,7.70 L38.40,6.70 L38.40,5.70 L38.40,4.70 L38.40,3.70 L38.40,2.70 L39.40,2.70 L39.40,1.70 L39.40,0.70 L40.40,0.70 L40.40,1.70 L40.40,2.70 L40.40,3.70 L40.40,4.70 L40.40,5.70 L40.40,6.70 L40.40,7.70 L40.40,8.70 L40.40,9.70 L40.40,10.70 L40.40,11.70 L39.40,11.70 L38.40,11.70 L38.40,10.70 L38.40,9.70Z" fill="none" stroke="#2b2b2b" stroke-width=".04"/><path d="M41.90,7.40 L41.90,6.40 L41.90,5.40 L41.90,4.40 L41.90,3.40 L41.90,2.40 L41.90,1.40 L41.90,0.40 L42.90,0.40 L42.90,1.40 L42.90,2.40 L42.90,3.40 L42.90,4.40 L42.90,5.40 L42.90,6.40 L42.90,7.40 L41.90,7.40Z" fill="none" stroke="#2b2b2b" stroke-width=".04"/><path d="M43.90,14.20 L43.90,13.20 L43.90,12.20 L43.90,11.20 L43.90,10.20 L43.90,9.20 L43.90,8.20 L44.90,8.20 L44.90,9.20 L44.90,10.20 L44.90,11.20 L44.90,12.20 L44.90,13.20 L44.90,14.20 L43.90,14.20Z" fill="none" stroke="#2b2b2b" stroke-width=".04"/><path d="M39.40,20.40 L39.40,19.40 L39.40,18.40 L39.40,17.40 L39.40,16.40 L39.40,15.40 L39.40,14.40 L39.40,13.40 L40.40,13.40 L41.40,13.40 L41.40,14.40 L41.40,15.40 L41.40,16.40 L41.40,17.40 L41.40,18.40 L41.40,19.40 L41.40,20.40 L41.40,21.40 L42.40,21.40 L43.40,21.40 L44.40,21.40 L44.40,22.40 L43.40,22.40 L42.40,22.40 L41.40,22.40 L40.40,22.40 L39.40,22.40 L39.40,21.40 L39.40,21.40 L39.40,20.40Z" fill="none" stroke="#2b2b2b" stroke-width=".04"/><circle cx="5.500" cy="19.820" r="0.42" fill="#DDE68E" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="5.500" y="19.740" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">L</text>
+<text x="5.500" y="20.040" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="11.500" cy="19.820" r="0.42" fill="#FFB199" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="11.500" y="19.740" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">Q</text>
+<text x="11.500" y="20.040" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="16.500" cy="19.820" r="0.42" fill="#F7C3D8" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="16.500" y="19.740" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">T</text>
+<text x="16.500" y="20.040" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="8.500" cy="12.580" r="0.42" fill="#E3D46E" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="8.500" y="12.500" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">S</text>
+<text x="8.500" y="12.800" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="16.500" cy="12.580" r="0.42" fill="#FFCB7D" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="16.500" y="12.500" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">M</text>
+<text x="16.500" y="12.800" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="25.500" cy="19.820" r="0.42" fill="#C9B5AA" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="25.500" y="19.740" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">K</text>
+<text x="25.500" y="20.040" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="33.500" cy="19.820" r="0.42" fill="#9CC9F2" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="33.500" y="19.740" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">O</text>
+<text x="33.500" y="20.040" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="27.500" cy="12.580" r="0.42" fill="#93D3A2" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="27.500" y="12.500" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">E</text>
+<text x="27.500" y="12.800" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="33.500" cy="12.580" r="0.42" fill="#7CCBC2" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="33.500" y="12.500" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">F</text>
+<text x="33.500" y="12.800" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="3.120" cy="18.100" r="0.42" fill="#C2DE9C" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="3.120" y="18.020" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">D</text>
+<text x="3.120" y="18.320" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="1.000" cy="12.580" r="0.42" fill="#C2DE9C" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="1.000" y="12.500" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">D</text>
+<text x="1.000" y="12.800" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="3.120" cy="6.300" r="0.42" fill="#F6E08A" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="3.120" y="6.220" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">C</text>
+<text x="3.120" y="6.520" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="3.120" cy="3.100" r="0.42" fill="#F7C08A" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="3.120" y="3.020" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">B</text>
+<text x="3.120" y="3.320" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="3.380" cy="0.900" r="0.42" fill="#F7C08A" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="3.380" y="0.820" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">B</text>
+<text x="3.380" y="1.120" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="5.300" cy="12.320" r="0.42" fill="#F4A3A3" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="5.300" y="12.240" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">A</text>
+<text x="5.300" y="12.540" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="4.500" cy="5.080" r="0.42" fill="#F4A3A3" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="4.500" y="5.000" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">A</text>
+<text x="4.500" y="5.300" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="14.300" cy="12.320" r="0.42" fill="#B7A3DE" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="14.300" y="12.240" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">N</text>
+<text x="14.300" y="12.540" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="18.420" cy="3.200" r="0.42" fill="#86CBEF" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="18.420" y="3.120" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">G</text>
+<text x="18.420" y="3.420" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="18.680" cy="9.200" r="0.42" fill="#A3AEE0" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="18.680" y="9.120" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">H</text>
+<text x="18.680" y="9.420" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="36.820" cy="9.200" r="0.42" fill="#D9C9C0" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="36.820" y="9.120" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">P</text>
+<text x="36.820" y="9.420" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="41.020" cy="9.200" r="0.42" fill="#CDA0DC" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="41.020" y="9.120" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">I</text>
+<text x="41.020" y="9.420" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="37.780" cy="4.200" r="0.42" fill="#F2A0C2" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="37.780" y="4.120" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">J</text>
+<text x="37.780" y="4.420" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="41.280" cy="3.900" r="0.42" fill="#F4A3A3" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="41.280" y="3.820" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">Z</text>
+<text x="41.280" y="4.120" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="43.280" cy="11.700" r="0.42" fill="#F4A3A3" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="43.280" y="11.620" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">Z</text>
+<text x="43.280" y="11.920" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text>
+<circle cx="38.780" cy="17.900" r="0.42" fill="#AEDDD6" stroke="#1E1E1E" stroke-width="0.05"/>
+<text x="38.780" y="17.820" font-size="0.36" text-anchor="middle" dominant-baseline="central" font-weight="bold" fill="#1E1E1E">R</text>
+<text x="38.780" y="18.120" font-size="0.14" text-anchor="middle" dominant-baseline="central" font-weight="normal" fill="#333">3F</text></svg>

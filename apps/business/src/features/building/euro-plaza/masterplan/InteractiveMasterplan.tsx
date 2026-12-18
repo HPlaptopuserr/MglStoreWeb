@@ -1,9 +1,15 @@
 "use client";
 
-import { useRef, useState } from "react";
-import Image from "next/image";
+import { useEffect, useRef, useState } from "react";
+import Image, { getImageProps } from "next/image";
+import Link from "next/link";
 import dynamic from "next/dynamic";
-import { ArrowDown, MousePointer2 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUpRight,
+  Building2,
+  MousePointer2,
+} from "lucide-react";
 import { asset } from "../content";
 import { BlockHoverCard } from "./BlockHoverCard";
 const BlockElevationView = dynamic(() => import("./BlockElevationView"), {
@@ -18,10 +24,19 @@ import "./masterplan.css";
 import "./elevation-view.css";
 import "./floor-plan-explorer.css";
 
+const masterplanBackdrop = getImageProps({
+  src: asset("vision-mgl-mall-v3.png"),
+  alt: "",
+  width: 1672,
+  height: 941,
+}).props.src;
+
 export function InteractiveMasterplan({
   inventory,
+  fullPage = false,
 }: {
   inventory: MasterplanInventory;
+  fullPage?: boolean;
 }) {
   const [activeKey, setActiveKey] = useState<string | null>(null);
   const [previewDismissed, setPreviewDismissed] = useState(false);
@@ -29,7 +44,14 @@ export function InteractiveMasterplan({
     "loading",
   );
   const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const imageScroll = useRef<HTMLDivElement>(null);
   const active = mapBlocks.find((block) => block.key === activeKey);
+  useEffect(() => {
+    const viewport = imageScroll.current;
+    if (fullPage && viewport) {
+      viewport.scrollLeft = (viewport.scrollWidth - viewport.clientWidth) / 2;
+    }
+  }, [fullPage]);
   function selectBlock(marker: MapBlock) {
     if (activeKey !== marker.key) {
       setActiveKey(marker.key);
@@ -53,21 +75,32 @@ export function InteractiveMasterplan({
         }
       }}
     >
-      <div className="masterplan-heading">
-        <div>
-          <p className="euro-eyebrow">БЛОК → ДАВХАР → БАЙР</p>
-          <h2 id="masterplan-heading">Орон сууцаа сонгох</h2>
-          <p>
-            Блок дээр хулганаа аваачиж товч мэдээлэл, товшиж дэлгэрэнгүйг
-            хараарай.
-          </p>
+      {!fullPage && (
+        <div className="masterplan-heading">
+          <div>
+            <p className="euro-eyebrow">БЛОК → ДАВХАР → БАЙР</p>
+            <h2 id="masterplan-heading">Орон сууцаа сонгох</h2>
+            <p>
+              Блок дээр хулганаа аваачиж товч мэдээлэл, товшиж дэлгэрэнгүйг
+              хараарай.
+            </p>
+          </div>
+          <a href="#layouts">
+            Байрны төлөвлөлт <ArrowDown size={16} />
+          </a>
         </div>
-        <a href="#layouts">
-          Байрны төлөвлөлт <ArrowDown size={16} />
-        </a>
-      </div>
-      <div className="masterplan-toolbar">
-        <span>
+      )}
+      <header className="masterplan-toolbar">
+        {fullPage && (
+          <div className="masterplan-page-brand">
+            <Building2 size={28} strokeWidth={1.4} aria-hidden="true" />
+            <div>
+              <h1 id="masterplan-heading">Mgl Plaza</h1>
+              <p>БЛОК → ДАВХАР → БАЙР</p>
+            </div>
+          </div>
+        )}
+        <span className="masterplan-instruction">
           <MousePointer2 size={15} />{" "}
           {active
             ? `${active.label} блок сонгосон`
@@ -75,15 +108,29 @@ export function InteractiveMasterplan({
         </span>
         <span className="masterplan-data-label">
           {inventory.mode === "provisional"
-            ? "Евро Плаза · Танилцуулгын мэдээлэл"
+            ? "Mgl Plaza · Танилцуулгын мэдээлэл"
             : inventory.mode === "error"
               ? "Мэдээлэл ачаалахад алдаа гарлаа"
               : "Нийтлэгдсэн байрны бүртгэл"}
         </span>
-      </div>
+        {fullPage && (
+          <Link
+            href="/building/projects/euro-plaza?view=details"
+            className="masterplan-page-details"
+          >
+            Төслийн тухай <ArrowUpRight size={15} aria-hidden="true" />
+          </Link>
+        )}
+      </header>
       <div className={`masterplan-workspace${active ? " has-selection" : ""}`}>
         <div
           className="masterplan-image-scroll"
+          style={
+            fullPage
+              ? { backgroundImage: `url("${masterplanBackdrop}")` }
+              : undefined
+          }
+          ref={imageScroll}
           tabIndex={0}
           aria-label="Хотхоны интерактив зураг. Жижиг дэлгэц дээр хажуу тийш гүйлгэнэ."
         >
@@ -92,11 +139,16 @@ export function InteractiveMasterplan({
             aria-busy={imageState === "loading"}
           >
             <Image
-              src={asset("vision.png")}
-              alt="Хотхоны ерөнхий төлөвлөлт. Хамгийн урд барилга нь Евро Плаза."
+              src={asset("vision-mgl-mall-v3.png")}
+              alt="Хотхоны ерөнхий төлөвлөлт. Хамгийн урд барилга нь Mgl Plaza."
               width={1672}
               height={941}
-              sizes="(max-width: 760px) 900px, 100vw"
+              sizes={
+                fullPage
+                  ? "(max-width: 760px) 1500px, 100vw"
+                  : "(max-width: 760px) 900px, 100vw"
+              }
+              preload={fullPage}
               onLoad={() => setImageState("ready")}
               onError={() => setImageState("error")}
             />
@@ -173,16 +225,21 @@ export function InteractiveMasterplan({
             onClick={() => selectBlock(marker)}
           >
             {marker.label}
-            {inventory.blocks[marker.key] && <span> · Мэдээлэлтэй</span>}
+            {inventory.blocks[marker.key] &&
+              (fullPage ? (
+                <span className="masterplan-available-dot" aria-hidden="true" />
+              ) : (
+                <span> · Мэдээлэлтэй</span>
+              ))}
           </button>
         ))}
       </div>
-      <p className="masterplan-help">
-        Евро Плаза — хамгийн урд барилга. Бусад блокийн дугаар түр
+      <p className={fullPage ? "sr-only" : "masterplan-help"}>
+        Mgl Plaza — хамгийн урд барилга. Бусад блокийн дугаар түр
         тэмдэглэгээтэй. Зураг дээрх товчийг дарж мэдээллийг нээлттэй байлгана.
         Хаах: Esc.
         {inventory.mode === "provisional" &&
-          " Евро Плазагийн илгээсэн мэдээллийг оруулсан."}
+          " Mgl Plaza-ийн илгээсэн мэдээллийг оруулсан."}
       </p>
     </section>
   );

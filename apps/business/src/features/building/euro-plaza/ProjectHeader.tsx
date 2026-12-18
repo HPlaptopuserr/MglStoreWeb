@@ -7,7 +7,7 @@ interface ProjectHeaderProps {
   chooseHref?: string;
 }
 export function ProjectHeader({
-  title = "ЕВРО ПЛАЗА",
+  title = "Mgl Plaza",
   href = "/building",
   navigation = [
     { href: "#about", label: "Төслийн тухай" },

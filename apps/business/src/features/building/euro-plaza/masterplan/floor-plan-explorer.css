@@ -71,3 +71,16 @@
 .residential-plan-svg.mode-3d { overflow:hidden; border-radius:10px; }
 .plan-explorer-canvas { justify-content:flex-start; }
 .plan-canvas-heading { flex-shrink:0; }
+@media (min-width: 761px) {
+  .plan-explorer { height:100dvh; min-height:0; overflow:hidden; }
+  .plan-explorer-sidebar, .plan-floor-rail { height:100%; min-height:0; scrollbar-width:thin; scrollbar-color:#6dbfa459 #070e1a; }
+  .plan-explorer-canvas { height:100%; min-height:0; overflow:hidden; padding:16px; }
+  .plan-explorer-canvas > .plan-canvas-heading { display:none; }
+  .plan-interactive-image { display:flex; flex-direction:column; flex:1; min-height:0; margin:12px 0 0; }
+  .plan-interactive-image > img { flex:1; min-height:0; height:0; object-fit:contain; }
+  .residential-plan { display:flex; flex-direction:column; flex:1; min-height:0; }
+  .residential-plan-toolbar { flex-shrink:0; margin:8px 0 12px; }
+  .residential-plan-svg { flex:1; min-height:0; height:0; }
+  .residential-plan-selection { flex-shrink:0; padding:12px 16px; margin-top:12px; }
+  .plan-render-note { flex-shrink:0; margin:10px 0 0; }
+}

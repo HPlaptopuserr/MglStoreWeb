@@ -7,18 +7,22 @@ export const suppliedInventory: MasterplanInventory = {
   blocks: {
     B04: {
       id: "euro-plaza-provisional",
-      name: "Евро Плаза",
+      name: "Mgl Plaza",
       layoutsHref: "#layouts",
       reportedFloorCount: 16,
       reportedUnitCount: 195,
       plannedUnitCount,
       counts: null,
-      floors: Array.from({ length: 16 }, (_, index) => ({
-        number: 16 - index,
-        plan: getFloorPlan(16 - index),
-        counts: null,
-      })),
-      note: "1–4-р давхар үйлчилгээний төв. 5–16-р давхрын зураглалаар 156 айл; танилцуулгын 195 айлтай зөрүүтэй. 4-р давхрын шинэ зураг хүлээгдэж байна.",
+      commercialFloors: [-1, 1, 2, 3],
+      floors: [
+        ...Array.from({ length: 16 }, (_, index) => ({
+          number: 16 - index,
+          plan: getFloorPlan(16 - index),
+          counts: null,
+        })),
+        { number: -1, counts: null },
+      ],
+      note: "Газрын дээр 16 давхар + B1. B1 — хүнсний худалдаа, 1–4-р давхар үйлчилгээний төв. 5–16-р давхрын зураглалаар 156 айл; танилцуулгын 195 айлтай зөрүүтэй. 4-р давхрын шинэ зураг хүлээгдэж байна.",
     },
   },
 };

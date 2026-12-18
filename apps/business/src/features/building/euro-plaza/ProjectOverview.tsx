@@ -8,9 +8,9 @@ export function ProjectOverview() {
   return (
     <>
       <ProjectHero
-        image={asset("vision.png")}
+        image={asset("vision-mgl-mall-v3.png")}
         imageAlt="Орон сууцны цогцолборын ерөнхий төлөвлөлтийн дүрслэл"
-        eyebrow="ЕВРО ПЛАЗА · MGL ХОТХОН"
+        eyebrow="Mgl Plaza · MGL ХОТХОН"
         title={
           <>
             Амьдралын
@@ -49,7 +49,7 @@ export function ProjectOverview() {
             <span>Нэг цогц орчин.</span>
           </h2>
           <p>
-            Евро Плаза нь 3, 4-р хорооллын бүсэд орон сууц, худалдаа, үйлчилгээ,
+            Mgl Plaza нь 3, 4-р хорооллын бүсэд орон сууц, худалдаа, үйлчилгээ,
             оффисыг нэг дор төлөвлөсөн төсөл юм. Орчин үеийн архитектур, тав
             тухтай амьдрал, бизнесийн боломжийг хослуулна.
           </p>

@@ -88,7 +88,7 @@ export function ProjectContact() {
       </section>
       <footer className="euro-footer">
         <Link href="/building">
-          ЕВРО ПЛАЗА <span> / MGL PROPERTY</span>
+          Mgl Plaza <span> / MGL PROPERTY</span>
         </Link>
         <span>Орон сууц · Худалдаа · Үйлчилгээ</span>
         <Link href="/building/manage/content">Удирдлага ↗</Link>

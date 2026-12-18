@@ -1,5 +1,6 @@
 import type { FloorPlan } from "./floor-plans";
 import type { WebsiteProject } from "@mgl/types/building-website";
+import type { CommercialFloorNumber } from "../commercial/floor-options";
 
 export interface InventoryCounts {
   total: number;
@@ -31,6 +32,7 @@ export interface BlockInventory {
   note?: string;
   layoutsHref?: string;
   href?: string;
+  commercialFloors?: readonly CommercialFloorNumber[];
 }
 export interface MasterplanInventory {
   mode: "provisional" | "live" | "error";
@@ -44,7 +46,7 @@ export const mapBlocks: readonly MapBlock[] = [
   { key: "B01", label: "B01", x: 20, y: 51 },
   { key: "B02", label: "B02", x: 29, y: 34 },
   { key: "B03", label: "B03", x: 36, y: 21 },
-  { key: "B04", label: "Евро Плаза", x: 44, y: 67 },
+  { key: "B04", label: "Mgl Plaza", x: 40, y: 44 },
   { key: "B05", label: "B05", x: 50, y: 54 },
   { key: "B06", label: "B06", x: 57, y: 44 },
   { key: "B07", label: "B07", x: 63, y: 37 },
@@ -96,7 +98,10 @@ export function mapPublishedInventory(
   const blocks: Record<string, BlockInventory> = {};
   for (const marker of mapBlocks) {
     const block = project.blocks.find(
-      (item) => item.name === marker.key || item.name === marker.label,
+      (item) =>
+        item.name === marker.key ||
+        item.name === marker.label ||
+        (marker.key === "B04" && item.name === "Евро Плаза"),
     );
     if (!block) continue;
     const floors = block.floors
@@ -107,7 +112,7 @@ export function mapPublishedInventory(
       .sort((a, b) => b.number - a.number);
     blocks[marker.key] = {
       id: block.id,
-      name: block.name,
+      name: marker.label,
       floors,
       counts: sumCounts(floors),
       href: `/building/projects/${encodeURIComponent(project.id)}?block=${encodeURIComponent(block.id)}`,

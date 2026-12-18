@@ -4,7 +4,11 @@ import { suppliedInventory } from "./supplied-inventory";
 import { mapPublishedInventory, type MasterplanInventory } from "./inventory";
 import { InteractiveMasterplan } from "./InteractiveMasterplan";
 
-export async function MasterplanSection() {
+export async function MasterplanSection({
+  fullPage = false,
+}: {
+  fullPage?: boolean;
+}) {
   let inventory: MasterplanInventory;
   try {
     const projects = await getBuildingProjects();
@@ -20,5 +24,5 @@ export async function MasterplanSection() {
   } catch {
     inventory = { mode: "error", blocks: {} };
   }
-  return <InteractiveMasterplan inventory={inventory} />;
+  return <InteractiveMasterplan inventory={inventory} fullPage={fullPage} />;
 }

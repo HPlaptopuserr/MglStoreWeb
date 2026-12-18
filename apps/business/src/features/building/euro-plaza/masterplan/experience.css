@@ -1,0 +1,458 @@
+/* Shared visual treatment for the reference project's map and floor viewers. */
+.masterplan-page .masterplan-section .masterplan-toolbar {
+  padding: 18px 24px;
+  height: 90px;
+  background: none;
+}
+.masterplan-page .masterplan-page-brand {
+  padding: 12px 16px;
+  border: 1px solid #e0f4e826;
+  border-radius: 12px;
+  background: #092e38e8;
+  box-shadow: 0 5px 24px #08273216;
+  backdrop-filter: blur(12px);
+}
+.masterplan-page
+  .masterplan-section
+  .masterplan-toolbar
+  .masterplan-page-details {
+  color: #e0f3e8;
+  background: #092e38e8;
+  border-color: #e0f4e826;
+  min-height: 42px;
+}
+.masterplan-page .masterplan-section .masterplan-block-list {
+  inset: auto auto 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: calc(100% - 40px);
+  min-height: 0;
+  padding: 8px;
+  gap: 5px;
+  border: 1px solid #dcf3e526;
+  border-radius: 16px;
+  background: #092d37e8;
+  box-shadow: 0 6px 24px #082a3424;
+  backdrop-filter: blur(14px);
+}
+.masterplan-page .masterplan-block-list button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 9px 14px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  font-size: 11px;
+}
+.masterplan-available-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #9ee4c5;
+}
+.masterplan-page .masterplan-marker {
+  border-width: 2px;
+  box-shadow: 0 3px 18px #163f3a28;
+}
+.masterplan-hover-card {
+  border-radius: 14px;
+  background: #f7fcf8f5;
+  border-color: white;
+  box-shadow: 0 12px 35px #10362c22;
+}
+.block-elevation-dialog .block-elevation-scene {
+  grid-template-columns: minmax(270px, 310px) minmax(0, 1fr);
+  padding: 0;
+  gap: 0;
+  background: #eff5ef;
+}
+.block-elevation-dialog .block-elevation-sidebar {
+  padding: 24px;
+  color: #254a43;
+  background: #f7faf6;
+  border-right: 1px solid #d9e4d8;
+  scrollbar-color: #b4c9b5 transparent;
+}
+.block-elevation-dialog .block-elevation-back {
+  padding: 9px 13px;
+  border: 1px solid #d4e2d2;
+  background: white;
+  color: #577d69;
+  border-radius: 9px;
+  font-size: 11px;
+}
+.block-elevation-dialog .block-elevation-eyebrow {
+  margin: 28px 0 8px;
+  color: #5e7866;
+  font-size: 8px;
+  letter-spacing: 1.2px;
+}
+.block-elevation-dialog .block-elevation-sidebar h2 {
+  font-size: 24px;
+  line-height: 1.4;
+  letter-spacing: -0.6px;
+  margin-bottom: 20px;
+  color: #294f42;
+}
+.block-elevation-dialog .block-elevation-summary {
+  margin-bottom: 14px;
+  padding: 12px 0;
+  border-color: #dce7d7;
+}
+.block-elevation-dialog .block-elevation-summary > div {
+  font-size: 11px;
+  padding: 5px 0;
+}
+.block-elevation-dialog .block-elevation-summary dt {
+  color: #597260;
+}
+.block-elevation-dialog .block-elevation-summary dd {
+  color: #456e55;
+  font-weight: 600;
+}
+.block-elevation-dialog .block-elevation-select {
+  margin-top: 20px;
+  color: #526e58;
+  font-size: 11px;
+}
+.block-elevation-dialog .block-elevation-select select {
+  min-height: 44px;
+  background: white;
+  border-color: #cddfcb;
+  color: #3b684d;
+  border-radius: 8px;
+}
+.block-elevation-dialog .block-elevation-select option {
+  background: white;
+  color: #315e43;
+}
+.elevation-source-note {
+  margin: 14px 0;
+  font-size: 11px;
+  color: #4e6d55;
+}
+.elevation-source-note summary {
+  cursor: pointer;
+  padding: 7px 0;
+}
+.elevation-source-note > p {
+  margin: 8px 0;
+  line-height: 1.9;
+  color: #56705a;
+  font-size: 11px;
+}
+.elevation-quick-floors {
+  margin: 20px 0;
+}
+.elevation-quick-floors > p {
+  margin-bottom: 10px;
+  font-size: 8px;
+  letter-spacing: 1px;
+  color: #58765d;
+}
+.elevation-quick-floors nav {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+.elevation-quick-floors button {
+  display: grid;
+  gap: 4px;
+  place-items: center;
+  min-height: 58px;
+  padding: 8px 3px;
+  background: #eef5eb;
+  border: 1px solid #d7e5cf;
+  border-radius: 8px;
+  color: #4f7254;
+  font: inherit;
+  font-size: 8px;
+  cursor: pointer;
+}
+.elevation-quick-floors button span {
+  font-size: 17px;
+  font-weight: 650;
+  color: #507e48;
+}
+.elevation-quick-floors button:hover {
+  background: #e3efdc;
+  border-color: #91b888;
+}
+.block-elevation-dialog .block-elevation-floor-info {
+  margin-top: 18px;
+  padding: 16px;
+  background: white;
+  border-color: #dce8d6;
+  border-radius: 10px;
+}
+.block-elevation-dialog .block-elevation-floor-info h3 {
+  font-size: 13px;
+  font-weight: 600;
+  color: #507b49;
+  margin-bottom: 12px;
+}
+.block-elevation-dialog .block-elevation-floor-info p,
+.block-elevation-dialog .block-elevation-floor-info small {
+  color: #567150;
+  font-size: 10px;
+}
+.block-elevation-dialog .block-elevation-floor-info dl > div {
+  color: #55704d;
+  font-size: 11px;
+}
+.elevation-steps {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 12px;
+}
+.elevation-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10px;
+  color: #537358;
+}
+.elevation-steps b {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 20px;
+  height: 20px;
+  border: 1px solid #d9e7cf;
+  border-radius: 50%;
+  color: #4d7251;
+  font-size: 9px;
+  font-weight: 500;
+}
+.elevation-open-plan {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 42px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 7px;
+  color: white;
+  background: #487a42;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.block-elevation-dialog .block-elevation-building {
+  height: 100%;
+  min-height: 0;
+  padding: 24px 30px 18px;
+  justify-content: flex-start;
+  background:
+    radial-gradient(ellipse at 70% 25%, #fbfdf9, transparent 65%),
+    linear-gradient(150deg, #dae5dc, #b5cec1);
+}
+.block-elevation-dialog .block-elevation-building-heading {
+  text-align: center;
+  margin-bottom: 4px;
+  flex-shrink: 0;
+}
+.block-elevation-dialog .block-elevation-building-heading > span {
+  color: #5e7b66;
+  font-size: 8px;
+  letter-spacing: 2px;
+}
+.block-elevation-dialog .block-elevation-building-heading h3 {
+  color: #345e47;
+  margin: 8px 0 10px;
+  font-size: clamp(25px, 3vw, 36px);
+  letter-spacing: -0.6px;
+}
+.block-elevation-dialog .tower-elevation {
+  min-height: 0;
+  flex: 1 1 0;
+  height: 0;
+  filter: drop-shadow(14px 18px 14px #41604d25);
+}
+.block-elevation-dialog .block-elevation-caption {
+  flex-shrink: 0;
+  padding: 8px 16px;
+  margin: 10px 0 0;
+  background: #f3f9efb0;
+  color: #4e7053;
+  border: 1px solid #c9dfbf;
+  border-radius: 18px;
+  font-size: 9px;
+}
+.block-elevation-dialog .floor-plan-view-switch {
+  margin: 3px 0 10px;
+  background: #ffffff88;
+  border: 1px solid #c8ddbc;
+  padding: 4px;
+}
+.block-elevation-dialog .floor-plan-view-switch button {
+  color: #526f48;
+  font-size: 10px;
+  padding: 7px 13px;
+}
+.block-elevation-dialog .floor-plan-view-switch button[aria-pressed="true"] {
+  background: #ddeed2;
+  color: #567f42;
+}
+.block-elevation-dialog :focus-visible {
+  outline-color: #518342;
+}
+.block-elevation-dialog .floor-plan-details {
+  background: #f0f6eb;
+  color: #5b8150;
+  padding: 12px;
+}
+.plan-explorer .plan-explorer-header {
+  background: #0b2633;
+  border-color: #ffffff16;
+}
+.plan-explorer .plan-explorer-header h2 {
+  font-size: 15px;
+  font-weight: 600;
+}
+.plan-explorer .plan-explorer-header button {
+  border-radius: 9px;
+  font-size: 11px;
+  min-height: 40px;
+}
+.plan-explorer .plan-explorer-sidebar {
+  background: #f7faf6;
+  color: #355b47;
+  border-color: #dce7d7;
+  scrollbar-color: #b4c9b5 transparent;
+}
+.plan-explorer .plan-explorer-sidebar label {
+  color: #58775d;
+  font-size: 9px;
+}
+.plan-explorer .plan-explorer-sidebar select {
+  background: white;
+  color: #4f7c49;
+  border-color: #d4e3ca;
+  border-radius: 7px;
+  font-size: 11px;
+}
+.plan-explorer .plan-explorer-sidebar h3 {
+  color: #527248;
+  font-size: 11px;
+  margin-top: 22px;
+}
+.plan-explorer .plan-explorer-muted {
+  color: #57745a;
+  font-size: 10px;
+}
+.plan-explorer .plan-apartment-list {
+  gap: 6px;
+}
+.plan-explorer .plan-apartment-list button {
+  padding: 12px;
+  border-color: #dbe8d0;
+  border-radius: 8px;
+  background: white;
+}
+.plan-explorer .plan-apartment-list button strong {
+  color: #4b733d;
+  font-size: 13px;
+}
+.plan-explorer .plan-apartment-list button strong span {
+  color: #527441;
+}
+.plan-explorer .plan-apartment-list small {
+  color: #58775d;
+  font-size: 10px;
+  margin-top: 5px;
+}
+.plan-explorer .plan-apartment-list button.is-active,
+.plan-explorer .plan-apartment-list button:hover {
+  background: #eaf4df;
+  border-color: #96b67c;
+}
+.plan-explorer .plan-source-link {
+  color: #4b7150;
+  font-size: 11px;
+}
+.plan-explorer .plan-explorer-canvas {
+  background: #0c1c26;
+}
+.plan-explorer .plan-floor-rail {
+  background: #0a202c;
+  border-color: #ffffff10;
+}
+.plan-explorer .plan-floor-rail button[aria-current] {
+  background: #1d4846;
+  border-color: #7dab94;
+  color: #a9d7be;
+}
+@media (min-width: 761px) {
+  .masterplan-page .masterplan-section .masterplan-block-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 170px;
+    left: auto;
+    right: 20px;
+    bottom: 20px;
+    transform: none;
+    max-height: calc(100% - 120px);
+    overflow: auto;
+  }
+  .masterplan-page .masterplan-block-list button {
+    justify-content: center;
+    padding-inline: 8px;
+  }
+  .masterplan-page .masterplan-block-list button:has(.masterplan-available-dot) {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 760px) {
+  .masterplan-page .masterplan-section .masterplan-toolbar {
+    height: 78px;
+    padding: 12px;
+  }
+  .masterplan-page .masterplan-page-brand {
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .masterplan-page .masterplan-page-brand h1 {
+    font-size: 15px;
+  }
+  .masterplan-page .masterplan-section .masterplan-block-list {
+    bottom: 12px;
+    max-width: calc(100% - 24px);
+  }
+  .block-elevation-dialog .block-elevation-scene {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+    overflow: visible;
+  }
+  .block-elevation-dialog .block-elevation-sidebar {
+    display: block;
+    height: auto;
+    order: 1;
+    overflow: visible;
+    border: 0;
+  }
+  .block-elevation-dialog .block-elevation-building {
+    order: 0;
+    height: 78dvh;
+    min-height: 500px;
+    padding: 72px 18px 18px;
+  }
+  .block-elevation-dialog .block-elevation-back {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    z-index: 2;
+    box-shadow: 0 4px 16px #20422b18;
+  }
+  .block-elevation-dialog .block-elevation-sidebar h2 {
+    display: block;
+  }
+}

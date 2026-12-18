@@ -195,6 +195,43 @@
   color: #c2edf0;
   gap: 20px;
 }
+@media (min-width: 761px) {
+  .block-elevation-scene {
+    height: 100dvh;
+    min-height: 0;
+    padding-block: 24px;
+    overflow: hidden;
+  }
+  .block-elevation-sidebar {
+    min-height: 0;
+    padding: 0 12px 4px 0;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: #b2dfe266 transparent;
+  }
+  .block-elevation-building {
+    height: 100%;
+    min-height: 0;
+    align-self: stretch;
+    position: static;
+  }
+  .block-elevation-building-heading,
+  .block-elevation-caption,
+  .block-elevation-building > .floor-plan-view-switch {
+    flex-shrink: 0;
+  }
+  .block-elevation-building .tower-elevation {
+    flex: 1 1 0;
+    height: 0;
+    min-height: 0;
+  }
+  .block-elevation-caption {
+    margin: 12px 0 0;
+  }
+  .block-elevation-empty {
+    min-height: 0;
+  }
+}
 @media (max-width: 760px) {
   .block-elevation-scene {
     grid-template-columns: 1fr;
