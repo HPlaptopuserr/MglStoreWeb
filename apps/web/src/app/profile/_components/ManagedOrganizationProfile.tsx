@@ -1414,6 +1414,7 @@ export function ManagedOrganizationProfile({
               organizationId={selectedOrg.id}
               revision={catalogRevision}
               statusMessage={timelineActionMessage}
+              onDeleted={() => void loadOrgContent()}
               onEdit={(product) =>
                 setEditingTimelineItem(toProductTimelineItem(product))
               }

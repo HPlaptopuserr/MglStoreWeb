@@ -1,6 +1,7 @@
 "use client";
 import { ManagedProductImage } from "./ManagedProductImage";
 import { Pencil, Zap } from "lucide-react";
+import { ProductActionsMenu } from "@/components/organisms/commerce/ProductActionsMenu";
 import type { ManagedProduct } from "./managed-product.types";
 import {
   formatManagedPrice,
@@ -11,10 +12,12 @@ export function ManagedProductTable({
   products,
   onEdit,
   onQuickEdit,
+  onDelete,
 }: {
   products: ManagedProduct[];
   onEdit: (product: ManagedProduct) => void;
   onQuickEdit: (product: ManagedProduct) => void;
+  onDelete: (product: ManagedProduct) => void;
 }) {
   return (
     <div
@@ -25,7 +28,7 @@ export function ManagedProductTable({
     >
       <table className="w-full min-w-[720px] text-left text-sm">
         <caption className="sr-only">
-          Барааны нэр, код, үнэ, нөөц, төлөв ба засах үйлдэл
+          Барааны нэр, код, үнэ, нөөц, төлөв, засах ба бусад үйлдэл
         </caption>
         <thead className="bg-slate-50 text-xs text-slate-500">
           <tr>
@@ -93,6 +96,11 @@ export function ManagedProductTable({
                     <Zap size={15} />
                     Үнэ, нөөц
                   </button>
+                  <ProductActionsMenu
+                    name={product.name}
+                    placement="inline"
+                    onDelete={() => onDelete(product)}
+                  />
                 </div>
               </td>
             </tr>

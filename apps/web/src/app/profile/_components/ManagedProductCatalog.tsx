@@ -4,6 +4,7 @@ import { useState } from "react";
 import { ManagedCatalogFilters } from "./ManagedCatalogFilters";
 import { ManagedProductTable } from "./ManagedProductTable";
 import { ManagedProductQuickEdit } from "./ManagedProductQuickEdit";
+import { ProductDeleteDialog } from "@/components/organisms/commerce/ProductDeleteDialog";
 import {
   Boxes,
   Search,
@@ -24,6 +25,7 @@ interface Props {
   revision: number;
   statusMessage: string;
   onEdit: (product: ManagedProduct) => void;
+  onDeleted: () => void;
 }
 const controlClass =
   "min-h-11 rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-700 outline-none transition focus-visible:ring-4 focus-visible:ring-orange-100 disabled:opacity-40";
@@ -33,9 +35,13 @@ export function ManagedProductCatalog({
   revision,
   statusMessage,
   onEdit,
+  onDeleted,
 }: Props) {
   const [view, setView] = useState<"grid" | "table">("grid");
   const [quickEdit, setQuickEdit] = useState<ManagedProduct | null>(null);
+  const [deleteProduct, setDeleteProduct] = useState<ManagedProduct | null>(
+    null,
+  );
   const [quickMessage, setQuickMessage] = useState("");
   const catalog = useManagedProductCatalog(organizationId, revision);
   return (
@@ -55,8 +61,7 @@ export function ManagedProductCatalog({
             Бараа удирдах
           </h2>
           <p className="mt-1 text-sm text-slate-500">
-            Бараагаа хайж олоод “Засах” товчоор зураг, нэр, үнэ, нөөцөө
-            шинэчлээрэй.
+            “Засах” товчоор мэдээллээ шинэчилнэ. Барааны ⋯ цэснээс устгана.
           </p>
         </div>
       </div>
@@ -178,6 +183,7 @@ export function ManagedProductCatalog({
             products={catalog.products}
             onEdit={onEdit}
             onQuickEdit={setQuickEdit}
+            onDelete={setDeleteProduct}
           />
         ) : (
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-4 sm:gap-4">
@@ -187,6 +193,7 @@ export function ManagedProductCatalog({
                 product={product}
                 onEdit={onEdit}
                 onQuickEdit={setQuickEdit}
+                onDelete={setDeleteProduct}
               />
             ))}
           </div>
@@ -233,6 +240,18 @@ export function ManagedProductCatalog({
             setQuickEdit(null);
             setQuickMessage("Үнэ, нөөцийн өөрчлөлт хадгалагдлаа.");
             catalog.reload();
+          }}
+        />
+      )}
+      {deleteProduct && (
+        <ProductDeleteDialog
+          key={deleteProduct.id}
+          product={deleteProduct}
+          onClose={() => setDeleteProduct(null)}
+          onDeleted={() => {
+            setQuickMessage(`“${deleteProduct.name}” бараа устгагдлаа.`);
+            setDeleteProduct(null);
+            onDeleted();
           }}
         />
       )}

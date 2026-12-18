@@ -3,14 +3,16 @@
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 
-export function StorefrontProductMenu({
+export function ProductActionsMenu({
   name,
   onEdit,
   onDelete,
+  placement = "overlay",
 }: {
   name: string;
-  onEdit: () => void;
+  onEdit?: () => void;
   onDelete: () => void;
+  placement?: "overlay" | "inline";
 }) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
@@ -47,7 +49,9 @@ export function StorefrontProductMenu({
   }, [open]);
 
   const navigateMenu = useCallback((event: KeyboardEvent) => {
-    const items = [edit.current, remove.current];
+    const items = [edit.current, remove.current].filter(
+      (item): item is HTMLButtonElement => item !== null,
+    );
     const index = items.findIndex((item) => item === event.target);
     if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
       event.preventDefault();
@@ -56,7 +60,7 @@ export function StorefrontProductMenu({
         event.key === "Home"
           ? 0
           : event.key === "End"
-            ? 1
+            ? items.length - 1
             : (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) %
               items.length;
       items[next]?.focus();
@@ -95,7 +99,7 @@ export function StorefrontProductMenu({
             menu.current?.showPopover();
           }
         }}
-        className="absolute right-2 top-2 z-10 grid h-11 w-11 place-items-center rounded-full bg-white/95 text-slate-600 shadow-sm transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+        className={`grid h-11 w-11 shrink-0 place-items-center text-slate-600 transition hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500 ${placement === "overlay" ? "absolute right-2 top-2 z-10 rounded-full bg-white/95 shadow-sm" : "rounded-xl border border-slate-200 bg-white"}`}
       >
         <MoreHorizontal className="h-5 w-5" aria-hidden="true" />
       </button>
@@ -108,26 +112,30 @@ export function StorefrontProductMenu({
         onToggle={(event) => {
           const isOpen = event.newState === "open";
           setOpen(isOpen);
-          if (isOpen) edit.current?.focus();
+          if (isOpen) (edit.current ?? remove.current)?.focus();
         }}
         style={position}
         className="fixed m-0 w-[184px] overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 text-sm shadow-xl shadow-slate-950/15"
       >
-        <button
-          ref={edit}
-          type="button"
-          role="menuitem"
-          tabIndex={-1}
-          onClick={() => {
-            menu.current?.hidePopover();
-            trigger.current?.focus();
-            onEdit();
-          }}
-          className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 font-semibold text-slate-700 hover:bg-slate-50 focus:bg-slate-100 focus:outline-none"
-        >
-          <Pencil className="h-4 w-4" aria-hidden="true" /> Засах
-        </button>
-        <div role="separator" className="my-1 border-t border-slate-100" />
+        {onEdit && (
+          <>
+            <button
+              ref={edit}
+              type="button"
+              role="menuitem"
+              tabIndex={-1}
+              onClick={() => {
+                menu.current?.hidePopover();
+                trigger.current?.focus();
+                onEdit();
+              }}
+              className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 font-semibold text-slate-700 hover:bg-slate-50 focus:bg-slate-100 focus:outline-none"
+            >
+              <Pencil className="h-4 w-4" aria-hidden="true" /> Засах
+            </button>
+            <div role="separator" className="my-1 border-t border-slate-100" />
+          </>
+        )}
         <button
           ref={remove}
           type="button"

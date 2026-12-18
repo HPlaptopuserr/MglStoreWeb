@@ -7,19 +7,22 @@ import {
 } from "./managed-product-display";
 import { ManagedProductImage } from "./ManagedProductImage";
 import type { ManagedProduct } from "./managed-product.types";
+import { ProductActionsMenu } from "@/components/organisms/commerce/ProductActionsMenu";
 
 export function ManagedProductCard({
   product,
   onEdit,
   onQuickEdit,
+  onDelete,
 }: {
   product: ManagedProduct;
   onQuickEdit: (product: ManagedProduct) => void;
   onEdit: (product: ManagedProduct) => void;
+  onDelete: (product: ManagedProduct) => void;
 }) {
   const preorder = product.supplyType === "CHINA_PREORDER";
   return (
-    <article className="group flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white transition-shadow hover:shadow-lg">
+    <article className="group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white transition-shadow hover:shadow-lg">
       <button
         type="button"
         onClick={() => onEdit(product)}
@@ -37,6 +40,10 @@ export function ManagedProductCard({
           {formatManagedStock(product)}
         </span>
       </button>
+      <ProductActionsMenu
+        name={product.name}
+        onDelete={() => onDelete(product)}
+      />
       <div className="flex flex-1 flex-col gap-3 p-3 sm:p-4">
         <h3
           className="line-clamp-2 min-h-10 text-sm font-bold text-slate-900"

@@ -3,7 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Heart, ShoppingCart, Star } from "lucide-react";
-import { StorefrontProductMenu } from "./StorefrontProductMenu";
+import { ProductActionsMenu } from "@/components/organisms/commerce/ProductActionsMenu";
 import { useAuth } from "@/lib/auth-context";
 import {
   resolveMarketplacePricingAudience,
@@ -190,7 +190,7 @@ export function StorefrontProductCard({
         </div>
       </Link>
       {onEdit && onDelete && (
-        <StorefrontProductMenu
+        <ProductActionsMenu
           name={product.title}
           onEdit={onEdit}
           onDelete={onDelete}
