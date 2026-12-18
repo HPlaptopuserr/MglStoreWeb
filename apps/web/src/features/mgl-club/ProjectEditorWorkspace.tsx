@@ -108,7 +108,7 @@ export function ProjectEditorWorkspace({
           body.getBoundingClientRect().top
         : 0,
     });
-  }, [panel, mode, overviewPreviewTarget, selectedSectionId, selectedPhotoId]);
+  }, [panel, mode, overviewPreviewTarget, selectedSectionId]);
   useEffect(() => {
     const handleSaveShortcut = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "s")
@@ -420,7 +420,6 @@ export function ProjectEditorWorkspace({
                   content={content}
                   panel={panel}
                   selectedSectionId={selectedSectionId}
-                  selectedPhotoId={selectedPhotoId}
                 />
               </div>
               <p>Хадгалсны дараа энэ агуулга нийтэд харагдана.</p>

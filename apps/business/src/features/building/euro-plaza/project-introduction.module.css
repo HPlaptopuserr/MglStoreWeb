@@ -1,8 +1,24 @@
-.page {
+:global(body):has(.page),
+:global(.building-app):has(> .page) {
   min-height: 100dvh;
+}
+
+.page {
+  height: 100dvh;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  box-sizing: border-box;
+  overflow: hidden;
   background: #091a26;
   color: #edf4f5;
-  padding: 0 4vw 60px;
+  padding: env(safe-area-inset-top)
+    max(clamp(14px, 3vw, 40px), env(safe-area-inset-right))
+    env(safe-area-inset-bottom)
+    max(clamp(14px, 3vw, 40px), env(safe-area-inset-left));
+}
+.page * {
+  box-sizing: border-box;
 }
 .page a {
   color: inherit;
@@ -12,127 +28,262 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 20px;
-  min-height: 88px;
-  border-bottom: 1px solid #ffffff20;
-  font-size: 14px;
+  gap: 24px;
+  min-height: 76px;
+  border-bottom: 1px solid #ffffff1c;
+  padding: 12px 0;
 }
-.header strong {
-  color: #a4e7dd;
+.back,
+.source {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  font-size: 13px;
+}
+.back {
+  color: #b7ddd8 !important;
 }
 .heading {
-  padding: 32px 0 20px;
+  min-width: 0;
+  flex: 1;
+  text-align: center;
 }
-.heading p {
-  font-size: 11px;
-  letter-spacing: 0.14em;
-  color: #9dc9cb;
+.heading > span {
+  display: block;
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: #8cbfba;
 }
 .heading h1 {
-  font-size: clamp(24px, 3vw, 38px);
-  margin: 14px 0;
+  font-size: clamp(14px, 1.55vw, 21px);
+  font-weight: 650;
+  line-height: 1.35;
+  margin: 5px 0 0;
 }
-.heading span,
-.note {
-  color: #adc3cd;
-  font-size: 14px;
+.source {
+  color: #a1b7c1 !important;
+  font-size: 11px;
 }
 .toolbar {
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  gap: 16px;
-  margin: 16px 0;
+  gap: 20px;
+  padding: 12px 0;
 }
 .toolbar label {
   display: flex;
   align-items: center;
   gap: 12px;
+  min-width: 0;
+  font-size: 11px;
+  color: #a7bfc8;
 }
-.page select,
-.page button {
-  font: inherit;
-  border: 1px solid #47616d;
+.toolbar select {
+  min-width: 0;
+  max-width: 470px;
+  width: min(37vw, 470px);
+  border: 1px solid #385563;
   background: #132d3a;
+  border-radius: 8px;
+  padding: 10px 12px;
   color: #edf4f5;
-  border-radius: 10px;
-  padding: 12px;
+  font: inherit;
   cursor: pointer;
 }
-.page button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.actions > a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 12px;
+  border: 1px solid #385563;
+  border-radius: 8px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.actions > a:last-child {
+  color: #b2e5da;
+  border-color: #285b5d;
 }
 .viewer {
-  overflow: auto;
-  max-height: 78dvh;
-  outline-offset: 4px;
-  background: white;
-  border-radius: 12px;
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: #081721;
+  border-radius: 10px;
 }
 .viewer img {
-  display: block;
-  width: 100%;
-  height: auto;
+  object-fit: contain;
+  object-position: center;
 }
-.zoom img {
-  width: 1600px;
-  max-width: none;
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 68px;
+  padding: 12px 0;
+}
+.footer > p {
+  font-size: 10px;
+  color: #829da9;
+  margin: 0;
+  line-height: 1.6;
 }
 .navigation {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 28px;
-  padding: 24px 0;
+  gap: 15px;
 }
-.navigation a,
-.cta {
+.navigation button,
+.navigation a {
   display: inline-flex;
-  padding: 14px 24px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  min-height: 40px;
+  border: 1px solid #3c5e6d;
+  background: #132d3a;
+  color: #edf4f5;
+  border-radius: 8px;
+  padding: 9px 15px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.navigation button:disabled {
+  opacity: 0.3;
+  cursor: not-allowed;
+}
+.navigation a {
   background: #a5e7d9;
-  color: #10382f !important;
-  border-radius: 10px;
+  color: #10382f;
+  border-color: transparent;
   font-weight: 650;
 }
-.note {
-  line-height: 1.7;
-  max-width: 80ch;
+.count {
+  min-width: 42px;
+  text-align: center;
+  color: #a5bfc8;
+  font-size: 12px;
+  white-space: nowrap;
 }
 .page :is(button, select, a):focus-visible {
   outline: 3px solid #ecbd63;
-  outline-offset: 4px;
+  outline-offset: 3px;
 }
 @media (max-width: 640px) {
-  .page {
-    padding: 0 16px 40px;
-  }
   .header {
-    flex-wrap: wrap;
-    padding: 18px 0;
-    min-height: 88px;
+    gap: 12px;
+    min-height: 70px;
+    padding: 10px 0;
   }
-  .header strong {
-    order: -1;
-    width: 100%;
+  .back span {
+    display: none;
+  }
+  .heading > span {
+    font-size: 8px;
+  }
+  .heading h1 {
+    font-size: 13px;
+  }
+  .source {
+    font-size: 10px;
+    gap: 4px;
+  }
+  .source > svg:first-child {
+    display: none;
   }
   .toolbar {
-    align-items: stretch;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 10px 0;
   }
   .toolbar label {
-    display: grid;
-    font-size: 12px;
+    width: 100%;
+    gap: 9px;
   }
   .toolbar select {
-    max-width: 200px;
+    flex: 1;
+    width: 100%;
+    max-width: none;
+    min-height: 40px;
+    font-size: 11px;
   }
-  .toolbar button {
-    font-size: 12px;
+  .actions {
+    width: 100%;
+    gap: 10px;
+    justify-content: space-between;
+  }
+  .actions > a {
+    min-height: 36px;
+    padding: 8px 10px;
+    font-size: 10px;
+  }
+  .footer {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 7px;
+    min-height: 0;
+    padding: 10px 0;
+  }
+  .footer > p {
+    text-align: center;
+    font-size: 9px;
+    order: 1;
   }
   .navigation {
     gap: 14px;
-    font-size: 13px;
+    justify-content: space-between;
   }
+  .navigation button,
   .navigation a {
-    padding: 12px;
+    min-height: 40px;
+    padding: 9px 12px;
+    font-size: 11px;
+  }
+  .viewer {
+    border-radius: 6px;
+  }
+}
+@media (max-height: 500px) and (min-width: 641px) {
+  .header {
+    min-height: 54px;
+    padding: 7px 0;
+  }
+  .heading > span {
+    display: none;
+  }
+  .heading h1 {
+    margin: 0;
+    font-size: 14px;
+  }
+  .toolbar {
+    padding: 6px 0;
+  }
+  .toolbar select {
+    padding: 7px 9px;
+  }
+  .footer {
+    min-height: 52px;
+    padding: 6px 0;
+  }
+  .navigation button,
+  .navigation a {
+    min-height: 34px;
+    padding: 6px 12px;
+  }
+  .footer > p span {
+    display: none;
   }
 }

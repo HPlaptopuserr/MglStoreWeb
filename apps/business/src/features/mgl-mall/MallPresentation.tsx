@@ -127,6 +127,19 @@ export function MallOverview() {
   );
   return (
     <MallShell>
+      <section
+        className={styles.overviewBanner}
+        aria-label="MGL MALL сүлжээний хамтын ажиллагаа"
+      >
+        <Image
+          src="/mgl-mall/network-partnership-banner.jpg"
+          width={1280}
+          height={720}
+          sizes="(max-width: 760px) calc(100vw - 40px), (max-width: 1500px) 92vw, 1372px"
+          priority
+          alt="Үйлдвэрлэгч, импортлогчдод: Нэг цэгээс эхэлж, олон салбарт хүрье. MGL MALL-д талбай худалдаж аваад тусдаа худалдагч авахгүйгээр нэгдсэн кассаар борлуулаарай. Гишүүд барааг MGL STORE-оос хямдралтай авах эсвэл урамшууллаа ашиглан онлайнаар захиалж хүргүүлнэ. Улаанбаатар, 21 аймагт 500,000 гишүүн, 29 MGL MALL, 1,000 MGL STORE байгуулах зорилттой. Хамтран ажиллах: 9511 4691, 8046 4848."
+        />
+      </section>
       <section className={styles.hero} aria-labelledby="mall-title">
         <div className={styles.heroCopy}>
           <span className={styles.eyebrow}>
@@ -177,7 +190,6 @@ export function MallOverview() {
               width={872}
               height={878}
               sizes="(max-width: 760px) 100vw, 50vw"
-              priority
               alt="MGL MALL — шар фасадтай худалдаа, үйлчилгээний төвийн гадна төрх болон зогсоолтой ерөнхий загвар зураг"
             />
             <figcaption>

@@ -20,12 +20,10 @@ export function ProjectEditorPreview({
   content,
   panel,
   selectedSectionId,
-  selectedPhotoId,
 }: {
   content: ProjectProgressContent;
   panel: ProjectEditorPanel;
   selectedSectionId: string | null;
-  selectedPhotoId: string | null;
 }) {
   const assets = { assetOrigin: companySiteOrigin, apiOrigin: API_BASE };
   if (panel === "overview")
@@ -97,10 +95,9 @@ export function ProjectEditorPreview({
       </div>
     );
   }
-  const selected = content.photos.find((photo) => photo.id === selectedPhotoId);
   return (
     <ProjectPresentationPhotos
-      content={{ ...content, photos: selected ? [selected] : content.photos }}
+      content={content}
       assets={assets}
       interactive={false}
     />
