@@ -29,6 +29,7 @@ import {
   type SupplyPosBinding,
   SUPPLY_UNITS,
   type SupplyMonthResponse,
+  type SupplyMonth,
   type SupplyUnit,
 } from "@mgl/types";
 import { useOrg } from "@/components/org/OrgContext";
@@ -126,6 +127,8 @@ function MonthlySupplyContent() {
   );
   const [reload, setReload] = useState(0);
   const [error, setError] = useState("");
+  const [pendingCarry, setPendingCarry] =
+    useState<SupplyMonth["pendingCarry"]>();
   const [notice, setNotice] = useState("");
   const [autoSaving, setAutoSaving] = useState(false);
   const [identityEditing, setIdentityEditing] = useState(false);
@@ -219,6 +222,7 @@ function MonthlySupplyContent() {
           );
         }
         setMaterials(backup?.materials ?? toSupplyDraft(data.data.materials));
+        setPendingCarry(data.data.pendingCarry);
         setPosBindings(backup?.posBindings ?? data.data.posBindings ?? []);
         setPosSources(data.posSources ?? []);
         setUncapturedSaleLines(data.uncapturedSaleLines ?? 0);
@@ -375,6 +379,7 @@ function MonthlySupplyContent() {
       currentVersion.current = data.version;
       setVersion(data.version);
       setUpdatedAt(data.updatedAt);
+      setPendingCarry(data.data.pendingCarry);
       setPosSources(data.posSources ?? []);
       setUncapturedSaleLines(data.uncapturedSaleLines ?? 0);
       // Preserve newer keystrokes and keep the editor/dialog open when a save finishes.
@@ -471,8 +476,9 @@ function MonthlySupplyContent() {
           </p>
           <p className="mt-1 max-w-3xl text-xs leading-5 text-slate-500">
             Шинэ сарын бүртгэлийг нээхэд өмнөх сарын эцсийн үлдэгдэл автоматаар
-            эхний үлдэгдэл болно. Бүртгэлтэй сарын мэдээллийг дарж өөрчлөхгүй.
-            Ирээдүйн сарын үлдэгдэл тухайн сар эхлэхэд шилжинэ.
+            эхний үлдэгдэл болно. Өмнөх сарын тооцоо дутуу байсан ч шинэ сарын
+            орлого, зарцуулалтаа бүртгэж болно. Ирээдүйн сарын үлдэгдэл тухайн
+            сар эхлэхэд шилжинэ.
           </p>
         </div>
         <div className="flex flex-wrap items-end gap-3">
@@ -511,6 +517,17 @@ function MonthlySupplyContent() {
           className="rounded-xl bg-rose-50 p-4 text-sm text-rose-800"
         >
           {error}
+        </p>
+      )}
+      {loaded && !loading && pendingCarry && (
+        <p
+          role="status"
+          className="rounded-xl bg-amber-50 p-4 text-sm text-amber-900"
+        >
+          {pendingCarry.message} Энэ сарын орлого, зарцуулалтаа бүртгэж болно.
+          Эхний үлдэгдэл хараахан шилжээгүй тул үлдэгдэл, өртгийн тооцоо түр
+          дүнтэй байна. Өмнөх сарын алдааг зассаны дараа дахин ачаалахад эхний
+          үлдэгдэл шилжинэ.
         </p>
       )}
       {notice && (
@@ -745,7 +762,7 @@ function MonthlySupplyContent() {
                         <td className="w-32">
                           <input
                             aria-label={`${itemIndex + 1}. Эхний үлдэгдэл (${unitLabels[item.unit]})`}
-                            disabled={!editing}
+                            disabled={!editing || Boolean(pendingCarry)}
                             type="number"
                             min="0"
                             step={item.unit === "pcs" ? "1" : "0.000001"}
@@ -765,7 +782,7 @@ function MonthlySupplyContent() {
                             type="number"
                             min="0"
                             step="0.01"
-                            disabled={!editing}
+                            disabled={!editing || Boolean(pendingCarry)}
                             placeholder={`₮/${unitLabels[item.unit]}`}
                             value={item.openingUnitPrice ?? ""}
                             onChange={(event) =>

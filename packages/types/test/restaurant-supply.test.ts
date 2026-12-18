@@ -200,3 +200,22 @@ test("unknown opening prices stay unknown and explicit free prices remain zero",
     );
   }
 });
+
+test("pending carry metadata survives validation and cannot reference the same or a later month", () => {
+  const pendingCarry = {
+    fromMonth: "2026-10",
+    message: "Өмнөх сарын тооцоо дутуу",
+  };
+  const parsed = parseSupplyMonth("2026-11", { ...data(), pendingCarry });
+  assert.ok(parsed.ok);
+  assert.deepEqual(parsed.value.pendingCarry, pendingCarry);
+  for (const fromMonth of ["2026-11", "2026-12", "invalid"]) {
+    assert.equal(
+      parseSupplyMonth("2026-11", {
+        ...data(),
+        pendingCarry: { ...pendingCarry, fromMonth },
+      }).ok,
+      false,
+    );
+  }
+});

@@ -10,6 +10,7 @@ type Reader = Pick<
   Prisma.TransactionClient,
   "posSaleRecipeSnapshot" | "posSaleLine"
 >;
+export class SupplyPosDataError extends Error {}
 /** Completed sales count once. Voided sales disappear from the same query, restoring recipe balances. */
 export async function readSupplyPosSources(
   db: Reader,
@@ -40,7 +41,9 @@ export async function readSupplyPosSources(
   const posSources: RecipeSaleSource[] = groups.map((group) => {
     const parsed = parseProductRecipe(group.recipe);
     if (!parsed.ok)
-      throw new Error(`Invalid POS recipe snapshot: ${group.productId}`);
+      throw new SupplyPosDataError(
+        `Invalid POS recipe snapshot: ${group.productId}`,
+      );
     return {
       productId: group.productId,
       productName: group.productName,
@@ -58,7 +61,7 @@ function parseSnapshotBindings(
 ): SupplyPosBinding[] | null {
   if (value === null) return null;
   if (!Array.isArray(value))
-    throw new Error("Invalid recipe material snapshot");
+    throw new SupplyPosDataError("Invalid recipe material snapshot");
   return value.map((item) => {
     if (
       !item ||
@@ -72,7 +75,7 @@ function parseSnapshotBindings(
       typeof item.materialId !== "string" ||
       (item.unit !== "kg" && item.unit !== "l" && item.unit !== "pcs")
     )
-      throw new Error("Invalid recipe material snapshot");
+      throw new SupplyPosDataError("Invalid recipe material snapshot");
     return {
       productId: item.productId,
       ingredientIndex: item.ingredientIndex,

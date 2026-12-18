@@ -170,7 +170,7 @@ beforeEach(() => {
         updatedAt: new Date("2026-11-08T00:00:00Z"),
       };
       saved.set(input.create.month, record);
-      return record;
+      return { ...record, month: input.create.month };
     },
   );
   stub(
@@ -341,18 +341,24 @@ test("future months are not seeded with an unfinished current month's balance", 
   );
 });
 
-test("negative balances and uncaptured recipe usage block rollover instead of losing stock", async () => {
+test("negative balances and uncaptured recipe usage leave openings pending without blocking the new month", async () => {
   const negative = structuredClone(data);
   negative.materials[0].usages[0].quantity = 151;
   saved.set("2026-11", { data: negative, version: 1, updatedAt: new Date() });
   let response = await fetch(url("2026-12"), { headers });
-  assert.equal(response.status, 409);
-  assert.equal(saved.has("2026-12"), false);
+  assert.equal(response.status, 200);
+  let result = await response.json();
+  assert.equal(result.data.pendingCarry.fromMonth, "2026-11");
+  assert.equal(result.data.materials[0].openingQuantity, 0);
+  assert.match(result.data.pendingCarry.message, /сөрөг/);
+  saved.delete("2026-12");
   saved.set("2026-11", { data, version: 1, updatedAt: new Date() });
   stub(prisma.posSaleLine, "count", async () => 1);
   response = await fetch(url("2026-12"), { headers });
-  assert.equal(response.status, 409);
-  assert.equal(saved.has("2026-12"), false);
+  assert.equal(response.status, 200);
+  result = await response.json();
+  assert.match(result.data.pendingCarry.message, /жорын/);
+  assert.equal(result.data.materials[0].openingQuantity, 0);
 });
 
 test("foreign product references and dates outside the selected month are rejected", async () => {
@@ -731,7 +737,7 @@ test("POS sales made before opening the new month's screen are linked before tot
   assert.equal(result.summary[0].remainingQuantity, 19.6);
 });
 
-test("a failure in an intervening month rolls back all automatically created months", async () => {
+test("an incomplete intervening month keeps subsequent months accessible with pending openings", async () => {
   const source = structuredClone(data);
   source.materials[0].receipts[0].date = "2026-09-01";
   source.materials[0].usages[0].date = "2026-09-02";
@@ -744,6 +750,278 @@ test("a failure in an intervening month rolls back all automatically created mon
         ? 1
         : 0,
   );
-  assert.equal((await fetch(url("2026-12"), { headers })).status, 409);
-  assert.deepEqual([...saved.keys()], ["2026-09"]);
+  assert.equal((await fetch(url("2026-12"), { headers })).status, 200);
+  assert.deepEqual(
+    [...saved.keys()],
+    ["2026-09", "2026-10", "2026-11", "2026-12"],
+  );
+  assert.equal(saved.get("2026-12")?.data.pendingCarry?.fromMonth, "2026-11");
+});
+
+test("pending carry survives saves and finalizes once without replacing new receipts or usages", async () => {
+  saved.set("2026-11", { data, version: 1, updatedAt: new Date() });
+  let incomplete = true;
+  stub(prisma.posSaleLine, "count", async () => (incomplete ? 1 : 0));
+  const initial = await (await fetch(url("2026-12"), { headers })).json();
+  const draft: SupplyMonth = structuredClone(initial.data);
+  // Older clients omit server carry metadata; saving must preserve it.
+  delete draft.pendingCarry;
+  draft.materials[0].receipts = [
+    {
+      id: "dec-r",
+      date: "2026-12-02",
+      quantity: 10,
+      unitPrice: 12000,
+      supplier: "",
+    },
+  ];
+  draft.materials[0].usages = [
+    {
+      id: "dec-u",
+      date: "2026-12-03",
+      quantity: 2,
+      productId: null,
+      dishName: "Хоол",
+    },
+  ];
+  draft.materials.push({
+    id: "salt",
+    name: "Давс",
+    unit: "kg",
+    openingQuantity: 0,
+    receipts: [],
+    usages: [],
+  });
+  const response = await put(
+    { data: draft, expectedVersion: initial.version },
+    "2026-12",
+  );
+  assert.equal(response.status, 200);
+  const pending = await response.json();
+  assert.equal(pending.data.pendingCarry.fromMonth, "2026-11");
+  assert.equal(pending.summary[0].remainingQuantity, 8);
+  incomplete = false;
+  const finalized = await (await fetch(url("2026-12"), { headers })).json();
+  assert.equal(finalized.data.pendingCarry, undefined);
+  assert.equal(finalized.data.materials[0].openingQuantity, 20);
+  assert.equal(finalized.data.materials[0].openingUnitPrice, 10000);
+  assert.deepEqual(
+    finalized.data.materials[0].receipts,
+    draft.materials[0].receipts,
+  );
+  assert.deepEqual(
+    finalized.data.materials[0].usages,
+    draft.materials[0].usages,
+  );
+  assert.equal(finalized.data.materials[1].id, "salt");
+  assert.equal(finalized.summary[0].remainingQuantity, 28);
+  assert.equal(finalized.version, pending.version + 1);
+  const again = await (await fetch(url("2026-12"), { headers })).json();
+  assert.deepEqual(again, finalized);
+  // A stale editor cannot replace the finalized opening with provisional zero.
+  assert.equal(
+    (await put({ data: draft, expectedVersion: pending.version }, "2026-12"))
+      .status,
+    409,
+  );
+});
+
+test("pending openings cannot be manually changed or forged by clients", async () => {
+  saved.set("2026-11", { data, version: 1, updatedAt: new Date() });
+  stub(prisma.posSaleLine, "count", async () => 1);
+  const initial = await (await fetch(url("2026-12"), { headers })).json();
+  initial.data.materials[0].openingQuantity = 999;
+  delete initial.data.pendingCarry;
+  assert.equal(
+    (
+      await put(
+        { data: initial.data, expectedVersion: initial.version },
+        "2026-12",
+      )
+    ).status,
+    409,
+  );
+  assert.equal(saved.get("2026-12")?.data.materials[0].openingQuantity, 0);
+  assert.ok(saved.get("2026-12")?.data.pendingCarry);
+});
+
+test("pending skipped months finalize in sequence after the earlier error is corrected", async () => {
+  const source = structuredClone(data);
+  source.materials[0].receipts[0].date = "2026-09-01";
+  source.materials[0].usages[0].date = "2026-09-02";
+  saved.set("2026-09", { data: source, version: 1, updatedAt: new Date() });
+  let incomplete = true;
+  stub(prisma.posSaleLine, "count", async () => (incomplete ? 1 : 0));
+  assert.equal((await fetch(url("2026-12"), { headers })).status, 200);
+  assert.ok(saved.get("2026-12")?.data.pendingCarry);
+  incomplete = false;
+  const finalized = await (await fetch(url("2026-12"), { headers })).json();
+  assert.equal(finalized.data.pendingCarry, undefined);
+  assert.equal(finalized.data.materials[0].openingQuantity, 20);
+  for (const month of ["2026-10", "2026-11", "2026-12"]) {
+    assert.equal(saved.get(month)?.data.pendingCarry, undefined);
+    assert.equal(saved.get(month)?.data.materials[0].openingQuantity, 20);
+  }
+});
+
+test("unmapped prior-month recipe snapshots do not block receiving stock in the new month", async () => {
+  saved.set("2026-11", { data, version: 1, updatedAt: new Date() });
+  stub(
+    prisma.posSaleRecipeSnapshot,
+    "groupBy",
+    async (input: {
+      where: {
+        bindings?: unknown;
+        saleLine: { sale: { createdAt: { gte: Date } } };
+      };
+    }) => {
+      if (
+        input.where.bindings ||
+        input.where.saleLine.sale.createdAt.gte.toISOString() !==
+          "2026-10-31T16:00:00.000Z"
+      )
+        return [];
+      return [
+        {
+          productId: "food",
+          productName: "Бууз",
+          recipeVersion: 1,
+          recipe: {
+            kind: "FOOD",
+            yieldQuantity: 1,
+            servingLabel: "1 порц",
+            laborCost: 0,
+            overheadCost: 0,
+            instructions: "",
+            ingredients: [
+              {
+                name: "Мах",
+                quantity: 200,
+                unit: "g",
+                packageQuantity: 1,
+                packageUnit: "kg",
+                packagePrice: null,
+              },
+            ],
+          },
+          bindings: null,
+          _sum: { servings: 2 },
+        },
+      ];
+    },
+  );
+  const response = await fetch(url("2026-12"), { headers });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.match(result.data.pendingCarry.message, /жорын/);
+  result.data.materials[0].receipts = [
+    {
+      id: "new-r",
+      date: "2026-12-01",
+      quantity: 5,
+      unitPrice: 10000,
+      supplier: "",
+    },
+  ];
+  const received = await put(
+    { data: result.data, expectedVersion: result.version },
+    "2026-12",
+  );
+  assert.equal(received.status, 200);
+  assert.equal((await received.json()).summary[0].receivedQuantity, 5);
+});
+
+test("a malformed previous month leaves the new month editable", async () => {
+  saved.set("2026-11", {
+    data: { materials: [] },
+    version: 1,
+    updatedAt: new Date(),
+  });
+  // Simulate legacy persisted JSON that no longer passes domain validation.
+  Reflect.set(saved.get("2026-11")!.data, "materials", null);
+  const response = await fetch(url("2026-12"), { headers });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.data.pendingCarry.fromMonth, "2026-11");
+  result.data.materials = [
+    {
+      id: "salt",
+      name: "Давс",
+      unit: "kg",
+      openingQuantity: 0,
+      receipts: [
+        {
+          id: "salt-r",
+          date: "2026-12-01",
+          quantity: 5,
+          unitPrice: 2000,
+          supplier: "",
+        },
+      ],
+      usages: [],
+    },
+  ];
+  assert.equal(
+    (
+      await put(
+        { data: result.data, expectedVersion: result.version },
+        "2026-12",
+      )
+    ).status,
+    200,
+  );
+});
+
+test("invalid prior-month POS snapshot data leaves the next month's opening pending", async () => {
+  saved.set("2026-11", { data, version: 1, updatedAt: new Date() });
+  stub(
+    prisma.posSaleRecipeSnapshot,
+    "groupBy",
+    async (input: {
+      where: {
+        bindings?: unknown;
+        saleLine: { sale: { createdAt: { gte: Date } } };
+      };
+    }) => {
+      if (
+        input.where.bindings ||
+        input.where.saleLine.sale.createdAt.gte.toISOString() !==
+          "2026-10-31T16:00:00.000Z"
+      )
+        return [];
+      return [
+        {
+          productId: "food",
+          recipe: {},
+          bindings: null,
+          _sum: { servings: 1 },
+        },
+      ];
+    },
+  );
+  const response = await fetch(url("2026-12"), { headers });
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.match(result.data.pendingCarry.message, /жорын мэдээлэл буруу/);
+  assert.equal(result.data.materials[0].openingQuantity, 0);
+});
+
+test("database failures remain errors and roll back month initialization", async () => {
+  saved.set("2026-11", { data, version: 1, updatedAt: new Date() });
+  stub(prisma.posSaleLine, "count", async () => {
+    throw new Error("database unavailable");
+  });
+  await assert.rejects(
+    () =>
+      prisma.$transaction((tx) =>
+        ensureSupplyMonth(
+          tx,
+          "store",
+          "2026-12",
+          new Date("2026-12-18T00:00:00Z"),
+        ),
+      ),
+    /database unavailable/,
+  );
+  assert.equal(saved.has("2026-12"), false);
 });

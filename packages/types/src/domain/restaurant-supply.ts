@@ -32,6 +32,7 @@ export type SupplyMaterial = {
 export type SupplyMonth = {
   materials: SupplyMaterial[];
   posBindings?: SupplyPosBinding[];
+  pendingCarry?: { fromMonth: string; message: string };
 };
 export type MaterialSupplySummary = {
   unitCost: number | null;
@@ -102,6 +103,21 @@ export function parseSupplyMonth(
         "Сар эсвэл хангамжийн мэдээлэл буруу байна (100 хүртэл түүхий эд)",
     };
   const ids = new Set<string>();
+  let pendingCarry: SupplyMonth["pendingCarry"];
+  if (value.pendingCarry !== undefined) {
+    const pending = value.pendingCarry;
+    if (
+      !record(pending) ||
+      !isSupplyMonth(pending.fromMonth) ||
+      pending.fromMonth >= month ||
+      !text(pending.message, 1000)
+    )
+      return {
+        ok: false,
+        message: "Эхний үлдэгдлийн шилжүүлгийн мэдээлэл буруу байна",
+      };
+    pendingCarry = { fromMonth: pending.fromMonth, message: pending.message };
+  }
   const names = new Set<string>();
   let entries = 0;
   const takeId = (id: unknown): id is string => {
@@ -307,6 +323,7 @@ export function parseSupplyMonth(
     value: {
       materials,
       ...(value.posBindings === undefined ? {} : { posBindings }),
+      ...(pendingCarry ? { pendingCarry } : {}),
     },
   };
 }

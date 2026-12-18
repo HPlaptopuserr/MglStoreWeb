@@ -3,9 +3,13 @@ import {
   analyzePosRecipeConsumption,
   parseSupplyMonth,
   summarizeSupplyMonth,
+  type SupplyMonth,
 } from "@mgl/types";
 import { bindPendingRecipeSnapshots } from "./pos-recipe-snapshot.service";
-import { readSupplyPosSources } from "./supply-pos-consumption.service";
+import {
+  readSupplyPosSources,
+  SupplyPosDataError,
+} from "./supply-pos-consumption.service";
 
 export class SupplyCarryConflict extends Error {}
 
@@ -30,79 +34,187 @@ const businessMonth = (now: Date) => {
   return `${parts.find((part) => part.type === "year")?.value}-${parts.find((part) => part.type === "month")?.value}`;
 };
 
+type StoredMonth = {
+  month: string;
+  data: Prisma.JsonValue;
+  version: number;
+  updatedAt: Date;
+};
+
+function supplyJson(data: SupplyMonth): Prisma.InputJsonObject {
+  return {
+    materials: data.materials.map((item) => ({
+      ...item,
+      receipts: item.receipts.map((row) => ({ ...row })),
+      usages: item.usages.map((row) => ({ ...row })),
+    })),
+    ...(data.posBindings
+      ? { posBindings: data.posBindings.map((binding) => ({ ...binding })) }
+      : {}),
+    ...(data.pendingCarry ? { pendingCarry: { ...data.pendingCarry } } : {}),
+  };
+}
+
+async function carryData(
+  tx: Prisma.TransactionClient,
+  organizationId: string,
+  previous: StoredMonth,
+): Promise<SupplyMonth> {
+  const parsed = parseSupplyMonth(previous.month, previous.data);
+  let message = `${previous.month} сарын материалын бүртгэл буруу байна.`;
+  try {
+    if (parsed.ok) {
+      message = parsed.value.pendingCarry?.message ?? "";
+      if (!message) {
+        const pos = await readSupplyPosSources(
+          tx,
+          organizationId,
+          previous.month,
+        );
+        const analysis = analyzePosRecipeConsumption(
+          parsed.value.materials,
+          parsed.value.posBindings ?? [],
+          pos.posSources,
+        );
+        if (analysis.issues.length || pos.uncapturedSaleLines) {
+          message = `${previous.month} сарын жорын зарцуулалтын тооцоо дутуу байна. Өмнөх сарын орцын холбоосыг шалгана уу.`;
+        } else {
+          const summary = summarizeSupplyMonth(
+            parsed.value,
+            analysis.consumptions,
+          );
+          if (summary.some((item) => item.remainingQuantity < 0)) {
+            message = `${previous.month} сарын сөрөг үлдэгдлийг засна уу.`;
+          } else {
+            return {
+              materials: summary.map((item) => ({
+                id: item.id,
+                name: item.name,
+                unit: item.unit,
+                openingQuantity: item.remainingQuantity,
+                openingUnitPrice:
+                  item.unitCost === null
+                    ? null
+                    : Math.round(item.unitCost * 100) / 100,
+                receipts: [],
+                usages: [],
+              })),
+              ...(parsed.value.posBindings
+                ? { posBindings: parsed.value.posBindings }
+                : {}),
+            };
+          }
+        }
+      }
+    }
+  } catch (error) {
+    if (!(error instanceof SupplyPosDataError)) throw error;
+    message = `${previous.month} сарын борлуулалтын жорын мэдээлэл буруу байна.`;
+  }
+  // Keep material identities available for new receipts and recipe snapshots.
+  // Zero is provisional here; pendingCarry prevents it becoming a final opening.
+  return {
+    materials: parsed.ok
+      ? parsed.value.materials.map((item) => ({
+          id: item.id,
+          name: item.name,
+          unit: item.unit,
+          openingQuantity: 0,
+          openingUnitPrice: null,
+          receipts: [],
+          usages: [],
+        }))
+      : [],
+    ...(parsed.ok && parsed.value.posBindings
+      ? { posBindings: parsed.value.posBindings }
+      : {}),
+    pendingCarry: { fromMonth: previous.month, message },
+  };
+}
+
 /** Caller holds the Organization row lock, shared with monthly saves and POS sales.
- * Initialize missing months once. Existing months, including manually saved openings,
- * are never overwritten. Future months wait until the business month begins. */
+ * Pending openings can be finalized later without replacing receipts or usages.
+ * Existing finalized months, including manual openings, are never overwritten. */
 export async function ensureSupplyMonth(
   tx: Prisma.TransactionClient,
   organizationId: string,
   month: string,
   now = new Date(),
-) {
+): Promise<StoredMonth | null> {
   const current = await tx.restaurantSupplyMonth.findUnique({
     where: { organizationId_month: { organizationId, month } },
     select,
   });
-  if (current || month > businessMonth(now)) return current;
-
+  if (month > businessMonth(now)) return current;
+  if (current) {
+    const parsed = parseSupplyMonth(month, current.data);
+    if (!parsed.ok || !parsed.value.pendingCarry) return current;
+    const previous = await ensureSupplyMonth(
+      tx,
+      organizationId,
+      parsed.value.pendingCarry.fromMonth,
+      now,
+    );
+    if (!previous) return current;
+    const carried = await carryData(tx, organizationId, previous);
+    if (carried.pendingCarry) return current;
+    const existing = new Map(
+      parsed.value.materials.map((item) => [item.id, item]),
+    );
+    const merged: SupplyMonth = {
+      materials: carried.materials.map((opening) => {
+        const item = existing.get(opening.id);
+        return item
+          ? {
+              ...item,
+              openingQuantity: opening.openingQuantity,
+              openingUnitPrice: opening.openingUnitPrice,
+            }
+          : opening;
+      }),
+      posBindings: parsed.value.posBindings ?? carried.posBindings,
+    };
+    const carriedIds = new Set(carried.materials.map((item) => item.id));
+    merged.materials.push(
+      ...parsed.value.materials.filter((item) => !carriedIds.has(item.id)),
+    );
+    // Never attach an opening to a different material identity or drop new entries.
+    if (
+      carried.materials.some((item) => {
+        const stored = existing.get(item.id);
+        return (
+          stored && (stored.name !== item.name || stored.unit !== item.unit)
+        );
+      }) ||
+      !parseSupplyMonth(month, merged).ok
+    )
+      return current;
+    const json = supplyJson(merged);
+    const stored = await tx.restaurantSupplyMonth.upsert({
+      where: { organizationId_month: { organizationId, month } },
+      create: { organizationId, month, data: json },
+      update: { data: json, version: { increment: 1 } },
+      select,
+    });
+    await bindPendingRecipeSnapshots(tx, organizationId, month, merged);
+    return stored;
+  }
   let previous = await tx.restaurantSupplyMonth.findFirst({
     where: { organizationId, month: { lt: month } },
     orderBy: { month: "desc" },
     select,
   });
   if (!previous) return null;
-
-  // Fill skipped months in order so sales during those months consume the carried stock.
+  previous =
+    (await ensureSupplyMonth(tx, organizationId, previous.month, now)) ??
+    previous;
   while (previous.month < month) {
-    const parsed = parseSupplyMonth(previous.month, previous.data);
-    if (!parsed.ok)
-      throw new SupplyCarryConflict(
-        `${previous.month} сарын материалын бүртгэл буруу байна.`,
-      );
-    const pos = await readSupplyPosSources(tx, organizationId, previous.month);
-    const analysis = analyzePosRecipeConsumption(
-      parsed.value.materials,
-      parsed.value.posBindings ?? [],
-      pos.posSources,
-    );
-    if (analysis.issues.length || pos.uncapturedSaleLines) {
-      throw new SupplyCarryConflict(
-        `${previous.month} сарын жорын зарцуулалтын тооцоо дутуу байна. Өмнөх сарын орцын холбоосыг шалгана уу.`,
-      );
-    }
-    const summary = summarizeSupplyMonth(parsed.value, analysis.consumptions);
-    if (summary.some((item) => item.remainingQuantity < 0)) {
-      throw new SupplyCarryConflict(
-        `${previous.month} сарын сөрөг үлдэгдлийг зассаны дараа дараагийн сарын эхний үлдэгдэл автоматаар шилжинэ.`,
-      );
-    }
     const next = nextMonth(previous.month);
-    const data = {
-      materials: summary.map((item) => ({
-        id: item.id,
-        name: item.name,
-        unit: item.unit,
-        openingQuantity: item.remainingQuantity,
-        openingUnitPrice:
-          item.unitCost === null ? null : Math.round(item.unitCost * 100) / 100,
-        receipts: [],
-        usages: [],
-      })),
-      ...(parsed.value.posBindings
-        ? {
-            posBindings: parsed.value.posBindings.map((binding) => ({
-              ...binding,
-            })),
-          }
-        : {}),
-    };
+    const data = await carryData(tx, organizationId, previous);
     const valid = parseSupplyMonth(next, data);
-    if (!valid.ok)
-      throw new SupplyCarryConflict(
-        `${previous.month} сарын үлдэгдлийг шилжүүлэх боломжгүй: ${valid.message}`,
-      );
+    if (!valid.ok) throw new SupplyCarryConflict(valid.message);
     previous = await tx.restaurantSupplyMonth.create({
-      data: { organizationId, month: next, data },
+      data: { organizationId, month: next, data: supplyJson(valid.value) },
       select,
     });
     await bindPendingRecipeSnapshots(tx, organizationId, next, valid.value);

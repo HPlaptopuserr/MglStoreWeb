@@ -153,7 +153,8 @@ router.put(
           .json({ message: "Мэдээллийн хувилбар буруу байна" });
       const parsed = parseSupplyMonth(month, body.data);
       if (!parsed.ok) return res.status(400).json({ message: parsed.message });
-      let data = parsed.value;
+      // Carry state belongs to the server; clients cannot clear or invent it.
+      let data: SupplyMonth = { ...parsed.value, pendingCarry: undefined };
       const result = await prisma.$transaction(
         async (tx) => {
           await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${organizationId} FOR UPDATE`;
@@ -175,8 +176,19 @@ router.put(
             const previousMaterials = new Map(
               old.value.materials.map((material) => [material.id, material]),
             );
+            data.pendingCarry = old.value.pendingCarry;
             for (const material of data.materials) {
               const previous = previousMaterials.get(material.id);
+              if (
+                old.value.pendingCarry &&
+                (material.openingQuantity !==
+                  (previous?.openingQuantity ?? 0) ||
+                  (material.openingUnitPrice ?? null) !==
+                    (previous?.openingUnitPrice ?? null))
+              )
+                throw new SupplyConflict(
+                  "Өмнөх сарын тооцоо дуусахад эхний үлдэгдэл шилжинэ. Орлого, зарцуулалтаа бүртгэж болно.",
+                );
               if (
                 material.openingUnitPrice === undefined &&
                 previous?.openingUnitPrice !== undefined
@@ -252,6 +264,9 @@ router.put(
               );
           }
           const json: Prisma.InputJsonObject = {
+            ...(data.pendingCarry
+              ? { pendingCarry: { ...data.pendingCarry } }
+              : {}),
             ...(data.posBindings === undefined
               ? {}
               : {
