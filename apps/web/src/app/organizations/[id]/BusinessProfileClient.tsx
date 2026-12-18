@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import type {
   OrganizationDetailData,
@@ -48,6 +48,8 @@ import { InvestorRingWrapper } from "@/components/atoms/InvestorRingWrapper";
 import { ServiceDetailOverlay } from "@/app/services/_components/ServiceDetailOverlay";
 import { formatOrganizationRating } from "@/lib/organization-presentation";
 import { StorefrontProductCard } from "./_components/StorefrontProductCard";
+import { canManageStorefrontProducts } from "./_components/storefront-product-permissions";
+import { ProductDeleteDialog } from "@/components/organisms/commerce/ProductDeleteDialog";
 import { StoreUtilityBar } from "@/components/organisms/layouts/StoreUtilityBar";
 import { useAuth } from "@/lib/auth-context";
 import {
@@ -1374,10 +1376,12 @@ function StorefrontCatalog({
   products,
   search,
   onSearchChange,
+  onDelete,
 }: {
   products: ProductItem[];
   search: string;
   onSearchChange: (value: string) => void;
+  onDelete?: (product: ProductItem) => void;
 }) {
   const [category, setCategory] = useState("all");
   const [sort, setSort] = useState<"default" | "newest" | "price">("default");
@@ -1512,7 +1516,11 @@ function StorefrontCatalog({
         ) : (
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7">
             {renderedProducts.map((product) => (
-              <StorefrontProductCard key={product.id} product={product} />
+              <StorefrontProductCard
+                key={product.id}
+                product={product}
+                onDelete={onDelete ? () => onDelete(product) : undefined}
+              />
             ))}
           </div>
         )}
@@ -1612,10 +1620,29 @@ function StickyStoreHeader({
 
 /* ─── Root ──────────────────────────────────────────────────── */
 export default function BusinessProfileClient({
-  data,
+  data: initialData,
 }: {
   data: OrganizationDetailData;
 }) {
+  const { user } = useAuth();
+  const router = useRouter();
+  const [deletedProductIds, setDeletedProductIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [productToDelete, setProductToDelete] = useState<ProductItem | null>(
+    null,
+  );
+  const [deleteMessage, setDeleteMessage] = useState("");
+  const data = useMemo(
+    () => ({
+      ...initialData,
+      products: initialData.products.filter(
+        (product) => !deletedProductIds.has(product.id),
+      ),
+    }),
+    [initialData, deletedProductIds],
+  );
+  const canManageProducts = canManageStorefrontProducts(user, data.id);
   const headerSentinelRef = useRef<HTMLDivElement>(null);
   const [showStickyHeader, setShowStickyHeader] = useState(false);
   const [storeSearch, setStoreSearch] = useState("");
@@ -1647,12 +1674,36 @@ export default function BusinessProfileClient({
         <div ref={headerSentinelRef}>
           <StorefrontHeader data={data} />
         </div>
+        {deleteMessage && (
+          <p
+            role="status"
+            className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm font-semibold text-emerald-700"
+          >
+            {deleteMessage}
+          </p>
+        )}
         <StorefrontCatalog
           products={data.products as ProductItem[]}
           search={storeSearch}
           onSearchChange={setStoreSearch}
+          onDelete={canManageProducts ? setProductToDelete : undefined}
         />
       </div>
+      {canManageProducts && productToDelete && (
+        <ProductDeleteDialog
+          key={productToDelete.id}
+          product={{ id: productToDelete.id, name: productToDelete.title }}
+          onClose={() => setProductToDelete(null)}
+          onDeleted={() => {
+            setDeletedProductIds((current) =>
+              new Set(current).add(productToDelete.id),
+            );
+            setDeleteMessage(`“${productToDelete.title}” бараа устгагдлаа.`);
+            setProductToDelete(null);
+            router.refresh();
+          }}
+        />
+      )}
 
       {/* Mobile sticky contact */}
       {data.info.phone && (

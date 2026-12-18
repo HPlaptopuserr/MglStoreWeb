@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { Heart, ShoppingCart, Star } from "lucide-react";
+import { Heart, ShoppingCart, Star, Trash2 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import {
   resolveMarketplacePricingAudience,
@@ -30,6 +30,7 @@ export interface StorefrontProductCardData {
 
 interface StorefrontProductCardProps {
   product: StorefrontProductCardData;
+  onDelete?: () => void;
 }
 
 function formatPrice(price: number) {
@@ -41,7 +42,10 @@ function getDiscountPercent(price: number, originalPrice?: number | null) {
   return Math.round(((originalPrice - price) / originalPrice) * 100);
 }
 
-export function StorefrontProductCard({ product }: StorefrontProductCardProps) {
+export function StorefrontProductCard({
+  product,
+  onDelete,
+}: StorefrontProductCardProps) {
   const { user } = useAuth();
   const pricing = resolveMemberPricing(
     product.price,
@@ -180,6 +184,19 @@ export function StorefrontProductCard({ product }: StorefrontProductCardProps) {
           )}
         </div>
       </Link>
+      {onDelete && (
+        <div className="border-t border-slate-100 p-2">
+          <button
+            type="button"
+            onClick={onDelete}
+            aria-label={`${product.title} устгах`}
+            className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-rose-50 px-3 text-xs font-bold text-rose-600 transition hover:bg-rose-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-rose-500"
+          >
+            <Trash2 className="h-4 w-4" aria-hidden="true" />
+            Устгах
+          </button>
+        </div>
+      )}
     </article>
   );
 }
