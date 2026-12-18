@@ -46,7 +46,7 @@ export const mapBlocks: readonly MapBlock[] = [
   { key: "B01", label: "B01", x: 20, y: 51 },
   { key: "B02", label: "B02", x: 29, y: 34 },
   { key: "B03", label: "B03", x: 36, y: 21 },
-  { key: "B04", label: "Mgl Plaza", x: 40, y: 44 },
+  { key: "B04", label: "Mgl Plaza", x: 42, y: 57 },
   { key: "B05", label: "B05", x: 50, y: 54 },
   { key: "B06", label: "B06", x: 57, y: 44 },
   { key: "B07", label: "B07", x: 63, y: 37 },
