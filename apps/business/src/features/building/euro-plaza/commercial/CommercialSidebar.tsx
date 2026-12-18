@@ -1,7 +1,7 @@
 "use client";
 
 import { Download, MousePointer2, X, Phone, Clock3 } from "lucide-react";
-import { salesPhones } from "../content";
+import { firstFloorAvailability, salesPhones } from "../content";
 import { commercialPricePerM2, money, type MallFloor } from "./model";
 
 interface Props {
@@ -30,10 +30,16 @@ export function CommercialSidebar({
         <span>ТАНЫ БИЗНЕСИЙН ШИНЭ ХАЯГ</span>
         <h3>{floor?.name ?? "1-р давхар"}</h3>
         <p>{floor ? floor.subtitle : "Худалдаа, үйлчилгээний төлөвлөлт"}</p>
-        <div className="mall-unit-price">
-          <span>1 м²-ийн үнэ</span>
-          <strong>{money(commercialPricePerM2)}</strong>
-        </div>
+        {floor ? (
+          <div className="mall-unit-price">
+            <span>1 м²-ийн үнэ</span>
+            <strong>{money(commercialPricePerM2)}</strong>
+          </div>
+        ) : (
+          <p className="mall-unavailable" role="status">
+            {firstFloorAvailability}
+          </p>
+        )}
       </div>
       <div className="mall-panel">
         {!floor ? (

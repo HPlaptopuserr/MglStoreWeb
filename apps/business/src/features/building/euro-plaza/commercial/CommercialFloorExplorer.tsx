@@ -132,6 +132,7 @@ export default function CommercialFloorExplorer({
             {block.floors.map((item) => (
               <option key={item.number} value={item.number}>
                 {floorName(item.number)}
+                {item.number === 1 ? " · Үлдээгүй" : ""}
               </option>
             ))}
           </select>
@@ -154,7 +155,7 @@ export default function CommercialFloorExplorer({
                 {floorNumber === -1
                   ? "FOOD"
                   : floorNumber === 1
-                    ? "Худалдаа"
+                    ? "Үлдээгүй"
                     : floorNumber === 2
                       ? "TECH"
                       : "MARKET"}

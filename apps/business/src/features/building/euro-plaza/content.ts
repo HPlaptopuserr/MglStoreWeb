@@ -17,6 +17,8 @@ export const apartmentLayouts: readonly ApartmentLayout[] = [
   { code: "З", rooms: 2, area: 49.32, image: "type-z.jpeg" },
   { code: "И", rooms: 2, area: 53.63, image: "type-i.jpeg" },
 ];
+export const firstFloorAvailability = "Сул талбай үлдээгүй";
+
 export const commercialFloors = [
   {
     floor: "B2",
@@ -32,7 +34,7 @@ export const commercialFloors = [
     floor: "F1",
     title: "Банк & брэндийн дэлгүүрүүд",
     description: "Банк, үүрэн телефон, брэндийн дэлгүүрүүд.",
-    note: "Танилцуулгад зарагдсан гэж тэмдэглэсэн",
+    note: firstFloorAvailability,
   },
   {
     floor: "F2",

@@ -8,7 +8,7 @@ export function ProjectOverview() {
   return (
     <>
       <ProjectHero
-        image={asset("vision-mgl-mall-final.png")}
+        image={asset("vision-mgl-mall-parking.png")}
         imageAlt="Орон сууцны цогцолборын ерөнхий төлөвлөлтийн дүрслэл"
         eyebrow="Mgl Plaza · MGL ХОТХОН"
         title={

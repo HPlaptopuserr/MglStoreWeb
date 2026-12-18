@@ -812,3 +812,15 @@
 .mall-explorer .mall-price-card p {
   margin-bottom: 0;
 }
+
+.mall-explorer .mall-sidebar-heading .mall-unavailable {
+  display: block;
+  margin-top: 16px;
+  padding: 10px 12px;
+  background: #faeee8;
+  border: 1px solid #ecd7cc;
+  color: #8a4d3c;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}

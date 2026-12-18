@@ -149,6 +149,9 @@ export default function BlockElevationView({
                       (number) => (
                         <option key={number} value={number}>
                           {floorName(number)}
+                          {number === 1 && block?.commercialFloors?.includes(1)
+                            ? " · Үлдээгүй"
+                            : ""}
                         </option>
                       ),
                     )}
@@ -171,7 +174,7 @@ export default function BlockElevationView({
                           {number === -1
                             ? "Хүнс"
                             : number === 1
-                              ? "Худалдаа"
+                              ? "Үлдээгүй"
                               : number === 2
                                 ? "Технологи"
                                 : "Худалдаа"}

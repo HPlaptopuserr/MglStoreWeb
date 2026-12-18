@@ -25,7 +25,7 @@ import "./elevation-view.css";
 import "./floor-plan-explorer.css";
 
 const masterplanBackdrop = getImageProps({
-  src: asset("vision-mgl-mall-final.png"),
+  src: asset("vision-mgl-mall-parking.png"),
   alt: "",
   width: 1672,
   height: 941,
@@ -139,7 +139,7 @@ export function InteractiveMasterplan({
             aria-busy={imageState === "loading"}
           >
             <Image
-              src={asset("vision-mgl-mall-final.png")}
+              src={asset("vision-mgl-mall-parking.png")}
               alt="Хотхоны ерөнхий төлөвлөлт. Хамгийн урд барилга нь Mgl Plaza."
               width={1672}
               height={941}
