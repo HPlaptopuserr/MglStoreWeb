@@ -401,9 +401,10 @@ export function MallConversionPresentation() {
             <em>MGL MALL</em> болгох.
           </h1>
           <p>
-            Өөрийн худалдаа, үйлчилгээний барилга эсвэл бэлэн объектоо MGL MALL
-            сүлжээнд оруулах хамтын ажиллагааны саналаа илгээгээрэй. Байршил,
-            талбай, одоогийн нөхцөлд нь тохирсон боломжийг хамтдаа ярилцъя.
+            Улаанбаатар болон 21 аймагт 2,000 м² болон түүнээс дээш талбайтай
+            бэлэн объекттой бол танай барилгад MGL MALL-ийн салбар нээх боломжийг
+            ярилцъя. Байршил, хэмжээ, зургаа хамтын ажиллагааны саналын хамт
+            илгээгээрэй.
           </p>
           <div className={styles.actions}>
             <a
@@ -423,15 +424,15 @@ export function MallConversionPresentation() {
         <div className={styles.heroVisual}>
           <figure className={styles.architecture}>
             <Image
-              src="/mgl-mall/mall-introduction.png"
-              width={872}
-              height={878}
+              src="/mgl-mall/existing-property-invitation.jpg"
+              width={1024}
+              height={1280}
               sizes="(max-width: 760px) 100vw, 50vw"
               priority
-              alt="MGL MALL-ийн шар фасадтай худалдаа, үйлчилгээний төвийн загвар зураг"
+              alt="Улаанбаатар болон 21 аймагт 2,000 м² болон түүнээс дээш талбайтай барилгад MGL MALL-ийн салбар нээх хамтын ажиллагааны урилга. Байршил, хэмжээ, зургаа илгээгээрэй."
             />
             <figcaption>
-              MGL MALL <span>БАРИЛГЫН ЗАГВАР ЗУРАГ</span>
+              MGL MALL <span>БЭЛЭН ОБЪЕКТЫН ХАМТЫН АЖИЛЛАГАА</span>
             </figcaption>
           </figure>
         </div>
