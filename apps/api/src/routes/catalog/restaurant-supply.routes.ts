@@ -1,11 +1,16 @@
+import {
+  resetNegativeSupplyStock,
+  SupplyAdjustmentConflict,
+} from "../../services/supply-stock-adjustment.service";
 import { bindPendingRecipeSnapshots } from "../../services/pos-recipe-snapshot.service";
 import { readSupplyPosSources } from "../../services/supply-pos-consumption.service";
 import {
   ensureSupplyMonth,
+  supplyMonthJson,
   SupplyCarryConflict,
 } from "../../services/supply-month-carry.service";
 import { Router, type Router as ExpressRouter } from "express";
-import { prisma, Prisma } from "@mgl/database";
+import { prisma } from "@mgl/database";
 import {
   Permission,
   parseProductRecipe,
@@ -17,7 +22,7 @@ import {
   type SupplyMonth,
   type SupplyMonthResponse,
 } from "@mgl/types";
-import { requireAuth } from "../../middleware/auth";
+import { requireAuth, type AuthPayload } from "../../middleware/auth";
 import { requireOrgPermission } from "../../services/permission.service";
 
 const router: ExpressRouter = Router();
@@ -157,7 +162,13 @@ router.put(
       const parsed = parseSupplyMonth(month, body.data);
       if (!parsed.ok) return res.status(400).json({ message: parsed.message });
       // Carry state belongs to the server; clients cannot clear or invent it.
-      let data: SupplyMonth = { ...parsed.value, pendingCarry: undefined };
+      let data: SupplyMonth = {
+        ...parsed.value,
+        pendingCarry: undefined,
+        materials: parsed.value.materials.map(
+          ({ adjustments: _adjustments, ...item }) => item,
+        ),
+      };
       const result = await prisma.$transaction(
         async (tx) => {
           await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${organizationId} FOR UPDATE`;
@@ -182,6 +193,8 @@ router.put(
             data.pendingCarry = old.value.pendingCarry;
             for (const material of data.materials) {
               const previous = previousMaterials.get(material.id);
+              if (previous?.adjustments)
+                material.adjustments = previous.adjustments;
               if (
                 old.value.pendingCarry &&
                 (material.openingQuantity !==
@@ -214,6 +227,14 @@ router.put(
                 .filter((material) => !retainedIds.has(material.id))
                 .map((material) => material.id),
             );
+            if (
+              old.value.materials.some(
+                (item) => removedIds.has(item.id) && item.adjustments?.length,
+              )
+            )
+              throw new SupplyConflict(
+                "Үлдэгдлийн тохируулгатай материалыг устгах боломжгүй.",
+              );
             if (removedIds.size) {
               const recipes = await tx.productRecipe.findMany({
                 where: { product: { organizationId } },
@@ -267,23 +288,7 @@ router.put(
                 "Зарим хоол энэ байгууллагын бүтээгдэхүүнд хамаарахгүй байна",
               );
           }
-          const json: Prisma.InputJsonObject = {
-            ...(data.pendingCarry
-              ? { pendingCarry: { ...data.pendingCarry } }
-              : {}),
-            ...(data.posBindings === undefined
-              ? {}
-              : {
-                  posBindings: data.posBindings.map((binding) => ({
-                    ...binding,
-                  })),
-                }),
-            materials: data.materials.map((item) => ({
-              ...item,
-              receipts: item.receipts.map((row) => ({ ...row })),
-              usages: item.usages.map((row) => ({ ...row })),
-            })),
-          };
+          const json = supplyMonthJson(data);
           const existingPos = await readSupplyPosSources(
             tx,
             organizationId,
@@ -331,6 +336,73 @@ router.put(
         return res.status(409).json({ message: error.message });
       console.error("Save restaurant supply month failed", error);
       return res.status(500).json({ message: "Сарын хангамж хадгалагдсангүй" });
+    }
+  },
+);
+router.post(
+  "/restaurant/supply-month/reset-negative",
+  requireAuth,
+  access,
+  async (req, res) => {
+    const month = req.query.month;
+    const body: unknown = req.body;
+    if (
+      !isSupplyMonth(month) ||
+      !body ||
+      typeof body !== "object" ||
+      Array.isArray(body)
+    )
+      return res
+        .status(400)
+        .json({ message: "Сар болон тохируулгын мэдээлэл буруу байна" });
+    const input = body as Record<string, unknown>;
+    if (
+      typeof input.expectedVersion !== "number" ||
+      !Number.isSafeInteger(input.expectedVersion) ||
+      input.expectedVersion < 0 ||
+      (input.materialId !== undefined &&
+        (typeof input.materialId !== "string" || !input.materialId.trim()))
+    )
+      return res
+        .status(400)
+        .json({ message: "Мэдээллийн хувилбар эсвэл түүхий эд буруу байна" });
+    try {
+      const actor = Reflect.get(req, "user") as AuthPayload;
+      const result = await prisma.$transaction(
+        (tx) =>
+          resetNegativeSupplyStock(tx, {
+            organizationId: String(req.query.organizationId),
+            month,
+            expectedVersion: input.expectedVersion as number,
+            actorId: actor.userId,
+            ...(typeof input.materialId === "string"
+              ? { materialId: input.materialId }
+              : {}),
+          }),
+        { timeout: 30_000 },
+      );
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({
+        ...responseData(
+          month,
+          result.data,
+          result.stored?.version ?? 0,
+          result.stored?.updatedAt ?? null,
+          result.pos.posSources,
+          result.pos.uncapturedSaleLines,
+        ),
+        resetCount: result.resetCount,
+      });
+    } catch (error) {
+      if (
+        error instanceof SupplyAdjustmentConflict ||
+        error instanceof SupplyCarryConflict
+      )
+        return res.status(409).json({ message: error.message });
+      console.error("Reset negative supply stock failed", error);
+      return res
+        .status(500)
+        .json({ message: "Сөрөг үлдэгдлийг тэглэж чадсангүй" });
     }
   },
 );

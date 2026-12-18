@@ -1028,3 +1028,192 @@ test("database failures remain errors and roll back month initialization", async
   );
   assert.equal(saved.has("2026-12"), false);
 });
+
+const resetNegative = (
+  expectedVersion: number,
+  materialId?: string,
+  month = "2026-11",
+) =>
+  fetch(url(month).replace("supply-month?", "supply-month/reset-negative?"), {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      expectedVersion,
+      ...(materialId ? { materialId } : {}),
+    }),
+  });
+
+test("negative POS consumption can be reset to zero once without changing sales, receipts or purchase costs", async () => {
+  const source = structuredClone(data);
+  saved.set("2026-11", { data: source, version: 1, updatedAt: new Date() });
+  let servings = 150;
+  stub(prisma.posSaleRecipeSnapshot, "groupBy", async () => [
+    {
+      productId: "food",
+      productName: "Бууз",
+      recipeVersion: 1,
+      bindings: null,
+      _sum: { servings },
+      recipe: {
+        kind: "FOOD",
+        yieldQuantity: 1,
+        servingLabel: "порц",
+        laborCost: 0,
+        overheadCost: 0,
+        instructions: "",
+        ingredients: [
+          {
+            name: "Мах",
+            materialId: "mutton",
+            quantity: 200,
+            unit: "g",
+            packageQuantity: 1,
+            packageUnit: "kg",
+            packagePrice: null,
+          },
+        ],
+      },
+    },
+  ]);
+  const response = await resetNegative(1);
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.summary[0].remainingQuantity, 0);
+  assert.equal(result.summary[0].usedQuantity, 160);
+  assert.equal(result.summary[0].posUsedQuantity, 30);
+  assert.equal(result.summary[0].adjustedQuantity, 10);
+  assert.equal(result.totalPurchaseCost, 1500000);
+  assert.equal(result.summary[0].unitCost, null);
+  assert.deepEqual(
+    result.data.materials[0].receipts,
+    source.materials[0].receipts,
+  );
+  assert.deepEqual(result.data.materials[0].usages, source.materials[0].usages);
+  assert.equal(result.data.materials[0].openingQuantity, 0);
+  assert.equal(result.data.materials[0].adjustments[0].createdById, "manager");
+  assert.equal(
+    result.data.materials[0].adjustments[0].reason,
+    "NEGATIVE_BALANCE_RESET",
+  );
+  assert.equal(result.resetCount, 1);
+  assert.equal(result.version, 2);
+  const repeated = await (await resetNegative(2)).json();
+  assert.equal(repeated.resetCount, 0);
+  assert.equal(repeated.version, 2);
+  assert.equal(repeated.data.materials[0].adjustments.length, 1);
+  assert.equal((await resetNegative(1)).status, 409);
+  servings = 160;
+  const newerSales = await (await fetch(url(), { headers })).json();
+  assert.equal(newerSales.summary[0].remainingQuantity, -2);
+  const second = await (await resetNegative(2)).json();
+  assert.equal(second.summary[0].remainingQuantity, 0);
+  assert.equal(second.data.materials[0].adjustments.length, 2);
+  assert.equal(second.data.materials[0].adjustments[1].quantity, 2);
+});
+
+test("single-material and bulk resets preserve positive balances and pending carry", async () => {
+  const source = structuredClone(data);
+  source.pendingCarry = {
+    fromMonth: "2026-10",
+    message: "Өмнөх сарын тооцоо дутуу",
+  };
+  source.materials[0].usages[0].quantity = 160;
+  source.materials.push({
+    id: "flour",
+    name: "Гурил",
+    unit: "kg",
+    openingQuantity: 0,
+    receipts: [],
+    usages: [
+      {
+        id: "flour-u",
+        date: "2026-11-02",
+        quantity: 0.15,
+        productId: null,
+        dishName: "Хоол",
+      },
+    ],
+  });
+  source.materials.push({
+    id: "salt",
+    name: "Давс",
+    unit: "kg",
+    openingQuantity: 5,
+    receipts: [],
+    usages: [],
+  });
+  saved.set("2026-11", { data: source, version: 1, updatedAt: new Date() });
+  const one = await (await resetNegative(1, "flour")).json();
+  assert.deepEqual(
+    one.summary.map(
+      (row: { remainingQuantity: number }) => row.remainingQuantity,
+    ),
+    [-10, 0, 5],
+  );
+  assert.equal(one.data.materials[1].adjustments[0].quantity, 0.15);
+  assert.deepEqual(one.data.pendingCarry, source.pendingCarry);
+  const all = await (await resetNegative(2)).json();
+  assert.deepEqual(
+    all.summary.map(
+      (row: { remainingQuantity: number }) => row.remainingQuantity,
+    ),
+    [0, 0, 5],
+  );
+  assert.equal(all.data.materials[2].adjustments, undefined);
+  assert.deepEqual(all.data.pendingCarry, source.pendingCarry);
+});
+
+test("normal saves preserve server adjustments even when clients omit or forge them", async () => {
+  const source = structuredClone(data);
+  source.materials[0].usages[0].quantity = 160;
+  saved.set("2026-11", { data: source, version: 1, updatedAt: new Date() });
+  const zeroed = await (await resetNegative(1)).json();
+  const audit = structuredClone(zeroed.data.materials[0].adjustments);
+  delete zeroed.data.materials[0].adjustments;
+  const omitted = await put({ data: zeroed.data, expectedVersion: 2 });
+  assert.equal(omitted.status, 200);
+  const retained = await omitted.json();
+  assert.equal(retained.summary[0].remainingQuantity, 0);
+  assert.deepEqual(retained.data.materials[0].adjustments, audit);
+  retained.data.materials[0].adjustments[0].quantity = 999;
+  const forged = await put({ data: retained.data, expectedVersion: 3 });
+  assert.equal(forged.status, 200);
+  assert.deepEqual((await forged.json()).data.materials[0].adjustments, audit);
+  assert.equal(
+    (await put({ data: { materials: [] }, expectedVersion: 4 })).status,
+    409,
+  );
+});
+
+test("stock resets reject unauthorized users, invalid versions and nonexistent materials", async () => {
+  saved.set("2026-11", { data, version: 1, updatedAt: new Date() });
+  assert.equal(
+    (
+      await fetch(
+        url().replace("supply-month?", "supply-month/reset-negative?"),
+        { method: "POST" },
+      )
+    ).status,
+    401,
+  );
+  role = "STAFF";
+  capabilities = ["POS_CASHIER"];
+  assert.equal((await resetNegative(1)).status, 403);
+  role = "OWNER";
+  capabilities = [];
+  assert.equal((await resetNegative(-1)).status, 400);
+  assert.equal((await resetNegative(1, "unknown")).status, 409);
+  assert.equal(saved.get("2026-11")?.version, 1);
+});
+
+test("a reset is carried into the next opening once without copying adjustment history", async () => {
+  const source = structuredClone(data);
+  source.materials[0].usages[0].quantity = 160;
+  saved.set("2026-11", { data: source, version: 1, updatedAt: new Date() });
+  assert.equal((await resetNegative(1)).status, 200);
+  const next = await (await fetch(url("2026-12"), { headers })).json();
+  assert.equal(next.summary[0].remainingQuantity, 0);
+  assert.equal(next.data.materials[0].openingQuantity, 0);
+  assert.equal(next.data.materials[0].adjustments, undefined);
+  assert.equal(saved.get("2026-11")?.data.materials[0].adjustments?.length, 1);
+});

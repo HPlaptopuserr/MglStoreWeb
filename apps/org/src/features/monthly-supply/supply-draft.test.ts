@@ -62,3 +62,22 @@ test("unit purchase prices preserve empty, known and free prices across save and
   assert.equal(free.ok, true);
   if (free.ok) assert.equal(free.value.materials[0].openingUnitPrice, 0);
 });
+
+test("server stock adjustments survive opening, editing and saving a monthly draft", () => {
+  const adjustment = {
+    id: "adjustment",
+    quantity: 0.65,
+    createdAt: "2026-12-18T09:00:00.000Z",
+    createdById: "owner",
+    reason: "NEGATIVE_BALANCE_RESET" as const,
+  };
+  const draft = newMaterial();
+  draft.name = "Jam";
+  draft.adjustments = [adjustment];
+  const parsed = parseSupplyDraft("2026-12", [draft]);
+  assert.ok(parsed.ok);
+  assert.deepEqual(parsed.value.materials[0].adjustments, [adjustment]);
+  assert.deepEqual(toSupplyDraft(parsed.value.materials)[0].adjustments, [
+    adjustment,
+  ]);
+});

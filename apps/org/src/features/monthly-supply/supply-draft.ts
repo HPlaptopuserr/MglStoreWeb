@@ -1,6 +1,7 @@
 import {
   parseSupplyMonth,
   type SupplyMaterial,
+  type SupplyStockAdjustment,
   type SupplyUnit,
   type SupplyPosBinding,
 } from "@mgl/types";
@@ -19,6 +20,7 @@ export type UsageDraft = {
   dishName: string;
 };
 export type MaterialDraft = {
+  adjustments?: SupplyStockAdjustment[];
   openingUnitPrice?: string;
   identityLocked?: boolean;
   id: string;
@@ -40,6 +42,7 @@ const requiredNumber = (value: string) =>
   value.trim() ? Number(value) : Number.NaN;
 export const supplyDraftData = (materials: MaterialDraft[]) => ({
   materials: materials.map((item) => ({
+    ...(item.adjustments ? { adjustments: item.adjustments } : {}),
     id: item.id,
     name: item.name,
     unit: item.unit,
@@ -73,6 +76,7 @@ export const parseSupplyDraft = (
   });
 export const toSupplyDraft = (materials: SupplyMaterial[]): MaterialDraft[] =>
   materials.map((item) => ({
+    ...(item.adjustments ? { adjustments: item.adjustments } : {}),
     id: item.id,
     name: item.name,
     unit: item.unit,

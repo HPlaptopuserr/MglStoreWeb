@@ -181,6 +181,50 @@ function MonthlySupplyContent() {
   const summaries = parsed.ok
     ? summarizeSupplyMonth(parsed.value, analysis.consumptions)
     : materials.map(() => null);
+  const negativeCount = summaries.filter(
+    (item) => item && item.remainingQuantity < 0,
+  ).length;
+  const resetNegative = async (materialId?: string) => {
+    if (busy || dirty || !loaded || inFlight.current) return;
+    inFlight.current = true;
+    setSaving(true);
+    setError("");
+    setNotice("");
+    try {
+      const result = await authFetch(
+        `${API}/restaurant/supply-month/reset-negative?${new URLSearchParams({ organizationId: user.organizationId || "", month })}`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            expectedVersion: currentVersion.current,
+            ...(materialId ? { materialId } : {}),
+          }),
+        },
+      ).then(read<SupplyMonthResponse & { resetCount: number }>);
+      setMaterials(toSupplyDraft(result.data.materials));
+      setPosBindings(result.data.posBindings ?? []);
+      setPosSources(result.posSources);
+      setUncapturedSaleLines(result.uncapturedSaleLines);
+      setPendingCarry(result.data.pendingCarry);
+      currentVersion.current = result.version;
+      setVersion(result.version);
+      setUpdatedAt(result.updatedAt);
+      setNotice(
+        result.resetCount
+          ? `${result.resetCount} түүхий эдийн сөрөг үлдэгдлийг 0 болголоо. Тохируулга бүртгэгдсэн.`
+          : "Тэглэх сөрөг үлдэгдэл алга байна.",
+      );
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : "Сөрөг үлдэгдлийг тэглэж чадсангүй",
+      );
+    } finally {
+      inFlight.current = false;
+      setSaving(false);
+    }
+  };
   const totalPurchaseCost = parsed.ok
     ? summaries.reduce(
         (sum, item) => sum + Math.round((item?.purchaseCost ?? 0) * 100),
@@ -400,7 +444,7 @@ function MonthlySupplyContent() {
             (entry) => entry.id === item.id,
           );
           return saved && saved.name === item.name && saved.unit === item.unit
-            ? { ...item, identityLocked: true }
+            ? { ...item, adjustments: saved.adjustments, identityLocked: true }
             : item;
         }),
       );
@@ -650,6 +694,24 @@ function MonthlySupplyContent() {
               </p>
             </div>
           </div>
+          {negativeCount > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 p-4">
+              <p className="text-sm text-amber-900">
+                {negativeCount} түүхий эдийн үлдэгдэл сөрөг байна.
+                {dirty
+                  ? " Өөрчлөлтөө хадгалсны дараа тэглэнэ үү."
+                  : " Тэглэхэд хэмжээг тусдаа тохируулгаар бүртгэнэ."}
+              </p>
+              <button
+                type="button"
+                disabled={busy || dirty}
+                onClick={() => void resetNegative()}
+                className={button}
+              >
+                {saving ? "Тэглэж байна…" : "Сөрөг үлдэгдлүүдийг 0 болгох"}
+              </button>
+            </div>
+          )}
           <SupplyOverviewChart
             rows={summaries}
             month={month}
@@ -719,7 +781,8 @@ function MonthlySupplyContent() {
                   <caption className="border-b border-slate-300 bg-white px-4 py-3 text-left text-sm font-bold">
                     Түүхий эдийн хөдөлгөөн{" "}
                     <span className="ml-2 text-xs font-normal text-slate-500">
-                      Үлдэгдэл = эхний үлдэгдэл + орлого − зарцуулалт
+                      Үлдэгдэл = эхний үлдэгдэл + орлого + тохируулга −
+                      зарцуулалт
                     </span>
                   </caption>
                   <thead className="bg-slate-100 text-xs font-semibold text-slate-600">
@@ -867,6 +930,40 @@ function MonthlySupplyContent() {
                           className={`bg-slate-50/80 px-3 text-right font-bold tabular-nums ${summaries[itemIndex] && summaries[itemIndex].remainingQuantity < 0 ? "text-rose-700" : "text-slate-900"}`}
                         >
                           {qty(summaries[itemIndex]?.remainingQuantity)}
+                          {(summaries[itemIndex]?.remainingQuantity ?? 0) <
+                            0 && (
+                            <button
+                              type="button"
+                              disabled={busy || dirty}
+                              onClick={() => void resetNegative(item.id)}
+                              aria-label={`${item.name} сөрөг үлдэгдлийг 0 болгох`}
+                              className="mt-1 block w-full rounded border border-indigo-200 bg-white px-2 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-50 disabled:opacity-40"
+                            >
+                              0 болгох
+                            </button>
+                          )}
+                          {!!item.adjustments?.length && (
+                            <details className="mt-1 text-left text-xs font-normal text-slate-600">
+                              <summary className="cursor-pointer">
+                                Тэглэх тохируулга +
+                                {qty(
+                                  summaries[itemIndex]?.adjustedQuantity ?? 0,
+                                )}
+                              </summary>
+                              <ul className="mt-2 space-y-1">
+                                {item.adjustments.map((row) => (
+                                  <li key={row.id}>
+                                    +{qty(row.quantity)} {unitLabels[item.unit]}{" "}
+                                    ·{" "}
+                                    {new Date(row.createdAt).toLocaleString(
+                                      "mn-MN",
+                                      { timeZone: "Asia/Ulaanbaatar" },
+                                    )}
+                                  </li>
+                                ))}
+                              </ul>
+                            </details>
+                          )}
                         </td>
                         <td className="whitespace-nowrap px-3 text-right tabular-nums">
                           {money(summaries[itemIndex]?.purchaseCost)}

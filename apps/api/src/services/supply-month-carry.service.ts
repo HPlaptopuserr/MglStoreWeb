@@ -41,10 +41,13 @@ type StoredMonth = {
   updatedAt: Date;
 };
 
-function supplyJson(data: SupplyMonth): Prisma.InputJsonObject {
+export function supplyMonthJson(data: SupplyMonth): Prisma.InputJsonObject {
   return {
     materials: data.materials.map((item) => ({
       ...item,
+      ...(item.adjustments
+        ? { adjustments: item.adjustments.map((row) => ({ ...row })) }
+        : {}),
       receipts: item.receipts.map((row) => ({ ...row })),
       usages: item.usages.map((row) => ({ ...row })),
     })),
@@ -189,7 +192,7 @@ export async function ensureSupplyMonth(
       !parseSupplyMonth(month, merged).ok
     )
       return current;
-    const json = supplyJson(merged);
+    const json = supplyMonthJson(merged);
     const stored = await tx.restaurantSupplyMonth.upsert({
       where: { organizationId_month: { organizationId, month } },
       create: { organizationId, month, data: json },
@@ -214,7 +217,7 @@ export async function ensureSupplyMonth(
     const valid = parseSupplyMonth(next, data);
     if (!valid.ok) throw new SupplyCarryConflict(valid.message);
     previous = await tx.restaurantSupplyMonth.create({
-      data: { organizationId, month: next, data: supplyJson(valid.value) },
+      data: { organizationId, month: next, data: supplyMonthJson(valid.value) },
       select,
     });
     await bindPendingRecipeSnapshots(tx, organizationId, next, valid.value);

@@ -20,6 +20,21 @@ const material = (value: unknown): value is MaterialDraft =>
   (value.openingUnitPrice === undefined || text(value.openingUnitPrice)) &&
   (value.identityLocked === undefined ||
     typeof value.identityLocked === "boolean") &&
+  (value.adjustments === undefined ||
+    (Array.isArray(value.adjustments) &&
+      value.adjustments.length <= 100 &&
+      value.adjustments.every(
+        (row: unknown) =>
+          record(row) &&
+          text(row.id) &&
+          typeof row.quantity === "number" &&
+          Number.isFinite(row.quantity) &&
+          row.quantity > 0 &&
+          text(row.createdAt) &&
+          Number.isFinite(Date.parse(row.createdAt)) &&
+          text(row.createdById) &&
+          row.reason === "NEGATIVE_BALANCE_RESET",
+      ))) &&
   Array.isArray(value.receipts) &&
   value.receipts.every(
     (row: unknown) =>

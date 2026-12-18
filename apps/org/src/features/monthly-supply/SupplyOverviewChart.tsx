@@ -171,7 +171,10 @@ export function SupplyOverviewChart({ rows, month, valid }: Props) {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {visible.map((row) => {
-                  const available = row.openingQuantity + row.receivedQuantity;
+                  const available =
+                    row.openingQuantity +
+                    row.receivedQuantity +
+                    (row.adjustedQuantity ?? 0);
                   const percent =
                     available > 0 ? (row.usedQuantity / available) * 100 : null;
                   const overdrawn = row.remainingQuantity < 0;

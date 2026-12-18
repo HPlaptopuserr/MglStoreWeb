@@ -20,7 +20,15 @@ export type SupplyUsage = {
   productId: string | null;
   dishName: string;
 };
+export type SupplyStockAdjustment = {
+  id: string;
+  quantity: number;
+  createdAt: string;
+  createdById: string;
+  reason: "NEGATIVE_BALANCE_RESET";
+};
 export type SupplyMaterial = {
+  adjustments?: SupplyStockAdjustment[];
   openingUnitPrice?: number | null;
   id: string;
   name: string;
@@ -35,6 +43,7 @@ export type SupplyMonth = {
   pendingCarry?: { fromMonth: string; message: string };
 };
 export type MaterialSupplySummary = {
+  adjustedQuantity?: number;
   unitCost: number | null;
   stockCost: number | null;
   id: string;
@@ -247,7 +256,38 @@ export function parseSupplyMonth(
         message:
           prefix + "орлогын нийт дүн хэт их байна. Нэгж, үнийг шалгана уу",
       };
+    const adjustments: SupplyStockAdjustment[] = [];
+    if (item.adjustments !== undefined) {
+      if (!Array.isArray(item.adjustments) || item.adjustments.length > 100)
+        return {
+          ok: false,
+          message: prefix + "Тохируулгын бүртгэл 100 хүртэл байна",
+        };
+      for (const row of item.adjustments) {
+        if (
+          !record(row) ||
+          !takeId(row.id) ||
+          !amount(row.quantity, true) ||
+          !text(row.createdById, 100) ||
+          typeof row.createdAt !== "string" ||
+          !Number.isFinite(Date.parse(row.createdAt)) ||
+          row.reason !== "NEGATIVE_BALANCE_RESET"
+        )
+          return {
+            ok: false,
+            message: prefix + "Үлдэгдлийн тохируулгын мэдээлэл буруу байна",
+          };
+        adjustments.push({
+          id: row.id,
+          quantity: row.quantity,
+          createdAt: row.createdAt,
+          createdById: row.createdById,
+          reason: row.reason,
+        });
+      }
+    }
     materials.push({
+      ...(item.adjustments === undefined ? {} : { adjustments }),
       id: item.id,
       name: normalizedName,
       unit: item.unit as SupplyUnit,
@@ -385,9 +425,15 @@ export function summarizeSupplyMonth(
         (sum, row) => sum + Math.round(row.quantity * row.unitPrice * 100),
         0,
       ) / 100;
-    const availableQuantity = item.openingQuantity + received / 1000000;
+    const adjusted = (item.adjustments ?? []).reduce(
+      (sum, row) => sum + Math.round(row.quantity * 1000000),
+      0,
+    );
+    const availableQuantity =
+      item.openingQuantity + (received + adjusted) / 1000000;
     const stockCost =
-      item.openingQuantity > 0 && item.openingUnitPrice == null
+      adjusted > 0 ||
+      (item.openingQuantity > 0 && item.openingUnitPrice == null)
         ? null
         : Math.round(
             (item.openingQuantity * (item.openingUnitPrice ?? 0) +
@@ -409,8 +455,12 @@ export function summarizeSupplyMonth(
       receivedQuantity: received / 1000000,
       usedQuantity: used / 1000000,
       posUsedQuantity: posMicros / 1000000,
+      ...(adjusted > 0 ? { adjustedQuantity: adjusted / 1000000 } : {}),
       remainingQuantity:
-        (Math.round(item.openingQuantity * 1000000) + received - used) /
+        (Math.round(item.openingQuantity * 1000000) +
+          received +
+          adjusted -
+          used) /
         1000000,
       purchaseCost,
       stockCost,
