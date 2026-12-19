@@ -153,3 +153,13 @@ test("staffed restaurant service can be enabled without removing cafe and kiosk 
     false,
   );
 });
+
+test("daily meal report appears only for authorized Nomad Mongol members", () => {
+  const nomad = { id: "owner", orgRole: "OWNER", organizationId: "e4d1bc1f-3245-49db-b527-c82a3c69d92d" };
+  for (const user of [nomad, { ...nomad, organizationId: "other" }, { ...nomad, orgRole: "STAFF" }]) {
+    const visible = user === nomad;
+    const path = "/dashboard/contract-meals";
+    assert.equal(getOrgNavItems(features, user).some(item => item.href === path), visible);
+    assert.equal(getDashboardModules(features, user).some(item => item.href === path), visible);
+  }
+});

@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import bcrypt from "bcryptjs";
-import { mealDay, parseMealDate } from "../../attendance/meal-response.policy";
+import { mealDay, MEAL_RESPONSE_GROUP_ID, parseMealDate } from "../../attendance/meal-response.policy";
 import { Router, type Router as ExpressRouter } from "express";
 import {
   InventoryReason,
@@ -14,7 +14,7 @@ import {
   ShiftStatus,
   prisma,
 } from "@mgl/database";
-import { SELF_SERVICE_TAKEAWAY_PACKAGING_FEE } from "@mgl/types";
+import { MEAL_REPORT_ORGANIZATION_ID, SELF_SERVICE_TAKEAWAY_PACKAGING_FEE } from "@mgl/types";
 import {
   adjustStock,
   resolveOrgWarehouse,
@@ -736,43 +736,44 @@ router.get("/restaurant/contract-meals/daily-counts", async (req, res) => {
     const actor = await requirePosUser(req, res);
     if (!actor) return;
     const organizationId = getRequestedOrganizationId(actor, req.query.organizationId);
+    // Even platform admins must be operating as members of this restaurant.
+    if (actor.organizationId !== MEAL_REPORT_ORGANIZATION_ID ||
+        organizationId !== MEAL_REPORT_ORGANIZATION_ID) {
+      return res.status(403).json({ message: "Хоолны тоо харах эрхгүй байна." });
+    }
+    res.set("Cache-Control", "private, no-store");
     const date = parseMealDate(req.query.date ?? mealDay().key);
     if (!date) return res.status(400).json({ message: "Огноо буруу байна" });
 
-    // Only expose aggregate counts for this restaurant's active contracts.
-    // The customer's registration number matches Organization.taxId exactly.
-    const contracts = await prisma.restaurantMealContract.findMany({
-      where: {
-        organizationId, status: RestaurantMealContractStatus.ACTIVE,
-        startDate: { lte: date }, endDate: { gte: date },
-      },
-      select: { id: true, customerOrganization: true, customerRegisterNo: true },
-      orderBy: { customerOrganization: "asc" },
-    });
-    const registerNumbers = contracts.flatMap((contract) => contract.customerRegisterNo ? [contract.customerRegisterNo] : []);
+    // The employee survey follows group membership, independently of billing contracts.
     const companies = await prisma.organization.findMany({
-      where: { taxId: { in: registerNumbers }, status: "ACTIVE", deletedAt: null },
-      select: { id: true, taxId: true },
+      where: {
+        status: "ACTIVE",
+        deletedAt: null,
+        groupCompanies: { some: { groupId: MEAL_RESPONSE_GROUP_ID, disconnectedAt: null } },
+      },
+      select: { id: true, name: true },
+      orderBy: { name: "asc" },
     });
+    if (!companies.some((company) => company.id === organizationId)) {
+      return res.status(403).json({ message: "Хоолны тоо харах эрхгүй байна." });
+    }
     const counts = await prisma.dailyMealResponse.groupBy({
       by: ["organizationId", "willEat"],
       where: { date, organizationId: { in: companies.map((company) => company.id) } },
       _count: { _all: true },
     });
-    const rows = contracts.map((contract) => {
-      const company = companies.find((item) => item.taxId === contract.customerRegisterNo);
-      const count = (willEat: boolean) => counts.find((item) => item.organizationId === company?.id && item.willEat === willEat)?._count._all ?? 0;
+    const rows = companies.map((company) => {
+      const count = (willEat: boolean) => counts.find((item) =>
+        item.organizationId === company.id && item.willEat === willEat
+      )?._count._all ?? 0;
       return {
-        contractId: contract.id,
-        companyId: company?.id ?? null,
-        companyName: contract.customerOrganization,
-        registerNo: contract.customerRegisterNo,
-        linked: Boolean(company),
+        companyId: company.id,
+        companyName: company.name,
         eating: count(true),
         notEating: count(false),
       };
     });
-    // A company may have more than one contract; count its employees once.
     return res.json({
       date: date.toISOString().slice(0, 10),
       totalEating: counts.filter((count) => count.willEat).reduce((sum, count) => sum + count._count._all, 0),

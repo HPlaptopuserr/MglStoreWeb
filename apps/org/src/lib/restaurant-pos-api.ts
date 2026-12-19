@@ -1092,11 +1092,8 @@ export type RestaurantDailyMealCounts = {
   date: string;
   totalEating: number;
   companies: {
-    contractId: string;
-    companyId: string | null;
+    companyId: string;
     companyName: string;
-    registerNo: string | null;
-    linked: boolean;
     eating: number;
     notEating: number;
   }[];

@@ -15,6 +15,8 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { canViewMealCounts } from "@/lib/org-features";
+import { RestaurantMealCompanyLink } from "./RestaurantMealCompanyLink";
 import { useOrg } from "@/components/org/OrgContext";
 import { RestaurantDailyMealCounts } from "./RestaurantDailyMealCounts";
 import {
@@ -392,7 +394,9 @@ export function RestaurantContractMealsScreen() {
           </div>
         ) : null}
 
-        <RestaurantDailyMealCounts key={organizationId} organizationId={organizationId} onContractUpdated={() => void loadContracts()} />
+        {canViewMealCounts(user) && (
+          <RestaurantDailyMealCounts organizationId={organizationId} />
+        )}
 
         <section className="mt-6 grid gap-5 xl:grid-cols-[340px_minmax(0,1fr)]">
           <aside className="rounded-[24px] border border-slate-200 bg-white p-4 shadow-sm">
@@ -480,6 +484,12 @@ export function RestaurantContractMealsScreen() {
                         {selectedContract.startDate} –{" "}
                         {selectedContract.endDate}
                       </p>
+                      <RestaurantMealCompanyLink
+                        key={selectedContract.id}
+                        contractId={selectedContract.id}
+                        registerNo={selectedContract.customerRegisterNo}
+                        onSaved={() => void loadContracts()}
+                      />
                       {selectedContract.note ? (
                         <p className="mt-2 text-xs font-semibold text-slate-400">
                           {selectedContract.note}

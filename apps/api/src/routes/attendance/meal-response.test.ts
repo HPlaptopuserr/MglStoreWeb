@@ -18,7 +18,7 @@ test("meal days use Mongolia midnight and reject impossible dates", () => {
   assert.equal(parseMealDate(["2026-12-13"]), null);
 });
 
-test("daily answers require scoped attendance, update one employee/day, and reports stay within restaurant contracts", async (t) => {
+test("daily answers require scoped attendance, update one employee/day, and only Nomad Mongol can read active group counts", async (t) => {
   const stub = (target: object, key: string, replacement: unknown) => {
     const old: unknown = Reflect.get(target, key);
     Reflect.set(target, key, replacement);
@@ -26,17 +26,30 @@ test("daily answers require scoped attendance, update one employee/day, and repo
       Reflect.set(target, key, old);
     });
   };
+  let connected = false;
+  let enabled = true;
+  stub(prisma.groupCompany, "findFirst", async (args: { where: unknown }) => {
+    assert.deepEqual(args.where, {
+      groupId: "d82bdb03-bb2d-4ba9-ab19-080e45576fe3",
+      organizationId: "company",
+      disconnectedAt: null,
+    });
+    return connected ? { id: "active-link" } : null;
+  });
   let attended = false;
   let membership = true;
+  const nomad = "e4d1bc1f-3245-49db-b527-c82a3c69d92d";
+  let currentOrg = "company";
+  let nomadConnected = true;
   let choice: boolean | null = null;
   let writes = 0;
   stub(prisma.organizationMember, "findFirst", async () =>
     membership
       ? {
-          organizationId: "company",
+          organizationId: currentOrg,
           role: "OWNER",
           capabilities: [],
-          organization: { businessAttendanceEnabled: true },
+          organization: { businessAttendanceEnabled: enabled },
         }
       : null,
   );
@@ -97,46 +110,27 @@ test("daily answers require scoped attendance, update one employee/day, and repo
     status: "ACTIVE",
     deletedAt: null,
   }));
-  stub(
-    prisma.restaurantMealContract,
-    "findMany",
-    async (args: { where: { organizationId: string; status: string } }) => {
-      assert.equal(args.where.organizationId, "company");
-      assert.equal(args.where.status, "ACTIVE");
-      return [
-        {
-          id: "contract",
-          customerOrganization: "Client",
-          customerRegisterNo: "1234567",
-        },
-        {
-          id: "duplicate-contract",
-          customerOrganization: "Client",
-          customerRegisterNo: "1234567",
-        },
-        {
-          id: "unlinked",
-          customerOrganization: "Unlinked",
-          customerRegisterNo: null,
-        },
-      ];
-    },
-  );
-  stub(
-    prisma.organization,
-    "findMany",
-    async (args: { where: { taxId: { in: string[] } } }) => {
-      assert.ok(args.where.taxId.in.every((value) => value === "1234567"));
-      return [{ id: "client-company", taxId: "1234567" }];
-    },
-  );
+  stub(prisma.organization, "findMany", async (args: { where: unknown }) => {
+    assert.deepEqual(args.where, {
+      status: "ACTIVE",
+      deletedAt: null,
+      groupCompanies: { some: {
+        groupId: "d82bdb03-bb2d-4ba9-ab19-080e45576fe3",
+        disconnectedAt: null,
+      } },
+    });
+    return [
+      { id: "client-company", name: "Client" },
+      ...(nomadConnected ? [{ id: nomad, name: "Nomad Mongol Restaurant" }] : []),
+    ];
+  });
   stub(
     prisma.dailyMealResponse,
     "groupBy",
     async (args: {
       where: { organizationId: { in: string[] }; date: Date };
     }) => {
-      assert.deepEqual(args.where.organizationId.in, ["client-company"]);
+      assert.deepEqual(args.where.organizationId.in, ["client-company", nomad]);
       assert.equal(args.where.date.toISOString(), "2026-12-13T00:00:00.000Z");
       return [
         {
@@ -174,11 +168,36 @@ test("daily answers require scoped attendance, update one employee/day, and repo
       body: JSON.stringify(body),
     });
   assert.equal((await fetch(`${base}/attendance/meal-response`)).status, 401);
+  const readMeal = () =>
+    fetch(`${base}/attendance/meal-response`, { headers }).then((r) =>
+      r.json(),
+    );
+  const denied = { date: mealDay().key, eligible: false, willEat: null };
+  assert.deepEqual(await readMeal(), denied);
+  assert.equal(
+    (
+      await save({
+        date: mealDay().key,
+        willEat: true,
+        groupId: "d82bdb03-bb2d-4ba9-ab19-080e45576fe3",
+      })
+    ).status,
+    403,
+  );
+  assert.equal(writes, 0);
+  connected = true;
+  enabled = false;
+  assert.deepEqual(await readMeal(), denied);
+  assert.equal(
+    (await save({ date: mealDay().key, willEat: true })).status,
+    403,
+  );
+  enabled = true;
   assert.deepEqual(
     await fetch(`${base}/attendance/meal-response`, { headers }).then(
       (response) => response.json(),
     ),
-    { date: mealDay().key, willEat: null },
+    { date: mealDay().key, eligible: true, willEat: null },
   );
   assert.equal(
     (await save({ date: mealDay().key, willEat: "yes" })).status,
@@ -212,8 +231,16 @@ test("daily answers require scoped attendance, update one employee/day, and repo
     await fetch(`${base}/attendance/meal-response`, { headers }).then(
       (response) => response.json(),
     ),
-    { date: mealDay().key, willEat: false },
+    { date: mealDay().key, eligible: true, willEat: false },
   );
+  connected = false;
+  assert.deepEqual(await readMeal(), denied);
+  assert.equal(
+    (await save({ date: mealDay().key, willEat: true })).status,
+    403,
+  );
+  assert.equal(writes, 2);
+  connected = true;
   membership = false;
   assert.equal(
     (await save({ date: mealDay().key, willEat: true })).status,
@@ -221,35 +248,27 @@ test("daily answers require scoped attendance, update one employee/day, and repo
   );
   membership = true;
   const reportUrl = `${base}/restaurant/contract-meals/daily-counts?date=2026-12-13`;
-  assert.equal(
-    (await fetch(`${reportUrl}&organizationId=other`, { headers })).status,
-    403,
-  );
-  assert.equal(
-    (
-      await fetch(
-        `${base}/restaurant/contract-meals/daily-counts?date=2026-02-30`,
-        { headers },
-      )
-    ).status,
-    400,
-  );
-  const reportResponse = await fetch(reportUrl, { headers });
-  assert.equal(reportResponse.status, 200);
-  const report = (await reportResponse.json()) as {
-    totalEating: number;
-    companies: { linked: boolean; eating: number; notEating: number }[];
+  assert.equal((await fetch(reportUrl, { headers })).status, 403);
+  assert.equal((await fetch(reportUrl + "&organizationId=" + nomad, { headers })).status, 403);
+  currentOrg = nomad;
+  const restaurantHeaders = {
+    Authorization: `Bearer ${jwt.sign({ userId: "employee", organizationId: nomad, role: "USER" }, process.env.JWT_SECRET || "dev-secret-change-me")}`,
   };
-  assert.equal(report.totalEating, 12);
-  assert.deepEqual(report.companies[0], {
-    contractId: "contract",
-    companyId: "client-company",
-    companyName: "Client",
-    registerNo: "1234567",
-    linked: true,
-    eating: 12,
-    notEating: 3,
+  const read = (url: string) => fetch(url, { headers: restaurantHeaders });
+  assert.equal((await read(reportUrl + "&organizationId=other")).status, 403);
+  assert.equal((await read(reportUrl.replace("2026-12-13", "2026-02-30"))).status, 400);
+  nomadConnected = false;
+  assert.equal((await read(reportUrl)).status, 403);
+  nomadConnected = true;
+  const reportResponse = await read(reportUrl);
+  assert.equal(reportResponse.status, 200);
+  assert.match(reportResponse.headers.get("cache-control") ?? "", /no-store/);
+  assert.deepEqual(await reportResponse.json(), {
+    date: "2026-12-13",
+    totalEating: 12,
+    companies: [
+      { companyId: "client-company", companyName: "Client", eating: 12, notEating: 3 },
+      { companyId: nomad, companyName: "Nomad Mongol Restaurant", eating: 0, notEating: 0 },
+    ],
   });
-  assert.equal(report.companies[2]?.linked, false);
-  assert.equal(report.companies[2]?.eating, 0);
 });

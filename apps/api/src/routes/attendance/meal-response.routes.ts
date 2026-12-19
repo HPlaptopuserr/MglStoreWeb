@@ -2,9 +2,25 @@ import { Router, type Request, type Router as ExpressRouter } from "express";
 import { prisma } from "@mgl/database";
 import { requireAuth, type AuthPayload } from "../../middleware/auth";
 import { resolveAttendanceContext } from "./attendance.routes";
-import { mealDay } from "./meal-response.policy";
+import { mealDay, MEAL_RESPONSE_GROUP_ID } from "./meal-response.policy";
 
 const router: ExpressRouter = Router();
+
+async function canAnswerMeal(context: {
+  enabled: boolean;
+  organizationId: string;
+}) {
+  if (!context.enabled) return false;
+  const company = await prisma.groupCompany.findFirst({
+    where: {
+      groupId: MEAL_RESPONSE_GROUP_ID,
+      organizationId: context.organizationId,
+      disconnectedAt: null,
+    },
+    select: { id: true },
+  });
+  return company !== null;
+}
 
 router.get("/attendance/meal-response", requireAuth, async (req, res) => {
   try {
@@ -15,6 +31,9 @@ router.get("/attendance/meal-response", requireAuth, async (req, res) => {
         .status(403)
         .json({ message: "Байгууллага холбогдоогүй байна" });
     const day = mealDay();
+    if (!(await canAnswerMeal(context))) {
+      return res.json({ date: day.key, eligible: false, willEat: null });
+    }
     const response = await prisma.dailyMealResponse.findUnique({
       where: {
         organizationId_userId_date: {
@@ -25,7 +44,11 @@ router.get("/attendance/meal-response", requireAuth, async (req, res) => {
       },
       select: { willEat: true },
     });
-    return res.json({ date: day.key, willEat: response?.willEat ?? null });
+    return res.json({
+      date: day.key,
+      eligible: true,
+      willEat: response?.willEat ?? null,
+    });
   } catch (error) {
     console.error("get daily meal response error", error);
     return res
@@ -42,6 +65,11 @@ router.post("/attendance/meal-response", requireAuth, async (req, res) => {
       return res
         .status(403)
         .json({ message: "Байгууллага холбогдоогүй байна" });
+    if (!(await canAnswerMeal(context))) {
+      return res
+        .status(403)
+        .json({ message: "Хоолны асуулгад хариулах эрхгүй байна." });
+    }
     const body: { willEat?: unknown; date?: unknown } = req.body;
     if (!body || typeof body.willEat !== "boolean") {
       return res
@@ -50,11 +78,9 @@ router.post("/attendance/meal-response", requireAuth, async (req, res) => {
     }
     const day = mealDay();
     if (body.date !== day.key) {
-      return res
-        .status(409)
-        .json({
-          message: "Өдөр солигдсон байна. Хоолны сонголтоо дахин нээнэ үү.",
-        });
+      return res.status(409).json({
+        message: "Өдөр солигдсон байна. Хоолны сонголтоо дахин нээнэ үү.",
+      });
     }
     const attendance = await prisma.attendanceRecord.findFirst({
       where: {
@@ -65,11 +91,9 @@ router.post("/attendance/meal-response", requireAuth, async (req, res) => {
       select: { id: true },
     });
     if (!attendance) {
-      return res
-        .status(409)
-        .json({
-          message: "Эхлээд өнөөдрийн ирсэн цагаа серверт бүртгүүлнэ үү.",
-        });
+      return res.status(409).json({
+        message: "Эхлээд өнөөдрийн ирсэн цагаа серверт бүртгүүлнэ үү.",
+      });
     }
     const response = await prisma.dailyMealResponse.upsert({
       where: {
@@ -88,7 +112,11 @@ router.post("/attendance/meal-response", requireAuth, async (req, res) => {
       update: { willEat: body.willEat },
       select: { willEat: true },
     });
-    return res.json({ date: day.key, willEat: response.willEat });
+    return res.json({
+      date: day.key,
+      eligible: true,
+      willEat: response.willEat,
+    });
   } catch (error) {
     console.error("save daily meal response error", error);
     return res

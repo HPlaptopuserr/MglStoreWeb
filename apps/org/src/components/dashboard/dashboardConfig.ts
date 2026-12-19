@@ -1,3 +1,4 @@
+import { canViewMealCounts } from "@/lib/org-features";
 import {
   Banknote,
   BadgePercent,
@@ -216,6 +217,17 @@ export function getDashboardModules(
       icon: UtensilsCrossed,
       enabled: true,
     },
+    ...(canViewMealCounts(user)
+      ? [
+          {
+            title: "Бэлтгэх хоолны тоо",
+            desc: "Өдрийн хоол идэх ажилчдын тоог компаниар харах.",
+            enabled: true,
+            href: "/dashboard/contract-meals",
+            icon: Handshake,
+          },
+        ]
+      : []),
     {
       title: "Агуулах / нэгдсэн бараа",
       desc: "Supply болон stock request workflow идэвхтэй үед харагдана.",

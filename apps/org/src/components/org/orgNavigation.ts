@@ -1,3 +1,4 @@
+import { canViewMealCounts } from "@/lib/org-features";
 import {
   Banknote,
   BadgePercent,
@@ -183,6 +184,15 @@ export function getOrgNavItems(
       href: "/dashboard/restaurant-pos",
       icon: UtensilsCrossed,
     },
+    ...(canViewMealCounts(user)
+      ? [
+          {
+            label: "Бэлтгэх хоолны тоо",
+            href: "/dashboard/contract-meals",
+            icon: Handshake,
+          },
+        ]
+      : []),
     {
       label: "Гал тогооны дэлгэц",
       href: "/dashboard/kitchen-display",

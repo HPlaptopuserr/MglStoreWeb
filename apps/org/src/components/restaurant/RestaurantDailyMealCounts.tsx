@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import { RefreshCw, Utensils } from "lucide-react";
-import { RestaurantMealCompanyLink } from "./RestaurantMealCompanyLink";
 import {
   getRestaurantDailyMealCounts,
   type RestaurantDailyMealCounts as DailyCounts,
@@ -14,10 +13,8 @@ function todayKey() {
 
 export function RestaurantDailyMealCounts({
   organizationId,
-  onContractUpdated,
 }: {
   organizationId: string;
-  onContractUpdated: () => void;
 }) {
   const [date, setDate] = useState(todayKey);
   const [report, setReport] = useState<DailyCounts | null>(null);
@@ -50,6 +47,7 @@ export function RestaurantDailyMealCounts({
         setError("");
       } catch (failure) {
         if (!active || request.signal.aborted) return;
+        setReport(null);
         setError(
           failure instanceof Error
             ? failure.message
@@ -70,12 +68,7 @@ export function RestaurantDailyMealCounts({
     };
   }, [organizationId, date, revision]);
 
-  const companies =
-    report?.companies.filter(
-      (company, index, all) =>
-        !company.companyId ||
-        all.findIndex((item) => item.companyId === company.companyId) === index,
-    ) ?? [];
+  const companies = report?.companies ?? [];
 
   return (
     <section
@@ -148,7 +141,7 @@ export function RestaurantDailyMealCounts({
           <p className="text-sm text-slate-500">Огноо сонгоно уу.</p>
         ) : report && companies.length === 0 ? (
           <p className="rounded-2xl border border-dashed border-slate-200 p-6 text-center text-sm text-slate-500">
-            Энэ өдөр идэвхтэй гэрээт байгууллага алга.
+            Группт идэвхтэй байгууллага алга.
           </p>
         ) : report ? (
           <div className="overflow-x-auto">
@@ -172,35 +165,17 @@ export function RestaurantDailyMealCounts({
               <tbody>
                 {companies.map((company) => (
                   <tr
-                    key={company.contractId}
+                    key={company.companyId}
                     className="border-b border-slate-100 last:border-0"
                   >
                     <th scope="row" className="py-4 font-bold text-slate-800">
                       {company.companyName}
-                      <span className="mt-1 block text-xs font-medium text-slate-400">
-                        {company.registerNo || "Регистр оруулаагүй"}
-                      </span>
-                      {!company.linked && (
-                        <span className="mt-1 block text-xs font-semibold text-amber-700">
-                          Компанийн регистртэй холбогдоогүй
-                        </span>
-                      )}
-                      {!company.linked && (
-                        <RestaurantMealCompanyLink
-                          contractId={company.contractId}
-                          registerNo={company.registerNo}
-                          onSaved={() => {
-                            setRevision((value) => value + 1);
-                            onContractUpdated();
-                          }}
-                        />
-                      )}
                     </th>
                     <td className="px-4 py-4 text-right text-lg font-black text-emerald-700">
-                      {company.linked ? company.eating : "—"}
+                      {company.eating}
                     </td>
                     <td className="py-4 text-right font-semibold text-slate-500">
-                      {company.linked ? company.notEating : "—"}
+                      {company.notEating}
                     </td>
                   </tr>
                 ))}
@@ -209,8 +184,7 @@ export function RestaurantDailyMealCounts({
           </div>
         ) : null}
         <p className="mt-4 text-xs leading-5 text-slate-400">
-          Гэрээт байгууллагын регистр ажилчдын компанийн регистртэй таарсан үед
-          тоо харагдана. Хариулаагүй ажилчдыг хоолны тоонд оруулахгүй.
+          Төгс констракшин Грүпийн ажилчдын хариуг нэгтгэв. Хариулаагүй ажилчдыг хоолны тоонд оруулахгүй.
         </p>
       </div>
     </section>

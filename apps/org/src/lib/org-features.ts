@@ -1,3 +1,5 @@
+import { MEAL_REPORT_ORGANIZATION_ID } from "@mgl/types";
+import type { OrgUser } from "@/lib/api";
 import type { SelfServiceMode } from "@/lib/org-types";
 
 export const SUPPLY_PRODUCTS_FEATURE_KEY = "supply-products-enabled";
@@ -32,4 +34,11 @@ export function getSelfServiceMode(
     .toUpperCase();
 
   return value === "CAFE" ? "CAFE" : "RESTAURANT";
+}
+
+export function canViewMealCounts(user?: OrgUser | null) {
+  return user?.organizationId === MEAL_REPORT_ORGANIZATION_ID &&
+    (user.orgRole === "OWNER" || user.orgRole === "ADMIN" ||
+      user.role === "ADMIN" || user.role === "SUPER_ADMIN" ||
+      user.capabilities?.includes("POS_CASHIER") === true);
 }

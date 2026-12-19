@@ -21,3 +21,6 @@ export function parseMealDate(value: unknown): Date | null {
     ? date
     : null;
 }
+
+// Төгс констракшин Грүп. Renaming a group must not change survey access.
+export const MEAL_RESPONSE_GROUP_ID = "d82bdb03-bb2d-4ba9-ab19-080e45576fe3";
