@@ -9,12 +9,19 @@ export interface SupplierOffer {
   dataMb: number;
   days: number;
   wholesaleUsdUnits: number;
+  networkSpeed?: string;
+  fupPolicy?: string;
   activation: "installation" | "first-network" | "supplier-instructions";
 }
 function text(value: unknown): string {
   if (typeof value !== "string" || !value.trim())
     throw new Error("Invalid supplier text");
   return value.trim();
+}
+function supplierDescription(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const description = value.trim();
+  return description && description.length <= 500 ? description : undefined;
 }
 function positive(value: unknown): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value <= 0) {
@@ -61,6 +68,8 @@ export function accessOffers(
         days: positive(item.duration),
         dataMb: positive(item.volume) / (1024 * 1024),
         wholesaleUsdUnits: positive(item.price),
+        networkSpeed: supplierDescription(item.speed),
+        fupPolicy: supplierDescription(item.fupPolicy),
         activation:
           item.activeType === 1
             ? ("installation" as const)

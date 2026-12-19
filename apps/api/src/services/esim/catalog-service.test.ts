@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { EsimCatalogService } from "./catalog-service";
 import { accessOffers, airaloOffers } from "./offers";
+import { publicOffer } from "../../routes/esim/esim.contracts";
 import { EsimQuoteService } from "./quote-service";
 import type { SupplierCatalog } from "./supplier-catalog";
 const record = {
@@ -106,4 +107,23 @@ test("quotes are owner-bound, expire, reject tampering and disclose no wholesale
       .includes("wholesale"),
   );
   assert.equal(quote.checkoutAvailable, false);
+});
+
+test("supplier speed and FUP descriptions survive normalization without inventing Mbps", () => {
+  const [offer] = accessOffers(
+    [{ ...record, speed: " 4G/5G ", fupPolicy: "After allowance: 1 Mbps" }],
+    "CN",
+  );
+  assert.ok(offer);
+  const displayed = publicOffer(offer, null);
+  assert.equal(displayed.networkSpeed, "4G/5G");
+  assert.equal(displayed.fupPolicy, "After allowance: 1 Mbps");
+  assert.equal("wholesaleUsdUnits" in displayed, false);
+  const [unknown] = accessOffers(
+    [{ ...record, speed: 20, fupPolicy: "x".repeat(501) }],
+    "CN",
+  );
+  assert.ok(unknown);
+  assert.equal(publicOffer(unknown, null).networkSpeed, null);
+  assert.equal(publicOffer(unknown, null).fupPolicy, null);
 });

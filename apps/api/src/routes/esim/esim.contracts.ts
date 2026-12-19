@@ -45,6 +45,8 @@ export function publicOffer(
     dataMb: offer.dataMb,
     days: offer.days,
     activation: offer.activation,
+    networkSpeed: offer.networkSpeed ?? null,
+    fupPolicy: offer.fupPolicy ?? null,
     totalMnt: policy
       ? checkoutPrice(
           offer.wholesaleUsdUnits,
