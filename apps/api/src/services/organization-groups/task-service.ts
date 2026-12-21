@@ -138,6 +138,8 @@ export function groupTaskList(
       where: {
         organizationId: c.organizationId,
         deletedAt: null,
+        calendarVisibility: { not: "PRIVATE" },
+        scheduleRequest: null,
         createdAt: { gte: company.joinedAt },
         ...(cursor ? { id: { gt: cursor } } : {}),
         ...(status ? taskStatusWhere(status) : {}),
@@ -196,6 +198,8 @@ export function groupTaskDetail(c: GroupTaskContext, taskId: string) {
         id: taskId,
         organizationId: c.organizationId,
         deletedAt: null,
+        calendarVisibility: { not: "PRIVATE" },
+        scheduleRequest: null,
         createdAt: { gte: company.joinedAt },
       },
       select: {
@@ -278,6 +282,8 @@ export function reviewGroupTask(
         task: {
           organizationId: c.organizationId,
           deletedAt: null,
+        calendarVisibility: { not: "PRIVATE" },
+        scheduleRequest: null,
           createdAt: { gte: company.joinedAt },
         },
       },

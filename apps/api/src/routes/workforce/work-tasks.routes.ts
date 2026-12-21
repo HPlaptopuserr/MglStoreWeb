@@ -1,3 +1,4 @@
+import { taskContentScope } from "../../services/tasks/privacy";
 import { formatWorkforceInstant } from "../../services/workforce/format";
 import { Router, type Router as ExpressRouter } from "express";
 import { prisma } from "@mgl/database";
@@ -38,7 +39,7 @@ workTasksRouter.get(
     const assignments = await prisma.organizationTaskAssignee.findMany({
       where: {
         ...(ctx.scopeUserIds ? { userId: { in: ctx.scopeUserIds } } : {}),
-        task: { organizationId: ctx.organizationId, deletedAt: null },
+        task: { organizationId: ctx.organizationId, deletedAt: null, ...taskContentScope(ctx.user.userId) },
         OR: [
           { task: { dueAt: { gte: start, lt: end } } },
           { submittedAt: { gte: start, lt: end } },
@@ -208,6 +209,7 @@ workTasksRouter.patch(
         id: String(req.params.taskId),
         organizationId: ctx.organizationId,
         deletedAt: null,
+        ...taskContentScope(ctx.user.userId),
       },
       select: { id: true },
     });
@@ -224,7 +226,7 @@ workTasksRouter.get(
         id: String(req.params.id),
         assignee: {
           ...(ctx.scopeUserIds ? { userId: { in: ctx.scopeUserIds } } : {}),
-          task: { organizationId: ctx.organizationId, deletedAt: null },
+          task: { organizationId: ctx.organizationId, deletedAt: null, ...taskContentScope(ctx.user.userId) },
         },
       },
       select: { url: true },

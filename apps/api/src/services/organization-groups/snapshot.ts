@@ -112,6 +112,8 @@ export async function groupSnapshot(
         where: {
           organizationId: { in: planIds },
           deletedAt: null,
+          calendarVisibility: { not: "PRIVATE" },
+          scheduleRequest: null,
           OR: [
             { dueAt: { gte: broadStart, lt: broadEnd } },
             { dueAt: null, createdAt: { gte: broadStart, lt: broadEnd } },

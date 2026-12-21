@@ -8,6 +8,10 @@ datasource db {
 }
 
 model User {
+  scheduleRequestsCreated ScheduleRequest[] @relation("ScheduleRequester")
+  scheduleRequestsReceived ScheduleRequest[] @relation("ScheduleRecipient")
+  scheduleProposals ScheduleRequest[] @relation("ScheduleProposedBy")
+  taskWorkingSlots TaskWorkingSlot[]
   dailyMealResponses DailyMealResponse[]
   reelBlocks ReelUserBlock[] @relation("ReelBlocker")
   reelBlockedBy ReelUserBlock[] @relation("ReelBlockedUser")
@@ -526,6 +530,8 @@ model BusinessCategory {
 }
 
 model Organization {
+  scheduleRequestsOutgoing ScheduleRequest[] @relation("ScheduleRequestingOrganization")
+  scheduleRequestsIncoming ScheduleRequest[] @relation("ScheduleReceivingOrganization")
   networkCouponCampaigns NetworkCouponCampaign[]
   redeemedNetworkCoupons NetworkCouponVoucher[] @relation("CouponRedeemer")
   financeMonths OrganizationFinanceMonth[]
@@ -1013,6 +1019,13 @@ model SalesVisit {
 }
 
 model OrganizationTask {
+  selfPlanKey String?
+  selfPlanFingerprint String?
+  @@unique([organizationId, createdById, selfPlanKey])
+  calendarVisibility String @default("LEGACY")
+  blocksTime Boolean @default(false)
+  workingSlots TaskWorkingSlot[]
+  scheduleRequest ScheduleRequest?
   plannedStartAt DateTime?
   planPeriod String?
 
@@ -4946,6 +4959,7 @@ model ReelUploadSession {
 
 // Group membership never confers OrganizationMember privileges.
 model OrganizationGroup {
+  scheduleRequests ScheduleRequest[]
   tasks OrganizationTask[]
   id String @id @default(uuid())
   revision Int @default(0)
@@ -5613,4 +5627,51 @@ model DailyMealResponse {
 
   @@unique([organizationId, userId, date])
   @@index([organizationId, date, willEat])
+}
+
+model TaskWorkingSlot {
+  id String @id @default(uuid())
+  taskId String
+  userId String
+  startAt DateTime
+  endAt DateTime
+  task OrganizationTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user User @relation(fields: [userId], references: [id], onDelete: Restrict)
+  @@unique([taskId, userId, startAt, endAt])
+  @@index([userId, startAt, endAt])
+}
+
+model ScheduleRequest {
+  requester User @relation("ScheduleRequester", fields: [requesterId], references: [id], onDelete: Restrict)
+  recipient User @relation("ScheduleRecipient", fields: [recipientId], references: [id], onDelete: Restrict)
+  proposedBy User @relation("ScheduleProposedBy", fields: [proposedById], references: [id], onDelete: Restrict)
+  requesterOrganization Organization @relation("ScheduleRequestingOrganization", fields: [requesterOrganizationId], references: [id], onDelete: Restrict)
+  recipientOrganization Organization @relation("ScheduleReceivingOrganization", fields: [recipientOrganizationId], references: [id], onDelete: Restrict)
+  group OrganizationGroup? @relation(fields: [groupId], references: [id], onDelete: Restrict)
+
+  id String @id @default(uuid())
+  requesterId String
+  recipientId String
+  requesterOrganizationId String
+  recipientOrganizationId String
+  groupId String?
+  clientRequestId String
+  fingerprint String
+  title String
+  description String
+  materialUrls String[] @default([])
+  requestedDueAt DateTime
+  agreedDueAt DateTime?
+  proposedDueAt DateTime
+  proposedSlots Json
+  proposedById String
+  status String @default("PENDING")
+  version Int @default(0)
+  taskId String? @unique
+  task OrganizationTask? @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@unique([requesterId, requesterOrganizationId, clientRequestId])
+  @@index([recipientOrganizationId, recipientId, createdAt])
+  @@index([requesterOrganizationId, requesterId, createdAt])
 }

@@ -141,6 +141,8 @@ export async function createDailyPlan(
       }
       const rows = occurrences.map((occurrence) => ({
         id: randomUUID(),
+        calendarVisibility: input.calendarVisibility,
+        blocksTime: input.blocksTime,
         organizationId,
         createdById: actorId,
         title: input.title,

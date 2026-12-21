@@ -1,3 +1,4 @@
+import { sharedTaskContentScope } from "../../services/tasks/privacy";
 import express, { Router, type Router as ExpressRouter } from "express";
 import crypto from "crypto";
 import fs from "fs";
@@ -934,13 +935,14 @@ router.get("/org/ceo-service/brief", requireAuth, async (req, res) => {
     const [weeklyAssignees, riskTasks] = await Promise.all([
       prisma.organizationTaskAssignee.findMany({
         where: {
-          task: { organizationId, deletedAt: null },
+          task: { organizationId, deletedAt: null, ...sharedTaskContentScope },
           updatedAt: { gte: weekStart },
         },
         select: { status: true },
       }),
       prisma.organizationTask.findMany({
         where: {
+          ...sharedTaskContentScope,
           organizationId,
           deletedAt: null,
           dueAt: { not: null, lte: nextDay },
@@ -1027,6 +1029,7 @@ router.post(
       const reminderWindowEnd = new Date(now.getTime() + 24 * 60 * 60 * 1000);
       const tasks = await prisma.organizationTask.findMany({
         where: {
+          ...sharedTaskContentScope,
           deletedAt: null,
           dueAt: { gt: now, lte: reminderWindowEnd },
           organization: {

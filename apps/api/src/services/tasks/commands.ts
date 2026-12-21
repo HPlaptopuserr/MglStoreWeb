@@ -2,6 +2,8 @@ import { OrganizationTaskPriority, type Prisma } from "@mgl/database";
 import { taskPayloadInclude } from "./payload";
 
 export interface CreateTaskInput {
+  calendarVisibility?: string;
+  blocksTime?: boolean;
   plannedStartAt?: Date | null;
   planPeriod?: string | null;
   title: string;
@@ -28,6 +30,8 @@ export function createTask(
 ) {
   return db.organizationTask.create({
     data: {
+      calendarVisibility: input.calendarVisibility,
+      blocksTime: input.blocksTime,
       organizationId,
       createdById,
       title: input.title,

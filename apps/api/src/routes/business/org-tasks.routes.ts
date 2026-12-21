@@ -1,3 +1,5 @@
+import { GroupError } from "../../services/organization-groups/policy";
+import { schedulingRouter } from "./scheduling.routes";
 import { editTaskPlan, cancelTaskPlan } from "../../services/tasks/edit-plan";
 import {
   createDailyPlan,
@@ -26,6 +28,7 @@ import {
 import { requireAuth, type AuthPayload } from "../../middleware/auth";
 
 const router: ExpressRouter = Router();
+router.use(schedulingRouter);
 
 const taskEvidenceUploadsDir = path.resolve(
   __dirname,
@@ -142,6 +145,10 @@ async function findOrganizationTasks(args: {
     where: {
       organizationId: args.organizationId,
       deletedAt: null,
+      AND: [
+        { OR: [{ calendarVisibility: { not: "PRIVATE" } }, { createdById: args.userId }] },
+        { OR: [{ scheduleRequest: null }, { assignees: { some: { userId: args.userId } } }] },
+      ],
       ...(args.scope === "assigned" || args.status
         ? {
             assignees: {
@@ -342,7 +349,7 @@ export async function createOrganizationTask(
 
     return res.status(201).json(toTaskPayload(task));
   } catch (error) {
-    if (error instanceof TaskPlanError)
+    if (error instanceof TaskPlanError || error instanceof GroupError)
       return res.status(error.status).json({ message: error.message });
     console.error("create org task error", error);
     return res.status(500).json({ message: "Даалгавар үүсгэхэд алдаа гарлаа" });
@@ -359,7 +366,7 @@ router.patch("/org/tasks/:taskId/plan", requireAuth, async (req, res) => {
     );
     return res.json(toTaskPayload(task));
   } catch (error: unknown) {
-    if (error instanceof TaskPlanError)
+    if (error instanceof TaskPlanError || error instanceof GroupError)
       return res.status(error.status).json({ message: error.message });
     console.error("edit task plan error", error);
     return res.status(500).json({ message: "Төлөвлөгөө засаж чадсангүй" });
@@ -735,6 +742,8 @@ export async function approveOrganizationTask(
             organizationId: true,
             createdById: true,
             deletedAt: true,
+            calendarVisibility: true,
+            scheduleRequest: { select: { id: true } },
           },
         },
         evidenceImages: { select: { id: true } },
@@ -743,6 +752,9 @@ export async function approveOrganizationTask(
     if (!assignment || assignment.task.deletedAt) {
       return res.status(404).json({ message: "Даалгавар олдсонгүй" });
     }
+    if (assignment.task.scheduleRequest || assignment.task.calendarVisibility === "PRIVATE" && assignment.task.createdById !== user.userId)
+      return res.status(403).json({ message: "Энэ ажлын үр дүнг Хүсэлтүүд хэсгээс хүлээн авна уу." });
+
 
     const membership = await getCallerMembership(
       user.userId,
@@ -820,12 +832,17 @@ router.post("/org/tasks/:taskId/comments", requireAuth, async (req, res) => {
         id: true,
         organizationId: true,
         createdById: true,
+        calendarVisibility: true,
+        scheduleRequest: { select: { requesterId: true, recipientId: true } },
         assignees: { select: { userId: true } },
       },
     });
     if (!task) {
       return res.status(404).json({ message: "Даалгавар олдсонгүй" });
     }
+
+    if (task.calendarVisibility === "PRIVATE" && task.createdById !== user.userId || task.scheduleRequest && task.scheduleRequest.recipientId !== user.userId)
+      return res.status(403).json({ message: "Энэ ажилд хандах эрхгүй байна." });
 
     const membership = await getCallerMembership(
       user.userId,
@@ -873,7 +890,7 @@ router.patch("/org/tasks/:taskId/cancel", requireAuth, async (req, res) => {
     );
     return res.json(toTaskPayload(task));
   } catch (error: unknown) {
-    if (error instanceof TaskPlanError)
+    if (error instanceof TaskPlanError || error instanceof GroupError)
       return res.status(error.status).json({ message: error.message });
     console.error("cancel task plan error", error);
     return res.status(500).json({ message: "Ажил цуцалж чадсангүй" });
@@ -886,12 +903,14 @@ router.delete("/org/tasks/:taskId", requireAuth, async (req, res) => {
     const { taskId } = req.params;
     const task = await prisma.organizationTask.findUnique({
       where: { id: taskId },
-      select: { organizationId: true },
+      select: { organizationId: true, calendarVisibility: true, createdById: true, scheduleRequest: { select: { id: true } } },
     });
     if (!task) {
       return res.status(404).json({ message: "Даалгавар олдсонгүй" });
     }
 
+    if (task.scheduleRequest || task.calendarVisibility === "PRIVATE" && task.createdById !== user.userId)
+      return res.status(403).json({ message: "Энэ ажлыг устгах эрхгүй байна." });
     const membership = await getCallerMembership(
       user.userId,
       task.organizationId,

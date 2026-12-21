@@ -26,7 +26,7 @@ test("staff sees only own tasks, including status filters, and cannot cross orga
     for (const scope of ["assigned", "all", "created"]) {
       const response = await fetch(`${url}?organizationId=own&scope=${scope}&status=PENDING`, { headers });
       assert.equal(response.status, 200);
-      assert.deepEqual(queries.at(-1), { organizationId: "own", deletedAt: null, assignees: { some: { userId: "staff", status: "PENDING" } } });
+      assert.deepEqual(queries.at(-1), { organizationId: "own", deletedAt: null, AND: [{ OR: [{ calendarVisibility: { not: "PRIVATE" } }, { createdById: "staff" }] }, { OR: [{ scheduleRequest: null }, { assignees: { some: { userId: "staff" } } }] }], assignees: { some: { userId: "staff", status: "PENDING" } } });
     }
     assert.equal((await fetch(`${url}?organizationId=other`, { headers })).status, 403);
     assert.equal(queries.length, 3);

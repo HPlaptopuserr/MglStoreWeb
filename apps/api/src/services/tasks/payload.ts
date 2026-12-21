@@ -1,6 +1,7 @@
 import type { Prisma } from "@mgl/database";
 
 export const taskPayloadInclude = {
+  workingSlots: { orderBy: { startAt: "asc" as const } },
   createdBy: {
     select: {
       id: true,
@@ -63,6 +64,11 @@ export function toTaskPayload(task: TaskWithRelations) {
   return {
     id: task.id,
     organizationId: task.organizationId,
+    calendarVisibility: task.calendarVisibility,
+    blocksTime: task.blocksTime,
+    workingSlots:
+      task.workingSlots?.map((s) => ({ startAt: s.startAt, endAt: s.endAt })) ??
+      [],
     recurrence: task.recurrenceKey
       ? {
           key: task.recurrenceKey,

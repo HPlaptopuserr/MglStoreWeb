@@ -112,6 +112,8 @@ export async function headCompanyPlans(
         };
       const where: Prisma.OrganizationTaskWhereInput = {
         deletedAt: null,
+        calendarVisibility: { not: "PRIVATE" },
+        scheduleRequest: null,
         OR: scopes.map((s) => ({
           organizationId: s.organizationId,
           createdAt: { gte: s.joinedAt },

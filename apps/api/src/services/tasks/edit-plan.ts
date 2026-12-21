@@ -1,3 +1,5 @@
+import { slots } from "../scheduling/policy";
+import { assertNoConflict, lockPerson } from "../scheduling/conflicts";
 import { OrganizationTaskPriority, prisma } from "@mgl/database";
 import { canManageOrganizationTasks } from "../task-assignment-policy";
 import { wallNow } from "../workforce/calculation";
@@ -66,14 +68,39 @@ export async function editTaskPlan(
   if (!Number.isFinite(+dueAt))
     throw new TaskPlanError(400, "Дуусах огноо буруу байна.");
   const subTasks = subTaskEdits(body.subTasks);
+  const working =
+    body.workingSlots === undefined
+      ? undefined
+      : slots(body.workingSlots, false);
+  if (
+    body.calendarVisibility !== undefined &&
+    !["LEGACY", "PRIVATE", "ORGANIZATION"].includes(
+      String(body.calendarVisibility),
+    )
+  )
+    throw new TaskPlanError(400, "Харагдах хүрээ буруу байна.");
+  if (body.blocksTime !== undefined && typeof body.blocksTime !== "boolean")
+    throw new TaskPlanError(400, "Цаг хаах тохиргоо буруу байна.");
   return prisma.$transaction(async (db) => {
+    if (working !== undefined || body.blocksTime !== undefined)
+      await lockPerson(db, actorId);
     // Evidence submission and approval update these same assignment rows.
     await db.$queryRaw`SELECT id FROM "OrganizationTaskAssignee" WHERE "taskId" = ${taskId} ORDER BY id FOR UPDATE`;
     const task = await db.organizationTask.findFirst({
       where: { id: taskId, deletedAt: null },
-      include: { assignees: true, subTasks: true },
+      include: {
+        assignees: true,
+        subTasks: true,
+        scheduleRequest: true,
+        workingSlots: true,
+      },
     });
     if (!task) throw new TaskPlanError(404, "Ажил олдсонгүй.");
+    if (
+      task.scheduleRequest ||
+      (task.calendarVisibility === "PRIVATE" && task.createdById !== actorId)
+    )
+      throw new TaskPlanError(403, "Энэ төлөвлөгөөг өөрчлөх эрхгүй байна.");
     if (
       typeof body.updatedAt !== "string" ||
       +new Date(body.updatedAt) !== +task.updatedAt
@@ -96,6 +123,44 @@ export async function editTaskPlan(
       task.createdById === actorId &&
       task.assignees.length === 1 &&
       task.assignees[0]?.userId === actorId;
+    if (
+      (working !== undefined ||
+        body.calendarVisibility !== undefined ||
+        body.blocksTime !== undefined) &&
+      !ownPlan
+    )
+      throw new TaskPlanError(
+        403,
+        "Зөвхөн өөрийн төлөвлөгөөний ажиллах цаг, нууцлалыг өөрчилнө.",
+      );
+    if (
+      working !== undefined &&
+      (task.recurrenceKey || task.recurrenceDate) &&
+      working.length
+    )
+      throw new TaskPlanError(
+        400,
+        "Давтагдах ажлын цагийг тусад нь товлоно уу.",
+      );
+    if ((working ?? task.workingSlots ?? []).some((s) => s.endAt > dueAt))
+      throw new TaskPlanError(
+        400,
+        "Ажиллах цаг эцсийн хугацаанаас хэтэрч байна.",
+      );
+    const blocksTime =
+      typeof body.blocksTime === "boolean" ? body.blocksTime : task.blocksTime;
+    if (blocksTime && !(working ?? task.workingSlots ?? []).length)
+      throw new TaskPlanError(
+        400,
+        "Цаг хаах бол ажиллах цагийн хэсэг сонгоно уу.",
+      );
+    if ((working !== undefined || body.blocksTime !== undefined) && blocksTime)
+      await assertNoConflict(
+        db,
+        actorId,
+        working ?? task.workingSlots ?? [],
+        task.id,
+      );
     if (!member || (!canManageOrganizationTasks(member.role) && !ownPlan))
       throw new TaskPlanError(403, "Энэ ажлыг засах эрхгүй байна.");
     if (
@@ -154,6 +219,18 @@ export async function editTaskPlan(
     return db.organizationTask.update({
       where: { id: taskId },
       data: {
+        ...(body.calendarVisibility !== undefined
+          ? { calendarVisibility: String(body.calendarVisibility) }
+          : {}),
+        ...(body.blocksTime !== undefined ? { blocksTime } : {}),
+        ...(working !== undefined
+          ? {
+              workingSlots: {
+                deleteMany: {},
+                create: working.map((s) => ({ ...s, userId: actorId })),
+              },
+            }
+          : {}),
         title,
         description: description || null,
         priority,
@@ -206,9 +283,14 @@ export async function cancelTaskPlan(taskId: string, actorId: string) {
     await db.$queryRaw`SELECT id FROM "OrganizationTaskAssignee" WHERE "taskId" = ${taskId} ORDER BY id FOR UPDATE`;
     const task = await db.organizationTask.findFirst({
       where: { id: taskId, deletedAt: null },
-      include: { assignees: true },
+      include: { assignees: true, scheduleRequest: true },
     });
     if (!task) throw new TaskPlanError(404, "Ажил олдсонгүй.");
+    if (
+      task.scheduleRequest ||
+      (task.calendarVisibility === "PRIVATE" && task.createdById !== actorId)
+    )
+      throw new TaskPlanError(403, "Энэ төлөвлөгөөг өөрчлөх эрхгүй байна.");
     const member = await db.organizationMember.findFirst({
       where: {
         organizationId: task.organizationId,
