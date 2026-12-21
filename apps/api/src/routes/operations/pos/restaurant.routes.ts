@@ -5,6 +5,8 @@ import {
   isRestaurantLineDiscountPercent,
   calculateRestaurantSelectedUnitDiscount,
   calculatePosLineAmounts,
+  parseRestaurantQrFulfillment,
+  type RestaurantQrOrderMode,
 } from "@mgl/types";
 import crypto from "crypto";
 import { Router, type Router as ExpressRouter } from "express";
@@ -33,6 +35,7 @@ import {
 } from "../../../services/systemqr";
 import {
   canOperatePos,
+  canAccessPosOrganization,
   requirePosUser,
   SELF_SERVICE_SHIFT_NOTE,
   type AuthUser,
@@ -47,6 +50,7 @@ import {
   parseRestaurantDiscountTime,
   RESTAURANT_DISCOUNT_TIME_ZONE,
 } from "./restaurant-discount";
+import { ensureBranchDeliveryQr, lockActiveRestaurantQr, resolveRestaurantQrMenu, restaurantQrCallbackBaseUrl, restaurantQrShiftWhere, type RestaurantQrMenuKind } from "./restaurant-delivery-qr";
 import { canUsePosRegisterForMode } from "./pos-register-mode";
 import { executePosSale } from "./sales.routes";
 import { saveEmployeePriceQuote } from "../../../services/pos-employee-pricing";
@@ -114,14 +118,18 @@ type NormalizedTicketLine = {
 type RestaurantQrOrderPayload = {
   source: "RESTAURANT_QR_MENU";
   qrToken: string;
-  tableId: string;
+  menuKind: RestaurantQrMenuKind;
+  tableId: string | null;
+  orderMode: RestaurantQrOrderMode;
+  deliveryAddress: string | null;
+  merchantScope?: "ORGANIZATION";
   branchId: string;
   organizationId: string;
   shiftId: string;
   cashierId: string;
   note: string | null;
   amount: number;
-  lines: (NormalizedTicketLine & { unitPrice?: number })[];
+  lines: (NormalizedTicketLine & { unitPrice?: number; productName?: string; kitchenStation?: string | null; preparationMinutes?: number | null })[];
   provider?: "QPAY" | "SYSTEMQR";
   providerInvoiceId?: string;
   merchantCode?: string | null;
@@ -186,31 +194,13 @@ const normalizeQrCustomerNote = (value: unknown) => {
   return note ? `QR: ${note}` : "QR self-order";
 };
 
-const isPublicCallbackBaseUrl = (value?: string | null) => {
-  if (!value) return false;
-  try {
-    const url = new URL(value);
-    const host = url.hostname.toLowerCase();
-    if (host === "localhost" || host === "127.0.0.1" || host === "::1") {
-      return false;
-    }
-    if (
-      /^10\./.test(host) ||
-      /^192\.168\./.test(host) ||
-      /^172\.(1[6-9]|2\d|3[0-1])\./.test(host)
-    ) {
-      return false;
-    }
-    return url.protocol === "https:" || process.env.NODE_ENV !== "production";
-  } catch {
-    return false;
-  }
-};
-
 function normalizeQrOrderLines(rawLines: TicketLineInput[]) {
   const normalizedByProductId = new Map<string, NormalizedTicketLine>();
 
   for (const rawLine of rawLines) {
+    if (!rawLine || typeof rawLine !== "object") {
+      throw Object.assign(new Error("Захиалгын мөр буруу байна"), { status: 400 });
+    }
     const productId = String(rawLine.productId || "").trim();
     const qty = Math.floor(Number(rawLine.qty || 0));
     const note = normalizeNote(rawLine.note);
@@ -260,6 +250,11 @@ function readRestaurantQrOrderPayload(
           if (!productId || !Number.isFinite(qty) || qty <= 0) return null;
           const unitPrice = record.unitPrice;
           return { productId, qty, note,
+            ...(typeof record.productName === "string" && record.productName && {
+              productName: record.productName,
+              kitchenStation: typeof record.kitchenStation === "string" ? record.kitchenStation : null,
+              preparationMinutes: typeof record.preparationMinutes === "number" ? record.preparationMinutes : null,
+            }),
             ...(typeof unitPrice === "number" && Number.isFinite(unitPrice) && unitPrice >= 0 ? { unitPrice } : {}),
           };
         })
@@ -267,7 +262,9 @@ function readRestaurantQrOrderPayload(
     : [];
 
   const qrToken = String(payload.qrToken || "").trim();
-  const tableId = String(payload.tableId || "").trim();
+  const tableId = String(payload.tableId || "").trim() || null;
+  const menuKind = payload.menuKind === "DELIVERY" ? "DELIVERY" : "TABLE";
+  const fulfillment = parseRestaurantQrFulfillment(payload.orderMode, payload.deliveryAddress);
   const branchId = String(payload.branchId || "").trim();
   const organizationId = String(payload.organizationId || "").trim();
   const shiftId = String(payload.shiftId || "").trim();
@@ -275,7 +272,9 @@ function readRestaurantQrOrderPayload(
 
   if (
     !qrToken ||
-    !tableId ||
+    !fulfillment ||
+    (menuKind === "TABLE" && !tableId) ||
+    (menuKind === "DELIVERY" && (tableId || fulfillment.orderMode !== "DELIVERY")) ||
     !branchId ||
     !organizationId ||
     !shiftId ||
@@ -288,7 +287,9 @@ function readRestaurantQrOrderPayload(
   return {
     source: RESTAURANT_QR_QPAY_SOURCE,
     qrToken,
+    menuKind,
     tableId,
+    ...fulfillment,
     branchId,
     organizationId,
     shiftId,
@@ -323,17 +324,17 @@ async function resolveRestaurantSystemQrConfig(organizationId: string | null) {
   return getVendorSystemQrConfig(organizationId, "POS");
 }
 
-async function resolveRestaurantQPayContext(organizationId: string) {
+async function resolveRestaurantQPayContext(organizationId: string, allowCentralFallback: boolean) {
   const systemQrConfig = await resolveRestaurantSystemQrConfig(organizationId);
 
   let merchantContext: QPayMerchantContext | null = null;
   if (!systemQrConfig) {
-    const orgRes = await getVendorMerchantConfig(organizationId);
+    const orgRes = await getVendorMerchantConfig(organizationId, "POS", { allowCentralFallback });
     merchantContext = orgRes.config ?? null;
   }
 
   if (merchantContext && !merchantContext.bankAccounts?.length) {
-    const orgRes = await getVendorMerchantConfig(organizationId);
+    const orgRes = await getVendorMerchantConfig(organizationId, "POS", { allowCentralFallback });
     if (orgRes.config?.bankAccounts?.length) {
       merchantContext = {
         ...merchantContext,
@@ -674,34 +675,37 @@ async function finalizePaidRestaurantQrInvoice(
     return null;
   }
 
-  const table = await tx.restaurantTable.findUnique({
-    where: { id: payload.tableId },
-    select: {
-      id: true,
-      qrToken: true,
-      isActive: true,
-      organizationId: true,
-      branchId: true,
-      branch: { select: { deletedAt: true } },
-    },
-  });
-  if (
-    !table ||
-    !table.isActive ||
-    table.branch.deletedAt ||
-    table.qrToken !== payload.qrToken ||
-    table.organizationId !== payload.organizationId ||
-    table.branchId !== payload.branchId
-  ) {
-    throw Object.assign(new Error("QR menu олдсонгүй"), { status: 404 });
-  }
+  if (payload.orderMode === "DINE_IN" && payload.tableId) {
+    const table = await tx.restaurantTable.findUnique({
+      where: { id: payload.tableId },
+      select: {
+        id: true,
+        qrToken: true,
+        isActive: true,
+        organizationId: true,
+        branchId: true,
+        branch: { select: { deletedAt: true } },
+      },
+    });
+    if (
+      !table ||
+      !table.isActive ||
+      table.branch.deletedAt ||
+      table.qrToken !== payload.qrToken ||
+      table.organizationId !== payload.organizationId ||
+      table.branchId !== payload.branchId
+    ) {
+      throw Object.assign(new Error("QR menu олдсонгүй"), { status: 404 });
+    }
 
-  await tx.$queryRaw`
-    SELECT "id"
-    FROM "RestaurantTable"
-    WHERE "id" = ${table.id}
-    FOR UPDATE
-  `;
+    await tx.$queryRaw`
+      SELECT "id"
+      FROM "RestaurantTable"
+      WHERE "id" = ${table.id}
+      FOR UPDATE
+    `;
+
+  }
 
   const shift = await tx.posShift.findFirst({
     where: {
@@ -714,7 +718,7 @@ async function finalizePaidRestaurantQrInvoice(
     select: { id: true, cashierId: true, registerId: true },
   });
   if (!shift?.registerId || shift.registerId !== invoice.registerId ||
-      shift.cashierId !== invoice.initiatedById || invoice.organizationId !== table.organizationId) {
+      shift.cashierId !== invoice.initiatedById || invoice.organizationId !== payload.organizationId || shift.cashierId !== payload.cashierId) {
     throw Object.assign(new Error("QR захиалгын анхны кассын ээлж таарахгүй байна."), { status: 409 });
   }
 
@@ -727,7 +731,7 @@ async function finalizePaidRestaurantQrInvoice(
     tx.product.findMany({
       where: {
         id: { in: payload.lines.map(line => line.productId) },
-        organizationId: payload.organizationId, deletedAt: null, isActive: true,
+        organizationId: payload.organizationId,
       },
       select: { id: true, name: true, price: true, kitchenStation: true, preparationMinutes: true },
     }),
@@ -746,9 +750,10 @@ async function finalizePaidRestaurantQrInvoice(
     const product = productsById.get(line.productId);
     if (!product) throw Object.assign(new Error("Захиалгын бараа олдсонгүй."), { status: 409 });
     return {
-      productId: product.id, productName: product.name, qty: line.qty,
-      unitPrice: line.unitPrice ?? Number(product.price), note: line.note, kitchenStation: product.kitchenStation,
-      preparationMinutes: product.preparationMinutes,
+      productId: product.id, productName: line.productName ?? product.name, qty: line.qty,
+      unitPrice: line.unitPrice ?? Number(product.price), note: line.note,
+      kitchenStation: line.productName ? line.kitchenStation : product.kitchenStation,
+      preparationMinutes: line.productName ? line.preparationMinutes : product.preparationMinutes,
     };
   });
   const ticket = await tx.restaurantTicket.create({
@@ -757,9 +762,10 @@ async function finalizePaidRestaurantQrInvoice(
       organizationId: payload.organizationId,
       branchId: payload.branchId,
       shiftId: shift.id,
-      tableId: table.id,
+      tableId: payload.orderMode === "DELIVERY" ? null : payload.tableId,
       openedById: shift.cashierId,
-      orderMode: RestaurantOrderMode.DINE_IN,
+      orderMode: payload.orderMode,
+      deliveryAddress: payload.deliveryAddress,
       note: payload.note ? `QR/Minu: ${payload.note}` : "QR/Minu self-order",
       items: { create: items },
     },
@@ -805,29 +811,11 @@ router.get("/restaurant/menu/:token", async (req, res) => {
       return res.status(404).json({ message: "QR menu олдсонгүй" });
     }
 
-    const table = await prisma.restaurantTable.findUnique({
-      where: { qrToken },
-      select: {
-        id: true,
-        code: true,
-        label: true,
-        zone: true,
-        seats: true,
-        isActive: true,
-        organizationId: true,
-        branchId: true,
-        organization: { select: { id: true, name: true } },
-        branch: {
-          select: { id: true, name: true, deletedAt: true },
-        },
-      },
-    });
-    if (!table || !table.isActive || table.branch.deletedAt) {
-      return res.status(404).json({ message: "QR menu олдсонгүй" });
-    }
+    const menu = await resolveRestaurantQrMenu(qrToken);
+    if (!menu) return res.status(404).json({ message: "QR menu олдсонгүй" });
 
-    observePosService(res, { organizationId: table.organizationId, service: "QR_MENU" });
-    if (!(await isPosServiceEnabled(table.organizationId, "QR_MENU"))) {
+    observePosService(res, { organizationId: menu.organization.id, service: "QR_MENU" });
+    if (!(await isPosServiceEnabled(menu.organization.id, "QR_MENU"))) {
       setPosServiceFailureCode(res, "QR_MENU_DISABLED");
       return res.status(503).json({ code: "QR_MENU_DISABLED", message: "QR menu түр идэвхгүй байна" });
     }
@@ -835,7 +823,7 @@ router.get("/restaurant/menu/:token", async (req, res) => {
     const [products, activeShift, menuCategories] = await Promise.all([
       prisma.product.findMany({
         where: {
-          organizationId: table.organizationId,
+          organizationId: menu.organization.id,
           deletedAt: null,
           isActive: true,
         },
@@ -857,29 +845,18 @@ router.get("/restaurant/menu/:token", async (req, res) => {
         orderBy: [{ menuCategory: "asc" }, { name: "asc" }],
       }),
       prisma.posShift.findFirst({
-        where: {
-          organizationId: table.organizationId,
-          branchId: table.branchId,
-          mode: "RESTAURANT",
-          status: ShiftStatus.OPEN,
-          register: { is: { mode: { in: ["RESTAURANT", "SELF_SERVICE"] } } },
-        },
+        where: restaurantQrShiftWhere(menu),
         select: { id: true },
         orderBy: { openedAt: "desc" },
       }),
-      listRestaurantMenuCategories(table.organizationId),
+      listRestaurantMenuCategories(menu.organization.id),
     ]);
 
     return res.json({
-      organization: table.organization,
-      branch: { id: table.branch.id, name: table.branch.name },
-      table: {
-        id: table.id,
-        code: table.code,
-        label: table.label,
-        zone: table.zone,
-        seats: table.seats,
-      },
+      menuKind: menu.menuKind,
+      organization: menu.organization,
+      branch: menu.branch,
+      table: menu.table,
       orderingAvailable: Boolean(activeShift),
       categories: menuCategories,
       products: products.map((product) => ({
@@ -1211,37 +1188,22 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
 
     const normalizedLines = normalizeQrOrderLines(rawLines);
 
-    const table = await prisma.restaurantTable.findUnique({
-      where: { qrToken },
-      select: {
-        id: true,
-        code: true,
-        label: true,
-        isActive: true,
-        organizationId: true,
-        branchId: true,
-        organization: { select: { id: true, name: true } },
-        branch: { select: { deletedAt: true } },
-      },
-    });
-    if (!table || !table.isActive || table.branch.deletedAt) {
-      return res.status(404).json({ message: "QR menu олдсонгүй" });
+    const menu = await resolveRestaurantQrMenu(qrToken);
+    if (!menu) return res.status(404).json({ message: "QR menu олдсонгүй" });
+    const mode = req.body?.orderMode === undefined && menu.menuKind === "DELIVERY" ? "DELIVERY" : req.body?.orderMode;
+    const fulfillment = parseRestaurantQrFulfillment(mode, req.body?.deliveryAddress);
+    if (!fulfillment || (menu.menuKind === "DELIVERY" && fulfillment.orderMode !== "DELIVERY")) {
+      return res.status(400).json({ message: "Хүргэлтийн төрөл болон хаягаа шалгана уу." });
     }
 
-    observePosService(res, { organizationId: table.organizationId, service: "QR_MENU" });
-    if (!(await isPosServiceEnabled(table.organizationId, "QR_MENU"))) {
+    observePosService(res, { organizationId: menu.organization.id, service: "QR_MENU" });
+    if (!(await isPosServiceEnabled(menu.organization.id, "QR_MENU"))) {
       setPosServiceFailureCode(res, "QR_MENU_DISABLED");
       return res.status(503).json({ code: "QR_MENU_DISABLED", message: "QR menu түр идэвхгүй байна" });
     }
 
     const activeShift = await prisma.posShift.findFirst({
-      where: {
-        organizationId: table.organizationId,
-        branchId: table.branchId,
-        mode: "RESTAURANT",
-        status: ShiftStatus.OPEN,
-        register: { is: { mode: { in: ["RESTAURANT", "SELF_SERVICE"] } } },
-      },
+      where: restaurantQrShiftWhere(menu),
       select: {
         id: true,
         cashierId: true,
@@ -1255,7 +1217,7 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
           },
         },
       },
-      orderBy: { openedAt: "desc" },
+      orderBy: [{ openedAt: "desc" }, { id: "asc" }],
     });
     if (!activeShift) {
       return res.status(409).json({
@@ -1276,7 +1238,7 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
     const products = await prisma.product.findMany({
       where: {
         id: { in: productIds },
-        organizationId: table.organizationId,
+        organizationId: menu.organization.id,
         deletedAt: null,
         isActive: true,
       },
@@ -1286,6 +1248,8 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
         price: true,
         stock: true,
         isRestaurantMenuItem: true,
+        kitchenStation: true,
+        preparationMinutes: true,
       },
     });
     if (products.length !== productIds.length) {
@@ -1300,7 +1264,7 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
       if (!product.isRestaurantMenuItem && line.qty > product.stock) {
         throw Object.assign(new Error(`"${product.name}" хоолны үлдэгдэл хүрэлцэхгүй (${product.stock})`), { status: 409 });
       }
-      return { ...line, unitPrice: Number(product.price) };
+      return { ...line, unitPrice: Number(product.price), productName: product.name, kitchenStation: product.kitchenStation, preparationMinutes: product.preparationMinutes };
     });
     const amount = pricedLines.reduce((cents, line) =>
       cents + Math.round(calculatePosLineAmounts(line).lineTotal * 100), 0) / 100;
@@ -1309,7 +1273,7 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
     }
 
     const { systemQrConfig, merchantContext } =
-      await resolveRestaurantQPayContext(table.organizationId);
+      await resolveRestaurantQPayContext(menu.organization.id, menu.menuKind === "TABLE");
     if (!merchantContext && !systemQrConfig) {
       return res.status(400).json({
         message:
@@ -1317,13 +1281,22 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
       });
     }
 
+    const callbackBaseUrl = restaurantQrCallbackBaseUrl();
+    const environment = (process.env.APP_ENV || process.env.NODE_ENV || "").toLowerCase();
+    if (!callbackBaseUrl && (environment === "production" || environment === "staging")) {
+      return res.status(503).json({ message: "Төлбөрийн холболт түр боломжгүй байна. Ажилтанд хандана уу." });
+    }
+
     const expiresAt = new Date(Date.now() + 5 * 60 * 1000);
     const orderPayload: RestaurantQrOrderPayload = {
       source: RESTAURANT_QR_QPAY_SOURCE,
       qrToken,
-      tableId: table.id,
-      branchId: table.branchId,
-      organizationId: table.organizationId,
+      menuKind: menu.menuKind,
+      tableId: menu.table?.id ?? null,
+      ...fulfillment,
+      merchantScope: "ORGANIZATION",
+      branchId: menu.branch.id,
+      organizationId: menu.organization.id,
       shiftId: activeShift.id,
       cashierId: activeShift.cashierId,
       note: normalizeNote(req.body?.note),
@@ -1331,22 +1304,11 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
       lines: pricedLines,
     };
     const invoice = await prisma.$transaction(async (tx) => {
-      // Coordinate QR invoice creation with table removal before contacting the provider.
-      await tx.$queryRaw`
-        SELECT "id" FROM "RestaurantTable"
-        WHERE "id" = ${table.id} FOR UPDATE
-      `;
-      const activeTable = await tx.restaurantTable.findFirst({
-        where: { id: table.id, qrToken, isActive: true },
-        select: { id: true },
-      });
-      if (!activeTable) {
-        throw Object.assign(new Error("QR menu олдсонгүй"), { status: 404 });
-      }
+      await lockActiveRestaurantQr(tx, menu, qrToken);
       return tx.qPayInvoice.create({
         data: {
           registerId: activeShift.registerId || null,
-          organizationId: table.organizationId,
+          organizationId: menu.organization.id,
           initiatedById: activeShift.cashierId,
           amount,
           qrText: "",
@@ -1360,17 +1322,12 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
     try {
       let qpayData: Awaited<ReturnType<typeof createQPayInvoice>>;
       if (systemQrConfig) {
-        const publicUrl = (
-          process.env.API_PUBLIC_URL ||
-          process.env.API_URL ||
-          ""
-        ).replace(/\/+$/, "");
         const systemQrInvoiceParams = {
           merchantCode: systemQrConfig.merchantCode,
           amount,
           referenceNumber: invoice.id,
-          webhook: isPublicCallbackBaseUrl(publicUrl)
-            ? `${publicUrl}/api/pos/qpay/cb?invoiceId=${invoice.id}`
+          webhook: callbackBaseUrl
+            ? `${callbackBaseUrl}/api/pos/qpay/cb?invoiceId=${invoice.id}`
             : undefined,
         };
         let systemQr: Awaited<ReturnType<typeof createSystemQrInvoice>>;
@@ -1407,9 +1364,10 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
           orderId: invoice.id,
           orderNumber: `RQR-${invoice.id.slice(0, 8)}`,
           amount,
-          description: `${table.organization.name} - ширээ ${table.label}`,
+          description: `${menu.organization.name} - ${fulfillment.orderMode === "DELIVERY" ? "Хүргэлт" : `ширээ ${menu.table?.label}`}`,
           merchantContext: merchantContext || undefined,
           callbackConfig: {
+            baseUrl: callbackBaseUrl,
             path: "/api/pos/qpay/cb",
             query: {},
           },
@@ -1431,6 +1389,7 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
 
       return res.status(201).json({
         invoiceId: updated.id,
+        orderMode: fulfillment.orderMode,
         providerInvoiceId: qpayData.invoice_id,
         amount: Number(updated.amount),
         qrText: updated.qrText,
@@ -1493,7 +1452,7 @@ router.post("/restaurant/menu/:token/qpay/:invoiceId/cancel", qrMenuCancelLimite
           await cancelSystemQrInvoice(params);
         }
       } else {
-        const { config } = await getVendorMerchantConfig(payload.organizationId);
+        const { config } = await getVendorMerchantConfig(payload.organizationId, "POS", { allowCentralFallback: payload.menuKind === "TABLE" });
         await cancelQPayInvoice(payload.providerInvoiceId, config ?? undefined);
       }
     } catch {
@@ -1547,7 +1506,7 @@ router.get(
       }
 
       const payload = readRestaurantQrOrderPayload(invoice.webhookPayload);
-      if (!payload || payload.qrToken !== qrToken) {
+      if (!payload || payload.qrToken !== qrToken || invoice.organizationId !== payload.organizationId) {
         return res.status(404).json({ message: "Minu invoice олдсонгүй" });
       }
 
@@ -1591,6 +1550,7 @@ router.get(
         readRestaurantQrOrderPayload(current.webhookPayload) || payload;
       return res.json({
         invoiceId: current.id,
+        orderMode: currentPayload.orderMode,
         providerInvoiceId: currentPayload.providerInvoiceId || "",
         amount: Number(current.amount),
         qrText: current.qrText,
@@ -2222,6 +2182,81 @@ router.patch("/restaurant/pos/kitchen-tickets/:id/status", async (req, res) => {
     return res
       .status(500)
       .json({ message: "Гал тогооны төлөв шинэчлэхэд алдаа гарлаа" });
+  }
+});
+
+router.post("/restaurant/pos/branches/:branchId/delivery-qr", async (req, res) => {
+  try {
+    const actor = await requirePosUser(req, res);
+    if (!actor) return;
+    const branchId = String(req.params.branchId || "").trim();
+    const access = await requireBranchAccess(actor, branchId);
+    if (access.error) return res.status(access.error.status).json({ message: access.error.message });
+    if (!canAccessPosOrganization(actor, access.branch.organizationId)) {
+      return res.status(403).json({ message: "Энэ салбарын хүргэлтийн QR ашиглах эрхгүй." });
+    }
+    const qr = await ensureBranchDeliveryQr(branchId, access.branch.organizationId);
+    if (!qr) return res.status(404).json({ message: "Салбар олдсонгүй." });
+    res.setHeader("Cache-Control", "no-store");
+    return res.json({ branchId, ...qr, menuPath: `/menu/${qr.qrToken}` });
+  } catch (error) {
+    console.error("issue restaurant delivery QR error", error);
+    return res.status(500).json({ message: "Хүргэлтийн QR код авахад алдаа гарлаа." });
+  }
+});
+
+router.get("/restaurant/pos/delivery-orders", async (req, res) => {
+  try {
+    const actor = await requirePosUser(req, res);
+    if (!actor) return;
+    const branchId = String(req.query.branchId || "").trim();
+    if (!branchId) return res.status(400).json({ message: "Салбар сонгоно уу." });
+    const access = await requireBranchAccess(actor, branchId);
+    if ("error" in access && access.error) {
+      return res.status(access.error.status).json({ message: access.error.message });
+    }
+    const organizationId = access.branch.organizationId;
+    if (!canAccessPosOrganization(actor, organizationId)) {
+      return res.status(403).json({ message: "Энэ салбарын хүргэлтийг харах эрхгүй." });
+    }
+
+    // Keep the address available for dispatch after the kitchen finishes or the shift changes.
+    const orders = await prisma.restaurantTicket.findMany({
+      where: {
+        organizationId,
+        branchId,
+        orderMode: RestaurantOrderMode.DELIVERY,
+        deliveryAddress: { not: null },
+        status: { in: [RestaurantTicketStatus.PAID, RestaurantTicketStatus.CLOSED] },
+        OR: [
+          { openedAt: { gte: new Date(Date.now() - 86_400_000) } },
+          { shift: { status: ShiftStatus.OPEN } },
+          { kitchenTickets: { some: { status: { in: [...KITCHEN_QUEUE_STATUSES] } } } },
+        ],
+      },
+      select: {
+        id: true, ticketNo: true, deliveryAddress: true, openedAt: true,
+        items: { orderBy: { createdAt: "asc" }, select: { productName: true, qty: true, unitPrice: true } },
+        kitchenTickets: { select: { status: true } },
+        posSale: { select: { grandTotal: true } },
+      },
+      orderBy: [{ openedAt: "desc" }, { id: "asc" }],
+    });
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.json(orders.map((order) => ({
+      id: order.id,
+      ticketNo: order.ticketNo,
+      openedAt: order.openedAt,
+      deliveryAddress: order.deliveryAddress,
+      items: order.items.map((item) => ({ name: item.productName, qty: item.qty })),
+      total: order.posSale
+        ? Number(order.posSale.grandTotal)
+        : order.items.reduce((cents, item) => cents + Math.round(Number(item.unitPrice) * 100) * item.qty, 0) / 100,
+      kitchenTickets: order.kitchenTickets,
+    })));
+  } catch (error) {
+    console.error("get restaurant delivery orders error", error);
+    return res.status(500).json({ message: "Хүргэлтийн захиалгыг ачаалж чадсангүй." });
   }
 });
 

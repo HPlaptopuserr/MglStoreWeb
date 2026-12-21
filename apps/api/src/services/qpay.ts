@@ -188,7 +188,8 @@ export async function createQPayInvoice(params: {
   callbackConfig?: QPayCallbackConfig;
 }): Promise<QPayInvoiceResponse> {
   const baseUrl = resolveBaseUrl(params.merchantContext);
-  const { invoiceCode: defaultInvoiceCode, publicUrl } = env();
+  const { invoiceCode: defaultInvoiceCode, publicUrl: defaultPublicUrl } = env();
+  const publicUrl = params.callbackConfig?.baseUrl || defaultPublicUrl;
 
   if (!publicUrl || publicUrl === "https://api.mglstore.mn") {
     console.warn("[Minu] API_PUBLIC_URL may not be configured correctly:", publicUrl);
@@ -273,15 +274,6 @@ export async function createQPayInvoice(params: {
       contextInvoiceCode: params.merchantContext?.invoiceCode,
     });
     throw new Error("Minu QR төлбөрийн тохиргоо дутуу байна");
-  }
-
-  const { clientId, clientSecret } = env();
-  if (!clientId || !clientSecret) {
-    console.error("[Minu] Missing credentials", {
-      hasClientId: !!clientId,
-      hasClientSecret: !!clientSecret,
-    });
-    throw new Error("Minu төлбөрийн нэвтрэх тохиргоо дутуу байна");
   }
 
   const body = {

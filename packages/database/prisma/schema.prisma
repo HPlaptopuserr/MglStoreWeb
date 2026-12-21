@@ -1244,6 +1244,7 @@ enum JoinRequestStatus {
 }
 
 model Branch {
+  deliveryQrToken        String?                 @unique @db.VarChar(64)
   posSetupSessions PosSetupSession[]
   id                     String                  @id @default(uuid())
   organizationId         String
@@ -3495,6 +3496,7 @@ model RestaurantTicket {
   tableId        String?
   openedById     String
   posSaleId      String?                @unique
+  deliveryAddress String?               @db.VarChar(500)
   orderMode      RestaurantOrderMode    @default(DINE_IN)
   status         RestaurantTicketStatus @default(OPEN)
   guestCount     Int                    @default(1)
@@ -3517,6 +3519,7 @@ model RestaurantTicket {
 
   @@index([organizationId, status])
   @@index([branchId, status])
+  @@index([branchId, orderMode, openedAt])
   @@index([shiftId])
   @@index([tableId, status])
   @@index([openedById])

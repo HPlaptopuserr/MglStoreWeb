@@ -1,4 +1,5 @@
 import type {
+  RestaurantQrOrderMode,
   CardAttempt,
   CashDenominationCount,
   CashDrawerSummary,
@@ -349,6 +350,7 @@ export type RestaurantPublicMenuProduct = {
 };
 
 export type RestaurantPublicMenu = {
+  menuKind: "TABLE" | "DELIVERY";
   organization: {
     id: string;
     name: string;
@@ -363,7 +365,7 @@ export type RestaurantPublicMenu = {
     label: string;
     zone: string;
     seats: number;
-  };
+  } | null;
   orderingAvailable: boolean;
   categories: RestaurantMenuCategory[];
   products: RestaurantPublicMenuProduct[];
@@ -1381,6 +1383,40 @@ export async function createRestaurantMenuProduct(input: {
   return readApiResponse<{ id: string }>(response);
 }
 
+export type RestaurantDeliveryOrder = {
+  id: string;
+  ticketNo: string;
+  openedAt: string;
+  deliveryAddress: string;
+  total: number;
+  items: Array<{ name: string; qty: number }>;
+  kitchenTickets: Array<{ status: KitchenTicketStatus }>;
+};
+
+export async function getRestaurantDeliveryOrders(branchId: string, signal: AbortSignal) {
+  const params = new URLSearchParams({ branchId });
+  const response = await authFetch(`${API}/restaurant/pos/delivery-orders?${params}`, {
+    cache: "no-store", signal,
+  });
+  return readApiResponse<RestaurantDeliveryOrder[]>(response);
+}
+
+export type RestaurantDeliveryQr = {
+  branchId: string;
+  branchName: string;
+  organizationName: string;
+  qrToken: string;
+  menuPath: string;
+};
+
+export async function getRestaurantDeliveryQr(branchId: string, signal: AbortSignal) {
+  const response = await authFetch(
+    `${API}/restaurant/pos/branches/${encodeURIComponent(branchId)}/delivery-qr`,
+    { method: "POST", signal },
+  );
+  return readApiResponse<RestaurantDeliveryQr>(response);
+}
+
 export async function getRestaurantDiningTables(branchId: string) {
   const params = new URLSearchParams({ branchId });
   const response = await authFetch(
@@ -1478,6 +1514,7 @@ export type RestaurantPublicQPayDeepLink = {
 };
 
 export type RestaurantPublicQPayInvoice = {
+  orderMode: RestaurantQrOrderMode;
   invoiceId: string;
   providerInvoiceId: string;
   amount: number;
@@ -1501,6 +1538,8 @@ export type RestaurantPublicQPayStatus = RestaurantPublicQPayInvoice & {
 export async function createPublicRestaurantQPayInvoice(
   token: string,
   input: {
+    orderMode?: RestaurantQrOrderMode;
+    deliveryAddress?: string;
     note?: string;
     lines: Array<{ productId: string; qty: number; note?: string; applyDiscount?: boolean; discountPercent?: number }>;
   },

@@ -1,4 +1,7 @@
 "use client";
+import { printRestaurantMenuQr, restaurantMenuUrl } from "@/lib/restaurant-menu-qr-print";
+import { RestaurantDeliveryOrders } from "./RestaurantDeliveryOrders";
+import { RestaurantDeliveryQrDialog } from "./RestaurantDeliveryQrDialog";
 import { useRestaurantQrFiscalReceipts } from "@/hooks/useRestaurantQrFiscalReceipts";
 import { formatPaymentBranding } from "@mgl/ui";
 
@@ -537,14 +540,6 @@ type RestaurantReceiptPrintContext = {
   qrMarkup?: string;
 };
 
-const escapeReceiptHtml = (value: unknown) =>
-  String(value ?? "")
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
-
 const formatReceiptDate = (value: string) => {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
@@ -801,6 +796,7 @@ function RestaurantPosContent() {
   const [newTableLabel, setNewTableLabel] = useState("");
   const [newTableZone, setNewTableZone] = useState("Гол заал");
   const [newTableSeats, setNewTableSeats] = useState("4");
+  const [deliveryQrOpen, setDeliveryQrOpen] = useState(false);
   const [qrModalOpen, setQrModalOpen] = useState(false);
   const [qrSelectedTableId, setQrSelectedTableId] = useState("");
   const [qrTokensByTableId, setQrTokensByTableId] = useState<
@@ -1198,12 +1194,7 @@ function RestaurantPosContent() {
     (qrSelectedTable.id ? qrTokensByTableId[qrSelectedTable.id] : "") ||
     qrSelectedTable.qrToken ||
     "";
-  const qrMenuUrl =
-    qrSelectedToken && typeof window !== "undefined"
-      ? `${window.location.origin}/menu/${encodeURIComponent(qrSelectedToken)}`
-      : qrSelectedToken
-        ? `/menu/${encodeURIComponent(qrSelectedToken)}`
-        : "";
+  const qrMenuUrl = restaurantMenuUrl(qrSelectedToken);
 
   const loadPosSetup = useCallback(async () => {
     setSetupLoading(true);
@@ -1501,7 +1492,7 @@ function RestaurantPosContent() {
   };
 
   const loadTables = useCallback(
-    async (options?: { silent?: boolean }) => {
+    async (options?: { silent?: boolean; initialize?: boolean }) => {
       if (!selectedRegister?.branchId) {
         setDiningTables([]);
         setSelectedTableId("");
@@ -1515,7 +1506,7 @@ function RestaurantPosContent() {
       setTablesError("");
       try {
         let tables = await getRestaurantDiningTables(selectedRegister.branchId);
-        if (tables.length === 0) {
+        if (options?.initialize && tables.length === 0) {
           await bootstrapRestaurantDiningTables(selectedRegister.branchId);
           tables = await getRestaurantDiningTables(selectedRegister.branchId);
         }
@@ -2678,102 +2669,19 @@ function RestaurantPosContent() {
   };
 
   const printQrMenu = () => {
-    if (!qrMenuUrl || typeof document === "undefined") return;
-    const qrSvgMarkup =
-      qrPrintRef.current?.querySelector("svg")?.outerHTML || "";
-    if (!qrSvgMarkup) {
+    if (!qrMenuUrl) return;
+    const svg = qrPrintRef.current?.querySelector("svg")?.outerHTML;
+    if (!svg) {
       setQrError("QR бүрэн үүсээгүй байна. Дахин оролдоно уу.");
       return;
     }
-    const qrInstruction = "QR уншуулан захиалгаа өгнө үү";
-
-    const iframe = document.createElement("iframe");
-    iframe.setAttribute("aria-hidden", "true");
-    iframe.style.position = "fixed";
-    iframe.style.right = "0";
-    iframe.style.bottom = "0";
-    iframe.style.width = "0";
-    iframe.style.height = "0";
-    iframe.style.border = "0";
-
-    const cleanup = () => {
-      window.setTimeout(() => iframe.remove(), 800);
-    };
-
-    iframe.onload = () => {
-      const printWindow = iframe.contentWindow;
-      if (!printWindow) {
-        cleanup();
-        return;
-      }
-      window.setTimeout(() => {
-        printWindow.focus();
-        printWindow.print();
-        cleanup();
-      }, 80);
-    };
-
-    iframe.srcdoc = `<!doctype html>
-      <html lang="mn">
-        <head>
-          <meta charset="utf-8" />
-          <title>Table QR ${escapeReceiptHtml(qrSelectedTable.label)}</title>
-          <style>
-            @page { size: A4 portrait; margin: 12mm; }
-            * { box-sizing: border-box; }
-            body {
-              margin: 0;
-              color: #111827;
-              background: #fff;
-              font-family: "Segoe UI", Arial, Helvetica, sans-serif;
-              text-align: center;
-              min-height: calc(100vh - 24mm);
-              display: flex;
-              align-items: flex-start;
-              justify-content: center;
-              padding-top: 8mm;
-            }
-            .card {
-              width: 82mm;
-              border: 1.4pt solid #111827;
-              border-radius: 14pt;
-              padding: 8mm 7mm;
-              display: flex;
-              flex-direction: column;
-              align-items: center;
-              gap: 4mm;
-              break-inside: avoid;
-              page-break-inside: avoid;
-            }
-            p { margin: 0; line-height: 1.35; }
-            .table { font-size: 27pt; font-weight: 800; line-height: 1; }
-            .qr-note { max-width: 68mm; font-size: 14pt; font-weight: 700; line-height: 1.25; }
-            .qr-box {
-              display: flex;
-              width: 58mm;
-              height: 58mm;
-              align-items: center;
-              justify-content: center;
-            }
-            .qr-box svg {
-              display: block;
-              width: 58mm !important;
-              height: 58mm !important;
-            }
-            .url { max-width: 68mm; overflow-wrap: anywhere; font-size: 6pt; color: #6b7280; }
-          </style>
-        </head>
-        <body>
-          <div class="card">
-            <div class="table">${escapeReceiptHtml(qrSelectedTable.label)}</div>
-            <p class="qr-note">${escapeReceiptHtml(qrInstruction)}</p>
-            <div class="qr-box">${qrSvgMarkup}</div>
-            <p class="url">${escapeReceiptHtml(qrMenuUrl)}</p>
-          </div>
-        </body>
-      </html>`;
-
-    document.body.appendChild(iframe);
+    printRestaurantMenuQr({
+      title: `Ширээ ${qrSelectedTable.label}`,
+      heading: qrSelectedTable.label,
+      instruction: "QR уншуулан захиалгаа өгнө үү",
+      url: qrMenuUrl,
+      svg,
+    });
   };
 
   const handleRegisterChange = (registerId: string) => {
@@ -2787,6 +2695,7 @@ function RestaurantPosContent() {
       );
       return;
     }
+    setDeliveryQrOpen(false);
     setSelectedRegisterId(registerId);
     setDiningTables([]);
     setSelectedTableId("");
@@ -4086,8 +3995,8 @@ function RestaurantPosContent() {
                   </h2>
                   <p className="mt-1 truncate text-xs font-semibold text-[#bcc8d1]">
                     {selectedRegister?.branch.name || "Салбар сонгоогүй"} ·{" "}
-                    {shiftMatchesRegister ? "Ээлж нээлттэй" : "Ээлж хаалттай"} ·
-                    Ширээ {selectedTable.label}
+                    {shiftMatchesRegister ? "Ээлж нээлттэй" : "Ээлж хаалттай"}
+                    {selectedTable.id && ` · Ширээ ${selectedTable.label}`}
                   </p>
                 </div>
               </div>
@@ -4125,6 +4034,10 @@ function RestaurantPosContent() {
                   )}
                 </div>
 
+              <button type="button" disabled={!selectedRegister} onClick={() => setDeliveryQrOpen(true)}
+                className="flex min-h-10 items-center gap-2 rounded-lg border border-[#3d484f] bg-[#122131] px-3 py-2 text-xs font-bold text-[#d4e4fa] hover:border-sky-300/60 focus-visible:outline-sky-300 disabled:opacity-40">
+                <QrCode aria-hidden="true" className="h-4 w-4" />Хүргэлтийн QR
+              </button>
               {features.restaurantPos && <button
                 type="button"
                 onClick={() => void handleOpenQrModal()}
@@ -4135,6 +4048,8 @@ function RestaurantPosContent() {
                 cashierOnly={cashierOnly}
                 shiftOpen={shiftMatchesRegister}
                 qrDisabled={!selectedRegister || diningTables.length === 0}
+                deliveryQrDisabled={!selectedRegister}
+                onDeliveryQr={() => setDeliveryQrOpen(true)}
                 onQr={() => void handleOpenQrModal()}
                 onCustomerDisplay={openCustomerDisplay}
                 onShiftHistory={() => { setShowShiftHistory(true); setShiftHistoryError(""); }}
@@ -4334,6 +4249,10 @@ function RestaurantPosContent() {
             </div>
           </section>
 
+          {selectedRegister && (
+            <RestaurantDeliveryOrders key={selectedRegister.branchId} branchId={selectedRegister.branchId} />
+          )}
+
             <div className="mt-2 flex shrink-0 w-full items-center gap-2">
               <label className="relative min-w-56 flex-1">
                 <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-[#75d1ff]" />
@@ -4372,7 +4291,7 @@ function RestaurantPosContent() {
               className="inline-flex h-11 shrink-0 items-center gap-2 rounded-lg border border-[#273647] bg-[#122131] px-4 text-sm font-bold text-slate-200 shadow-sm transition hover:bg-[#0d1c2d]"
             >
               <ChevronDown className="h-4 w-4" />
-              Ширээ {selectedTable.label} · {orderModeCopy[orderMode]}
+              {selectedTable.id && `Ширээ ${selectedTable.label} · `}{orderModeCopy[orderMode]}
             </button>
           </div>
 
@@ -4480,11 +4399,11 @@ function RestaurantPosContent() {
                     {selectedTicketPaid ? "Төлсөн захиалга" : "Идэвхтэй захиалга"}
                   </p>
                   <h3 className="truncate text-base font-bold leading-5 text-slate-100">
-                    Ширээ {selectedTable.label}
+                    {selectedTable.id ? `Ширээ ${selectedTable.label}` : "Ширээ сонгоогүй"}
                   </h3>
-                  <p className="mt-0.5 text-[10px] font-medium text-slate-500">
+                  {selectedTable.id && <p className="mt-0.5 text-[10px] font-medium text-slate-500">
                     {selectedTable.zone} · {selectedTable.seats} суудал
-                  </p>
+                  </p>}
                 </div>
                 <span
                   className={`shrink-0 rounded-md px-2 py-1 text-[10px] font-bold ${
@@ -6219,6 +6138,12 @@ function RestaurantPosContent() {
                   Ширээ байхгүй. Доорх хэсгээс шинэ ширээ нэмнэ үү.
                 </p>
               ) : null}
+              {diningTables.length === 0 && (
+                <button type="button" disabled={tablesLoading} onClick={() => void loadTables({ initialize: true })}
+                  className="mt-3 min-h-10 rounded-lg border border-sky-300/40 px-3 text-sm font-bold text-sky-200 disabled:opacity-50">
+                  Анхны ширээний байрлал үүсгэх
+                </button>
+              )}
               <form
                 onSubmit={handleCreateTable}
                 className="mt-5 border-t border-white/10 pt-5"
@@ -6314,6 +6239,15 @@ function RestaurantPosContent() {
         </RestaurantDialog>
       ) : null}
 
+      {deliveryQrOpen && selectedRegister && (
+        <RestaurantDeliveryQrDialog
+          key={selectedRegister.branchId}
+          branchId={selectedRegister.branchId}
+          branchName={selectedRegister.branch.name}
+          organizationName={user.organizations?.find((org) => org.id === selectedRegister.organizationId)?.name || user.organizationName || ""}
+          onClose={() => setDeliveryQrOpen(false)}
+        />
+      )}
       {qrModalOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
           <div className="grid max-h-[92vh] w-full max-w-5xl grid-cols-[320px_minmax(0,1fr)] overflow-hidden rounded-2xl border border-white/10 bg-[#242735] shadow-2xl max-lg:grid-cols-1">

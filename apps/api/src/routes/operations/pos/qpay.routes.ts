@@ -1,3 +1,4 @@
+import { completeRestaurantQrMenuInvoice } from "./restaurant.routes";
 import { isRegisterQrEnabled } from "../../../services/pos-qr-availability";
 import { recordPosQrProviderResponse } from "../../../services/pos-qr-provider-response";
 import { processPosQrInvoiceLifecycle } from "../../../services/pos-qpay-lifecycle";
@@ -960,6 +961,10 @@ router.post("/pos/payments/qpay/confirm", async (req, res) => {
   }
 });
 
+function isRestaurantQrOrder(payload: Prisma.JsonValue | null) {
+  return Boolean(payload && typeof payload === "object" && !Array.isArray(payload) && payload.source === "RESTAURANT_QR_MENU");
+}
+
 /* ─────────────────────────────────────────────────────────────────────────
  * GET|POST /pos/qpay/cb — short provider callback URL (255-char URL limit).
  * The callback body differs between QPay and SystemQR, so the local invoice id
@@ -1005,7 +1010,11 @@ router.all("/pos/qpay/cb", async (req, res) => {
       query: req.query,
       body: req.body,
     });
-    void processPosQrInvoiceLifecycle(invoice.id).catch(() => console.warn("[pos qr] Callback reconciliation queued", { invoiceId: invoice.id }));
+    if (paid && isRestaurantQrOrder(invoice.webhookPayload)) {
+      await completeRestaurantQrMenuInvoice(invoice.id);
+    } else {
+      void processPosQrInvoiceLifecycle(invoice.id).catch(() => console.warn("[pos qr] Callback reconciliation queued", { invoiceId: invoice.id }));
+    }
     return res.json({ ok: true, paid });
   } catch (error) {
     console.error("qpay short callback error", error);
@@ -1079,6 +1088,7 @@ router.post("/pos/payments/qpay/webhook", async (req, res) => {
       return res.status(409).json({ message: "Provider төлбөрийг хараахан баталгаажуулаагүй байна" });
     }
 
+    if (isRestaurantQrOrder(invoice.webhookPayload)) await completeRestaurantQrMenuInvoice(invoice.id);
     return res.json({ ok: true });
   } catch (error) {
     console.error("qpay webhook error", error);

@@ -240,7 +240,7 @@ test("durable QR lifecycle completes offline baskets once and keeps uncertain pa
         assert.equal(await countSales(f.register.id), 0);
       }
     });
-    await t.test("public QR cart edits require provider cancellation and never cancel a paid invoice", async () => {
+    await t.test("public QR cart edits require provider cancellation and never cancel a paid invoice", async t => {
       const f = await fixture();
       const table = await prisma.restaurantTable.create({ data: {
         organizationId: org.id, branchId: branch.id, code: "CART", label: "Cart", qrToken: randomUUID(),
@@ -267,7 +267,11 @@ test("durable QR lifecycle completes offline baskets once and keeps uncertain pa
       finally { cancellationFails = false; }
       assert.equal((await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: invoice.id } })).status, "PENDING");
 
-      const cancelled = await cancel();
+      // The provider refusal is cached for a minute to avoid duplicate bank requests.
+      assert.equal((await cancel()).status, 409);
+      const afterCooldown = Date.now() + 60_001;
+      const clock = t.mock.method(Date, "now", () => afterCooldown);
+      const cancelled = await cancel().finally(() => clock.mock.restore());
       assert.equal(cancelled.status, 200, await cancelled.clone().text());
       const saved = await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: invoice.id } });
       assert.equal(saved.status, "EXPIRED");

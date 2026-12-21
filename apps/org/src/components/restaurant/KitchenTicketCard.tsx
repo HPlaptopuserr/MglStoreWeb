@@ -1,5 +1,5 @@
 import { formatPaymentBranding } from "@mgl/ui";
-import { Check, ChefHat, Clock3, Loader2, Play } from "lucide-react";
+import { Check, ChefHat, Clock3, Loader2, Play, Truck } from "lucide-react";
 import { isKitchenQueueStatus } from "@mgl/types";
 import type { RestaurantKitchenTicket } from "@/lib/restaurant-pos-api";
 import { formatRestaurantOrderNumber } from "@/lib/restaurant-order-number";
@@ -75,11 +75,12 @@ export function KitchenTicketCard({
             <span className={styles.numberPrefix}>№</span>
             {number}
           </h2>
-          <span className={styles.orderMode}>
+          <span className={ticket.restaurantTicket.orderMode === "DELIVERY" ? styles.deliveryMode : styles.orderMode}>
+            {ticket.restaurantTicket.orderMode === "DELIVERY" && <Truck size={16} aria-hidden="true" />}
             {orderModes[ticket.restaurantTicket.orderMode]}
           </span>
         </div>
-        {ticket.restaurantTicket.table ? (
+        {ticket.restaurantTicket.orderMode !== "DELIVERY" && ticket.restaurantTicket.table ? (
           <p className={styles.tableLabel}>
             Ширээ ·{" "}
             {ticket.restaurantTicket.table.label ||

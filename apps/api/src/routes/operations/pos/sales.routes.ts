@@ -1025,8 +1025,7 @@ export async function executePosSale(
           where: {
             id: { in: productIds },
             organizationId: idempotencyOrganizationId,
-            deletedAt: null,
-            isActive: true,
+            ...(!restaurantQrMenuTransaction && { deletedAt: null, isActive: true }),
           },
           select: {
             id: true,
@@ -1484,8 +1483,9 @@ export async function executePosSale(
         const products = await tx.product.findMany({
           where: {
             id: { in: productIds },
-            deletedAt: null,
-            isActive: true,
+            ...(restaurantQrMenuTransaction
+              ? { organizationId: effectiveOrganizationId }
+              : { deletedAt: null, isActive: true }),
           },
           select: {
             id: true,
@@ -1988,7 +1988,8 @@ export async function executePosSale(
 
           return {
             productId: line.productId,
-            productName: product?.name || line.productId,
+            productName: (restaurantQrMenuTransaction && restaurantTicketForSale?.items.find(item => item.productId === line.productId)?.productName)
+              || product?.name || line.productId,
             productSku: product?.sku || null,
             productBarcode: product?.barcode || null,
             qty,

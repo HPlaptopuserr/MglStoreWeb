@@ -8,7 +8,7 @@ const stages = [
 ] as const;
 
 /** Kitchen progress stays independent of payment status, including paid QR orders. */
-export function RestaurantKitchenProgress({ tickets }: { tickets: RestaurantTicket["kitchenTickets"] }) {
+export function RestaurantKitchenProgress({ tickets }: { tickets: ReadonlyArray<Pick<RestaurantTicket["kitchenTickets"][number], "status">> }) {
   const active = tickets.filter((ticket) => ticket.status !== "CANCELLED");
   if (active.length === 0) return null;
   return (

@@ -82,7 +82,8 @@ async function reconcilePosQrPaymentNow(
   const providerInvoiceId = String(payload.providerInvoiceId || "").trim();
   if (!providerInvoiceId) return { state: "UNKNOWN" };
 
-  const registerConfig = !usesOrganizationMerchant(payload) && invoice.register
+  const restaurantMenu = payload.source === "RESTAURANT_QR_MENU";
+  const registerConfig = !restaurantMenu && !usesOrganizationMerchant(payload) && invoice.register
     ? {
         qpayEnabled: invoice.register.qpayEnabled,
         qpayMerchantId: invoice.register.qpayMerchantId,
@@ -129,7 +130,11 @@ async function reconcilePosQrPaymentNow(
       ? buildQPayMerchantContextFromPosRegister(registerConfig)
       : null;
     if (!merchantContext && invoice.organizationId) {
-      const orgResult = await getVendorMerchantConfig(invoice.organizationId, "POS", { allowCentralFallback: !usesOrganizationMerchant(payload) });
+      const orgResult = await getVendorMerchantConfig(invoice.organizationId, "POS", {
+        // Existing table QR invoices could use the platform merchant, independently of the register.
+        allowCentralFallback: restaurantMenu ? payload.menuKind !== "DELIVERY" : !usesOrganizationMerchant(payload),
+      });
+      if (restaurantMenu && payload.menuKind === "DELIVERY" && !orgResult.config) return { state: "UNKNOWN" };
       merchantContext = orgResult.config ?? null;
     }
 

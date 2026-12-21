@@ -406,7 +406,7 @@ export function KitchenDisplayScreen() {
 
   const announceReadyOrder = useCallback(
     (ticket: RestaurantKitchenTicket) => {
-      if (!speakerEnabled || ticket.restaurantTicket.table) return;
+      if (!speakerEnabled || ticket.restaurantTicket.table || ticket.restaurantTicket.orderMode === "DELIVERY") return;
       const orderNumber = formatRestaurantOrderNumber(
         ticket.restaurantTicket.ticketNo,
         ticket.restaurantTicket.id,

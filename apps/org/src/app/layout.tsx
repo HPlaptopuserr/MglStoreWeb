@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { MglAppBootLoader } from "@mgl/ui/mgl-app-boot-loader";
+import { OrgAppBootLoader } from "@/components/org/OrgAppBootLoader";
 import "./globals.css";
 
 const legacyBrowserStyles = `
@@ -37,10 +37,7 @@ export default function RootLayout({
         className="font-sans bg-gray-50 text-gray-900"
         suppressHydrationWarning
       >
-        <MglAppBootLoader
-          label="Байгууллагын portal ачааллаж байна"
-          className="org-app-boot-loader"
-        />
+        <OrgAppBootLoader />
         <main className="min-h-screen">{children}</main>
       </body>
     </html>

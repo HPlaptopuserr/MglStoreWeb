@@ -20,6 +20,7 @@ export interface QPayMerchantContext {
 }
 
 export interface QPayCallbackConfig {
+  baseUrl?: string;
   path?: string;
   query?: Record<string, string | number | boolean | null | undefined>;
 }

@@ -79,6 +79,7 @@ export * from "./domain/cashier-access";
 export * from "./domain/product-recipe";
 
 export * from "./domain/restaurant-supply";
+export * from "./domain/restaurant-qr-fulfillment";
 
 export * from "./domain/recipe-consumption";
 export * from "./domain/mgl-club-website";

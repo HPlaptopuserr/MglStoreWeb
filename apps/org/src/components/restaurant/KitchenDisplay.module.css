@@ -93,6 +93,17 @@
   font-size: 12px;
   font-weight: 550;
 }
+.deliveryMode {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: #dbeafe;
+  color: #1e3a8a;
+  font-size: 14px;
+  font-weight: 700;
+}
 .tableLabel {
   margin-top: 8px;
   color: #a3adbb;
