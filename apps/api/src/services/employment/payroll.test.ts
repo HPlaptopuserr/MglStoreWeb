@@ -218,6 +218,12 @@ test("out-of-shift punches are visible and stale open punches never earn approve
   assert.equal(result.days[3].amount, "0");
   assert.equal(result.totals.presentDays, 1);
   assert.equal(result.totals.absentDays, 21);
+  input.records = [punch("2026-05-04", "06:00", "07:00")];
+  result = estimatePayroll(input);
+  assert.equal(result.days[3].status, "OUTSIDE_SHIFT");
+  assert.equal(result.days[3].extraMinutes, 60);
+  assert.equal(result.days[3].amount, "0");
+  assert.equal(result.totals.absentDays, 21);
   input.records = [punch("2026-05-04", "09:00", null)];
   input.overtime = [
     {

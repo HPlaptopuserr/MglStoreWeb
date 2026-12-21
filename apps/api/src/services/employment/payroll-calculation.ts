@@ -338,7 +338,12 @@ export function estimatePayroll(input: {
     const future = date > today;
     const present = !future && dayRecords.length > 0;
     const absent =
-      !future && !!row && row.absentMinutes > 0 && workedRegular === 0 && !open;
+      !future &&
+      !!row?.scheduledEnd &&
+      +now >= end &&
+      row.plannedMinutes > 0 &&
+      workedRegularMs === 0 &&
+      !open;
     const extraMinutes = Math.max(
       0,
       unionMinutes(closed) -
