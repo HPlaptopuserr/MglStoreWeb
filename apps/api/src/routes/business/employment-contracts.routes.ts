@@ -51,12 +51,26 @@ router.get(
   "/",
   endpoint(async (req, res) => {
     const scope = await contractScope(req);
-    const rows = await prisma.employmentContract.findMany({
-      where: scope.where,
-      select: contractSummary,
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    const [target, rows] = await Promise.all([
+      scope.self
+        ? scope.caller
+        : member(prisma, scope.organizationId, scope.employeeId),
+      prisma.employmentContract.findMany({
+        where: scope.where,
+        select: contractSummary,
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+      }),
+    ]);
+    res.json({
+      employeeName:
+        (target && displayName(target)) ||
+        rows[0]?.employeeName ||
+        target?.user.email ||
+        "Ажилтан",
+      organizationName: scope.caller.organization.name,
+      canCreate: scope.manage,
+      contracts: rows.map(summary),
     });
-    res.json({ canCreate: scope.manage, contracts: rows.map(summary) });
   }),
 );
 

@@ -19,7 +19,10 @@ const memberFields = {
     },
   },
   user: {
-    select: { profile: { select: { fullName: true, phoneNumber: true } } },
+    select: {
+      email: true,
+      profile: { select: { fullName: true, phoneNumber: true } },
+    },
   },
   organization: { select: { name: true, address: true } },
 } satisfies Prisma.OrganizationMemberSelect;

@@ -1,13 +1,14 @@
 import { Prisma, prisma } from "@mgl/database";
 import { wallNow } from "../workforce/calculation";
 import { WorkforceError } from "../workforce/access";
-import { member, type ContractScope } from "./access";
+import { displayName, member, type ContractScope } from "./access";
 import { parseBaseShift, dayMs, dateKey, monthBounds } from "./calendar";
 import { estimatePayroll } from "./payroll-calculation";
 import { object } from "./terms";
 
 const rateSelect = {
   id: true,
+  employeeName: true,
   startsOn: true,
   endsOn: true,
   monthlySalary: true,
@@ -143,6 +144,12 @@ export async function monthlyPayroll(
               to: r.to.toISOString(),
             })),
         }),
+        employeeName:
+          displayName(person) ||
+          rates[rates.length - 1]?.employeeName ||
+          person.user.email ||
+          "Ажилтан",
+        organizationName: person.organization.name,
         canClassifyLeave: scope.manage,
       };
     },

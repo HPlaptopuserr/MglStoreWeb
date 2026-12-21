@@ -377,6 +377,14 @@ test(
             };
           };
           const current = await get(worker);
+          assert.ok(
+            "employeeName" in current &&
+              current.employeeName === fields.employeeName,
+          );
+          assert.ok(
+            "organizationName" in current &&
+              current.organizationName === "Жишээ & Түнш ХХК",
+          );
           assert.equal(current.estimate, "125000");
           assert.equal(current.totals.scheduledDays, 21);
           assert.equal(current.days[0].workedMinutes, 420);
