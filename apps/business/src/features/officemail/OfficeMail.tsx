@@ -14,6 +14,7 @@ import {
   FileText,
   Inbox,
   LockKeyhole,
+  LoaderCircle,
   LogOut,
   Mail,
   Menu,
@@ -31,6 +32,7 @@ import {
   ShieldAlert,
   CreditCard,
   Users,
+  MailWarning,
   X,
 } from "lucide-react";
 
@@ -100,7 +102,7 @@ export default function OfficeMail() {
   const [loadingMail, setLoadingMail] = useState(false);
   const [search, setSearch] = useState("");
   const [mailRevision, setMailRevision] = useState(0);
-  const [mailTotal, setMailTotal] = useState<number | null>(null);
+  const [listResult, setListResult] = useState<{ folder: Folder; search: string; total: number | null } | null>(null);
   const [folderCounts, setFolderCounts] = useState<NonNullable<MailMessagesResponse["counts"]>>({});
   const [detailCache, setDetailCache] = useState<Record<string, MailMessageDetail>>({});
   const [compose, setCompose] = useState(false);
@@ -152,7 +154,7 @@ export default function OfficeMail() {
       setSelected(null);
       setDetailCache({});
       setFolderCounts({});
-      setMailTotal(null);
+      setListResult(null);
       setNotice("");
       setDraft(emptyDraft());
       setCompose(false);
@@ -203,13 +205,15 @@ export default function OfficeMail() {
           if (active) {
             setMessages(data.messages || []);
             setNextCursor(data.nextCursor);
-            setMailTotal(data.total ?? null);
+            setListResult({ folder, search, total: data.total ?? null });
             if (data.counts) setFolderCounts(data.counts);
           }
         })
         .catch((error) => {
           if (active) {
             setMessages([]);
+            setNextCursor(null);
+            setListResult({ folder, search, total: null });
             setMailError(
               error instanceof Error
                 ? error.message
@@ -305,6 +309,14 @@ export default function OfficeMail() {
       setDraft(messageDraft(mode, { ...selected, body: selected.body || "" }, session?.user?.email || ""));
     }
     setCompose(true);
+  }
+  function refreshMail() {
+    if (!session?.mailReady) {
+      void loadSession();
+      return;
+    }
+    setLoadingMail(true);
+    setMailRevision((value) => value + 1);
   }
   async function auth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -665,6 +677,12 @@ export default function OfficeMail() {
   const composeLabel = draftHasContent(draft) ? "Ноорог үргэлжлүүлэх" : "Шинэ захидал";
   const sidebarToggleLabel = sidebarCollapsed ? "Цэс дэлгэх" : "Цэс хураах";
   const activeFolder = admin || billingOpen ? null : folder;
+  const folderInfo = folders.find((item) => item.id === folder) ?? folders[0];
+  const FolderIcon = folderInfo.icon;
+  const currentResult = listResult?.folder === folder && listResult.search === search ? listResult : null;
+  const waitingForList = !currentResult || (loadingMail && !messages.length);
+  const total = session.mailReady && !mailError ? currentResult?.total : null;
+  const unreadCount = currentResult && !mailError && folder === "inbox" && !search.trim() ? folderCounts.inbox?.unread : 0;
   return (
     <main className="workspace">
       <aside
@@ -772,11 +790,20 @@ export default function OfficeMail() {
             </div>
           </div>
           <div className="sidebar-profile">
-            <span className="avatar">{initial(user.name)}</span>
-            <div>
-              <b>{user.name}</b>
-              <small>{user.email || user.phone}</small>
-            </div>
+            <button
+              type="button"
+              className="sidebar-account"
+              aria-label="Профайлын мэдээлэл"
+              aria-haspopup="dialog"
+              popoverTarget="officemail-profile"
+              onClick={() => setMobileMenuOpen(false)}
+            >
+              <span className="avatar">{initial(user.name)}</span>
+              <span className="account-name">
+                <b>{user.name}</b>
+                <small>{user.email || user.phone}</small>
+              </span>
+            </button>
             <button
               className="icon-button"
               aria-label="Гарах"
@@ -790,14 +817,13 @@ export default function OfficeMail() {
           </div>
         </div>
       </aside>
-      {mobileMenuOpen && (
-        <button
-          className="menu-overlay"
-          aria-label="Цэс хаах"
-          tabIndex={-1}
-          onClick={() => setMobileMenuOpen(false)}
-        />
-      )}
+      <button
+        className="menu-overlay"
+        aria-label="Цэс хаах"
+        tabIndex={-1}
+        inert={!mobileMenuOpen}
+        onClick={() => setMobileMenuOpen(false)}
+      />
       <section className="workspace-main" inert={mobileMenuOpen}>
         <header className="topbar">
           <button
@@ -822,8 +848,16 @@ export default function OfficeMail() {
           <div className="top-actions">
             <span className="top-date">MGL OFFICE MAIL</span>
             <span className="top-divider" />
-            <span className="avatar small">{initial(user.name)}</span>
-            <span className="top-name">{user.name}</span>
+            <button
+              type="button"
+              className="icon-button profile-trigger"
+              aria-label="Профайлын мэдээлэл"
+              title="Профайлын мэдээлэл"
+              aria-haspopup="dialog"
+              popoverTarget="officemail-profile"
+            >
+              <span className="avatar small">{initial(user.name)}</span>
+            </button>
           </div>
         </header>
         {session.mailReady && !billingOpen && <SubscriptionNotice onManage={() => { setBillingOpen(true); setAdmin(false); }} />}
@@ -928,32 +962,38 @@ export default function OfficeMail() {
         ) : (
           <div className={`mail-layout ${selected ? "has-selected" : ""}`}>
             <section className="mail-list">
-              <div className="list-heading">
-                <div className="section-kicker">ШУУДАНГИЙН ХАЙРЦАГ</div>
+              <header className="list-heading">
                 <div className="list-title">
-                  <h1>{folders.find((item) => item.id === folder)?.label}</h1>
+                  <span className="folder-symbol" aria-hidden="true"><FolderIcon size={20} /></span>
+                  <div>
+                    <h1>{folderInfo.label}</h1>
+                    {Boolean(unreadCount) && <span className="folder-unread">{unreadCount} уншаагүй</span>}
+                  </div>
+                </div>
+                <div className="folder-actions">
+                  {total != null && <span className="list-range" aria-live="polite">
+                    {messages.length > 0 && messages.length < total ? `1–${messages.length} / нийт ${total}` : `${total} захидал`}
+                  </span>}
                   <button
                     className="icon-button"
+                    aria-label="Шуудан шинэчлэх"
+                    title="Шуудан шинэчлэх"
+                    disabled={session.mailReady && (waitingForList || loadingMail)}
+                    onClick={refreshMail}
+                  >
+                    <RefreshCw size={17} />
+                  </button>
+                  <button
+                    className="icon-button list-compose"
                     onClick={() => startCompose()}
                     aria-label="Шинэ захидал"
+                    title="Шинэ захидал"
                   >
                     <Plus size={20} />
                   </button>
                 </div>
-              </div>
-              <div className="list-meta">
-                <span>БҮХ ЗАХИДАЛ{folderCounts[folder]?.unread ? ` · ${folderCounts[folder]?.unread} уншаагүй` : ""}</span>
-                <span className="list-range" aria-live="polite">{loadingMail ? "Ачаалж байна…" : mailTotal !== null ? `${messages.length ? "1–" + messages.length : "0"} / нийт ${mailTotal}` : ""}</span>
-                <button
-                  className="icon-button"
-                  aria-label="Шуудан шинэчлэх"
-                  disabled={loadingMail}
-                  onClick={loadSession}
-                >
-                  <RefreshCw size={17} />
-                </button>
-              </div>
-              <div className="messages" data-folder={folder}>
+              </header>
+              <div className="messages" data-folder={folder} aria-busy={session.mailReady && (waitingForList || loadingMail)}>
                 {!session.mailReady ? (
                   <div className="list-empty">
                     <div className="empty-icon">
@@ -966,21 +1006,25 @@ export default function OfficeMail() {
                     </b>
                     <p>Шуудангаа ашиглахын тулд админтайгаа холбогдоно уу.</p>
                   </div>
-                ) : loadingMail ? (
-                  <div className="list-empty">
-                    <p>Шуудан ачаалж байна...</p>
+                ) : waitingForList ? (
+                  <div className="list-empty" role="status">
+                    <div className="empty-icon"><LoaderCircle className="mail-spinner" size={24} /></div>
+                    <b>Захидал ачаалж байна…</b>
                   </div>
                 ) : mailError ? (
-                  <div className="list-empty">
+                  <div className="list-empty list-error">
+                    <div className="empty-icon"><MailWarning size={25} /></div>
+                    <b>Захидлыг ачаалж чадсангүй</b>
                     <p role="alert">{mailError}</p>
+                    <button className="secondary" onClick={refreshMail}><RefreshCw size={16} /> Дахин оролдох</button>
                   </div>
                 ) : messages.length === 0 ? (
                   <div className="list-empty">
                     <div className="empty-icon">
-                      <Inbox size={22} />
+                      {search.trim() ? <Search size={25} /> : <FolderIcon size={25} />}
                     </div>
-                    <b>Одоогоор захидал алга</b>
-                    <p>Таны захидлууд энд харагдана.</p>
+                    <b>{search.trim() ? "Хайлтад тохирох захидал олдсонгүй" : "Энэ хавтаст захидал алга"}</b>
+                    {search.trim() && <button className="secondary" onClick={() => setSearch("")}>Хайлт арилгах</button>}
                   </div>
                 ) : (
                   messages.map((message) => (
@@ -989,8 +1033,8 @@ export default function OfficeMail() {
                       className={`message-row ${message.isRead ? "" : "unread"} ${selected?.id === message.id ? "selected" : ""}`}
                       onClick={() => void openMessage(message)}
                     >
-                      <span className="avatar message-avatar">
-                        {initial(message.from?.name || message.from?.address)}
+                      <span className="avatar message-avatar" aria-hidden="true">
+                        {initial(folder === "sent" ? message.to[0]?.name || message.to[0]?.address : message.from?.name || message.from?.address)}
                       </span>
                       <span className="message-copy">
                         <span className="message-top">
@@ -1017,7 +1061,7 @@ export default function OfficeMail() {
                     </button>
                   ))
                 )}
-                {nextCursor && !loadingMail && (
+                {nextCursor && currentResult && !mailError && !loadingMail && (
                   <button
                     className="secondary load-more"
                     disabled={loadingMore}
@@ -1026,9 +1070,6 @@ export default function OfficeMail() {
                     {loadingMore ? "Ачаалж байна..." : "Нэмж харах"}
                   </button>
                 )}
-              </div>
-              <div className="list-footer">
-                <ShieldCheck size={15} /> Таны байгууллагын шуудан
               </div>
             </section>
             <section className="reading">
@@ -1108,6 +1149,28 @@ export default function OfficeMail() {
             </section>
           </div>
         )}
+      </section>
+      <section id="officemail-profile" className="profile-panel" popover="auto" role="dialog" aria-label="Профайлын мэдээлэл">
+        <div className="profile-identity">
+          <span className="avatar" aria-hidden="true">{initial(user.name)}</span>
+          <div>
+            <h2>{user.name}</h2>
+            <p>{user.email || "Имэйл хаяг оноогоогүй"}</p>
+          </div>
+          <button
+            type="button"
+            className="icon-button"
+            aria-label="Профайл хаах"
+            popoverTarget="officemail-profile"
+            popoverTargetAction="hide"
+          >
+            <X size={18} />
+          </button>
+        </div>
+        <dl>
+          <dt>Утасны дугаар</dt><dd>{user.phone}</dd>
+          <dt>Эрх</dt><dd>{user.role === "admin" ? "Админ" : "Хэрэглэгч"}</dd>
+        </dl>
       </section>
       {compose && (
         <div
