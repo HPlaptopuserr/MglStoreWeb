@@ -49,6 +49,7 @@ import {
 } from "./restaurant-discount";
 import { canUsePosRegisterForMode } from "./pos-register-mode";
 import { executePosSale } from "./sales.routes";
+import { saveEmployeePriceQuote } from "../../../services/pos-employee-pricing";
 import { isSystemQrAuthenticationError, reconcilePosQrPayment } from "../../../services/pos-qpay-reconciliation";
 import { isQrCancellationConfirmed } from "../../../services/pos-card-checkout";
 
@@ -2808,6 +2809,7 @@ router.post("/restaurant/pos/tickets", async (req, res) => {
           );
         }
 
+        const employeePricing: unknown = req.body?.employeePricing;
         const productIds = normalizedLines.map((line) => line.productId);
         const products = productIds.length
           ? await tx.product.findMany({
@@ -2821,6 +2823,7 @@ router.post("/restaurant/pos/tickets", async (req, res) => {
                 id: true,
                 name: true,
                 price: true,
+                costPrice: true,
                 stock: true,
                 isRestaurantMenuItem: true,
                 isTakeawayAvailable: true,
@@ -2989,12 +2992,16 @@ router.post("/restaurant/pos/tickets", async (req, res) => {
           return null;
         }
 
-        return loadTicket(tx, ticket.id);
+        const quote = employeePricing === undefined ? null : await saveEmployeePriceQuote(
+          tx, access.branch.organizationId, ticket.id, employeePricing, products, normalizedLines,
+        );
+        const saved = await loadTicket(tx, ticket.id);
+        return saved ? { ...mapTicket(saved), ...(quote ? { employeePriceQuoteId: quote.id } : {}) } : null;
       },
       { isolationLevel: "Serializable" },
     );
 
-    return res.json(result ? mapTicket(result) : null);
+    return res.json(result);
   } catch (error) {
     const known = error as Error & { status?: number };
     if (known.status) {

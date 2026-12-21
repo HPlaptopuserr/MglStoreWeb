@@ -1,5 +1,7 @@
 "use client";
 
+import { employeePriceLabel, normalizeCafeRegularCustomerDiscount, hasEmployeePricing } from "@mgl/types";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   BadgePercent,
@@ -15,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { useOrg } from "@/components/org/OrgContext";
+import { canManageDiscountProfiles } from "@/lib/org-features";
 import ProtectedSectionGate from "@/components/org/ProtectedSectionGate";
 import {
   createCafeRegularCustomer,
@@ -27,12 +30,14 @@ type CustomerDraft = {
   name: string;
   phone: string;
   discountPercent: string;
+  employeeAtCost: boolean;
 };
 
 const EMPTY_DRAFT: CustomerDraft = {
   name: "",
   phone: "",
   discountPercent: "",
+  employeeAtCost: true,
 };
 
 const formatDate = (value: string | null) =>
@@ -48,22 +53,18 @@ const formatDate = (value: string | null) =>
 
 export function CafeRegularCustomersScreen() {
   const { user, features } = useOrg();
-  const isCafe = features.selfServiceMode === "CAFE";
+  const isCafe = features.selfService && features.selfServiceMode === "CAFE";
+  const employeePricingEnabled = !isCafe && hasEmployeePricing(user.organizationId);
   const isRestaurant = features.selfServiceMode === "RESTAURANT";
-  const role = String(user.role || "").toUpperCase();
-  const canManage =
-    user.orgRole === "OWNER" ||
-    user.orgRole === "ADMIN" ||
-    role === "ADMIN" ||
-    role === "SUPER_ADMIN";
+  const canManage = canManageDiscountProfiles(user);
   const [unlocked, setUnlocked] = useState(false);
 
-  if ((!isCafe && !isRestaurant) || !canManage) {
+  if ((!isCafe && !isRestaurant && !employeePricingEnabled) || !canManage) {
     return (
       <div className="rounded-3xl border border-slate-200 bg-white p-8 text-center shadow-sm">
         <UserRoundCheck className="mx-auto h-12 w-12 text-slate-300" />
         <h1 className="mt-4 text-xl font-black text-slate-900">
-          {isCafe ? "Байнгын хэрэглэгч" : "Ажилтны хөнгөлөлт"}
+          {isCafe ? "Байнгын хэрэглэгч" : employeePricingEnabled ? "Ажилтны үнэ" : "Ажилтны хөнгөлөлт"}
         </h1>
         <p className="mt-2 text-sm font-semibold text-slate-500">
           Энэ хэсгийг байгууллагын эзэмшигч эсвэл админ ашиглана.
@@ -81,7 +82,7 @@ export function CafeRegularCustomersScreen() {
         scope="CUSTOMERS"
         eyebrow="Хамгаалалттай хөнгөлөлт"
         title="4 оронтой PIN оруулна уу"
-        description={`${isCafe ? "байнгын хэрэглэгчийн" : "ажилтны"} утас болон хөнгөлөлтийн хувийг удирдах хамгаалалтын PIN кодыг оруулна.`}
+        description={isCafe ? "Байнгын хэрэглэгчийн утас болон хөнгөлөлтийн хувийг удирдах PIN кодыг оруулна уу." : employeePricingEnabled ? "Ажилтны үнэ болон хөнгөлөлтийг тохируулах PIN кодыг оруулна уу." : "Ажилтны утас болон хөнгөлөлтийн хувийг удирдах PIN кодыг оруулна уу."}
         submitLabel="Хөнгөлөлтийн бүртгэл рүү нэвтрэх"
         footer="Хуудсыг хаах эсвэл дахин ачаалахад энэ хэсэг дахин түгжигдэнэ."
         accessDeniedMessage="Зөвхөн байгууллагын эзэмшигч эсвэл админ хөнгөлөлтийн бүртгэл удирдах эрхтэй."
@@ -95,7 +96,8 @@ export function CafeRegularCustomersScreen() {
 
 function DiscountProfilesContent() {
   const { user, features } = useOrg();
-  const isCafe = features.selfServiceMode === "CAFE";
+  const isCafe = features.selfService && features.selfServiceMode === "CAFE";
+  const employeePricingEnabled = !isCafe && hasEmployeePricing(user.organizationId);
   const profileLabel = isCafe ? "Байнгын хэрэглэгч" : "Ажилтан";
   const profilesLabel = isCafe ? "хэрэглэгч" : "ажилтан";
   const profileGenitive = isCafe ? "Байнгын хэрэглэгчийн" : "Ажилтны";
@@ -151,7 +153,7 @@ function DiscountProfilesContent() {
   }, [customers, query]);
 
   const activeCustomers = customers.filter((customer) => customer.isActive);
-  const averageDiscount = activeCustomers.length
+  const averageDiscount = !employeePricingEnabled && activeCustomers.length
     ? activeCustomers.reduce(
         (sum, customer) => sum + customer.discountPercent,
         0,
@@ -171,7 +173,8 @@ function DiscountProfilesContent() {
     setDraft({
       name: customer.name,
       phone: customer.phone,
-      discountPercent: String(customer.discountPercent),
+      discountPercent: customer.employeeAtCost ? "" : String(customer.discountPercent),
+      employeeAtCost: customer.employeeAtCost === true,
     });
     setError("");
     setNotice("");
@@ -188,7 +191,8 @@ function DiscountProfilesContent() {
     if (!user.organizationId || saving) return;
     const name = draft.name.trim();
     const phone = draft.phone.replace(/\D/g, "");
-    const discountPercent = Number(draft.discountPercent);
+    const useCost = employeePricingEnabled && draft.employeeAtCost;
+    const discountPercent = normalizeCafeRegularCustomerDiscount(draft.discountPercent);
     if (name.length < 2) {
       setError(`${profileGenitive} нэрийг оруулна уу`);
       return;
@@ -197,12 +201,7 @@ function DiscountProfilesContent() {
       setError("Утасны дугаар 8 оронтой байна");
       return;
     }
-    if (
-      draft.discountPercent.trim() === "" ||
-      !Number.isFinite(discountPercent) ||
-      discountPercent < 0 ||
-      discountPercent > 100
-    ) {
+    if (!useCost && discountPercent === null) {
       setError("Хямдралын хувь 0-100 байна");
       return;
     }
@@ -210,17 +209,21 @@ function DiscountProfilesContent() {
     setSaving(true);
     setError("");
     try {
+      const pricing = {
+        ...(employeePricingEnabled ? { employeeAtCost: useCost } : {}),
+        ...(!useCost && discountPercent !== null ? { discountPercent } : {}),
+      };
       const saved = editing
         ? await updateCafeRegularCustomer(editing.id, {
             name,
             phone,
-            discountPercent,
+            ...pricing,
           })
         : await createCafeRegularCustomer({
             organizationId: user.organizationId,
             name,
             phone,
-            discountPercent,
+            ...pricing,
           });
       setCustomers((current) => {
         const next = editing
@@ -283,12 +286,12 @@ function DiscountProfilesContent() {
               </span>
             </div>
             <h1 className="mt-3 text-2xl font-black sm:text-3xl">
-              {isCafe ? "Байнгын хэрэглэгч" : "Ажилтны хөнгөлөлт"}
+              {isCafe ? "Байнгын хэрэглэгч" : employeePricingEnabled ? "Ажилтны үнэ" : "Ажилтны хөнгөлөлт"}
             </h1>
             <p className="mt-2 max-w-2xl text-sm font-semibold leading-6 text-white/55">
               {isCafe
                 ? "Хэрэглэгчийг утсаар бүртгэж, өөртөө үйлчлэх кассад үйлчлэх хямдралын хувийг тохируулна."
-                : "Ажилтныг утсаар бүртгэж, бэлэн мөнгөний болон өөртөө үйлчлэх кассад эдлэх хөнгөлөлтийн хувийг тохируулна."}
+                : employeePricingEnabled ? "Ажилтан бүрд өртөг үнэ эсвэл борлуулах үнээс хасах хувийг тохируулна. Касс утасны дугаараар нь хөнгөлөлтийг хэрэглэнэ." : "Ажилтныг утсаар бүртгэж кассад эдлэх хөнгөлөлтийн хувийг тохируулна."}
             </p>
           </div>
           <button
@@ -302,7 +305,7 @@ function DiscountProfilesContent() {
         </div>
       </section>
 
-      <section className="grid gap-4 sm:grid-cols-3">
+      <section className={`grid gap-4 ${!employeePricingEnabled ? "sm:grid-cols-3" : "sm:grid-cols-2"}`}>
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <Users className="h-5 w-5 text-slate-400" />
           <p className="mt-3 text-3xl font-black text-slate-900">
@@ -319,13 +322,13 @@ function DiscountProfilesContent() {
           </p>
           <p className="text-sm font-bold text-slate-500">Идэвхтэй</p>
         </div>
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        {!employeePricingEnabled && <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <BadgePercent className="h-5 w-5 text-amber-500" />
           <p className="mt-3 text-3xl font-black text-slate-900">
             {averageDiscount.toFixed(1)}%
           </p>
           <p className="text-sm font-bold text-slate-500">Дундаж хямдрал</p>
-        </div>
+        </div>}
       </section>
 
       {notice ? (
@@ -391,7 +394,7 @@ function DiscountProfilesContent() {
                 </div>
                 <div>
                   <span className="rounded-full bg-amber-100 px-3 py-1.5 text-xs font-black text-amber-800">
-                    {customer.discountPercent}% хямдрал
+                    {employeePricingEnabled ? employeePriceLabel(customer.employeeAtCost ? null : customer.discountPercent) : `${customer.discountPercent}% хямдрал`}
                   </span>
                 </div>
                 <div className="text-xs font-bold text-slate-500">
@@ -434,7 +437,7 @@ function DiscountProfilesContent() {
 
       {formOpen ? (
         <div className="fixed inset-0 z-[100] grid place-items-center bg-slate-950/55 p-4 backdrop-blur-sm">
-          <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl sm:p-7">
+          <div className="max-h-[90dvh] w-full max-w-lg overflow-y-auto rounded-3xl bg-white p-6 shadow-2xl sm:p-7">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 className="text-xl font-black text-slate-900">
@@ -443,7 +446,7 @@ function DiscountProfilesContent() {
                     : `${profileLabel} бүртгэх`}
                 </h2>
                 <p className="mt-1 text-sm font-semibold text-slate-500">
-                  Хямдрал бүтээгдэхүүний үнэд үйлчилнэ. Савны үнэ хасагдахгүй.
+                  {!employeePricingEnabled ? "Хямдрал бүтээгдэхүүний үнэд үйлчилнэ. Савны үнэ хасагдахгүй." : "Хувийн хөнгөлөлтийг бүтээгдэхүүний энгийн борлуулах үнээс тооцно. Савны төлбөр тусдаа нэмэгдэнэ."}
                 </p>
               </div>
               <button
@@ -491,7 +494,18 @@ function DiscountProfilesContent() {
                   className="mt-2 h-12 w-full rounded-xl border border-slate-200 px-4 text-sm font-bold outline-none focus:border-emerald-500"
                 />
               </label>
-              <label className="block">
+              {employeePricingEnabled && (
+                <label className="block">
+                  <span className="text-xs font-black uppercase tracking-wide text-slate-500">Ажилтны үнийн төрөл</span>
+                  <select value={draft.employeeAtCost ? "COST" : "PERCENT"}
+                    onChange={(event) => setDraft((current) => ({ ...current, employeeAtCost: event.target.value === "COST" }))}
+                    className="mt-2 h-12 w-full rounded-xl border border-slate-200 bg-white px-4 text-sm font-bold focus:border-emerald-500">
+                    <option value="COST">Өртөг үнээр</option>
+                    <option value="PERCENT">Хувиар хөнгөлөх</option>
+                  </select>
+                </label>
+              )}
+              {(!employeePricingEnabled || !draft.employeeAtCost) && <label className="block">
                 <span className="text-xs font-black uppercase tracking-wide text-slate-500">
                   Хямдралын хувь
                 </span>
@@ -516,7 +530,18 @@ function DiscountProfilesContent() {
                     %
                   </span>
                 </div>
-              </label>
+              </label>}
+              {employeePricingEnabled && !draft.employeeAtCost && (
+                <div role="group" aria-label="Хөнгөлөлтийн хувь сонгох" className="flex gap-2">
+                  {[10, 20].map((percent) => (
+                    <button type="button" key={percent} aria-pressed={draft.discountPercent === String(percent)}
+                      onClick={() => setDraft((current) => ({ ...current, discountPercent: String(percent) }))}
+                      className="min-h-9 rounded-lg border border-slate-200 px-4 text-sm font-bold aria-pressed:border-emerald-600 aria-pressed:bg-emerald-50">
+                      {percent}%
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
 
             {error ? (

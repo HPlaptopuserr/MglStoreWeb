@@ -47,10 +47,10 @@ import {
 } from "lucide-react";
 import { CardPaymentCountdown, QrGenerator } from "@mgl/ui";
 import {
+  hasEmployeePricing,
   MINU_CARD_WAIT_MS,
   waitForMinuCardPayment,
   withCardPaymentDeadline,
-  calculateCafeRegularCustomerDiscount,
   calculateCafeRegularCustomerUnitDiscount,
   calculateTakeawayPackagingFee,
   type CardAttempt,
@@ -60,6 +60,7 @@ import {
 } from "@mgl/types";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useOrg } from "@/components/org/OrgContext";
+import { employeePricesChanged, employeePricingSelection, restaurantCartTotals, restaurantLinePrice } from "@/lib/restaurant-employee-pricing";
 import {
   cancelRestaurantQPayInvoice,
   checkoutRestaurantContractMeal,
@@ -261,13 +262,9 @@ const createSelfServiceSaleLines = (
   lines.map((line) => ({
     productId: line.product.id,
     qty: line.qty,
-    unitPrice: Number(line.product.price),
-    discountAmount: customer
-      ? calculateCafeRegularCustomerUnitDiscount(
-          Number(line.product.price),
-          customer.discountPercent,
-        )
-      : 0,
+    ...restaurantLinePrice(line.product.id, Number(line.product.price),
+      customer ? calculateCafeRegularCustomerUnitDiscount(Number(line.product.price), customer.discountPercent) : 0,
+      customer),
     taxRate: Number(line.product.taxRate) || 0,
   }));
 
@@ -705,10 +702,11 @@ function SelfServiceCheckoutContent() {
   }, [activeCategory, orderModeProducts, query, resolveProductCategory]);
 
   const cartQty = cart.reduce((sum, line) => sum + line.qty, 0);
-  const cartSubtotal = cart.reduce(
-    (sum, line) => sum + Number(line.product.price) * line.qty,
-    0,
-  );
+  const pricedCart = createSelfServiceSaleLines(cart, paymentMethod === "CONTRACT" ? null : regularCustomer);
+  const employeeNeedsCheck = Boolean(regularCustomer?.employeePrices &&
+    cart.some((line) => regularCustomer.employeePrices?.[line.product.id] === undefined));
+  const employeeLookupPending = !isCafe && hasEmployeePricing(user.organizationId) && paymentMethod !== "CONTRACT" &&
+    (regularCustomerLoading || Boolean(regularCustomerPhone && (!regularCustomer || employeeNeedsCheck)));
   const packagingFee =
     orderMode === "TO_GO"
       ? calculateTakeawayPackagingFee(
@@ -723,19 +721,9 @@ function SelfServiceCheckoutContent() {
           })),
         )
       : 0;
-  const regularCustomerDiscount = regularCustomer
-    ? calculateCafeRegularCustomerDiscount(
-        cart.map((line) => ({
-          unitPrice: Number(line.product.price),
-          quantity: line.qty,
-        })),
-        regularCustomer.discountPercent,
-      )
-    : 0;
-  const cartTotal = Math.max(
-    0,
-    cartSubtotal - regularCustomerDiscount + packagingFee,
-  );
+  const { subtotal: cartSubtotal, discount: regularCustomerDiscount, total: cartTotal } =
+    restaurantCartTotals(pricedCart, packagingFee);
+  const zeroCostEmployeeSale = Boolean(regularCustomer?.employeePrices && paymentMethod !== "CONTRACT" && cartTotal === 0);
   const [deferredCards, setDeferredCards] = useState<DeferredCardCheckout[]>([]);
   const [terminalState, setTerminalState] = useState<{ registerId: string; block: MinuTerminalBlock | null } | null>(null);
   const [terminalReleaseAttemptId, setTerminalReleaseAttemptId] = useState<string | null>(null);
@@ -990,6 +978,7 @@ function SelfServiceCheckoutContent() {
         const result = await lookupCafeRegularCustomer({
           organizationId: user.organizationId,
           phone: normalizedPhone,
+          productIds: cart.map((line) => line.product.id),
         });
         if (!result.found) {
           throw new Error(`${discountProfileGenitive} бүртгэл олдсонгүй`);
@@ -1013,7 +1002,7 @@ function SelfServiceCheckoutContent() {
         if (syncUi) setRegularCustomerLoading(false);
       }
     },
-    [discountProfileGenitive, discountProfileObject, user.organizationId],
+    [cart, discountProfileGenitive, discountProfileObject, user.organizationId],
   );
 
   useEffect(() => {
@@ -1677,6 +1666,7 @@ function SelfServiceCheckoutContent() {
           total: checkout.total,
           packagingFee: checkout.packagingFee,
           regularCustomerPhone: checkout.regularCustomer?.phone,
+          employeePriceQuoteId: checkout.ticket.employeePriceQuoteId,
           note: `Өөртөө үйлчлэх касс · ${orderMode === "DINE_IN" ? "Энд хэрэглэх" : "Авч явах"}`,
           lines: createSelfServiceSaleLines(
             checkout.lines,
@@ -1901,6 +1891,7 @@ function SelfServiceCheckoutContent() {
       !orderMode ||
       cart.length === 0 ||
       submitting ||
+      employeeLookupPending ||
       (paymentMethod === "CONTRACT" && (isCafe || !mealVerification))
     ) {
       return;
@@ -1926,19 +1917,10 @@ function SelfServiceCheckoutContent() {
         setRegularCustomer(checkoutRegularCustomer);
         setRegularCustomerPhone(checkoutRegularCustomer.phone);
       }
-      const checkoutDiscount = checkoutRegularCustomer
-        ? calculateCafeRegularCustomerDiscount(
-            cart.map((line) => ({
-              unitPrice: Number(line.product.price),
-              quantity: line.qty,
-            })),
-            checkoutRegularCustomer.discountPercent,
-          )
-        : 0;
-      const checkoutTotal = Math.max(
-        0,
-        cartSubtotal - checkoutDiscount + packagingFee,
-      );
+      if (!isContractMeal && employeePricesChanged(regularCustomer, checkoutRegularCustomer, cart.map((line) => line.product.id))) {
+        throw new Error("Ажилтны үнэ шинэчлэгдлээ. Шинэ дүнг шалгаад төлбөрөө баталгаажуулна уу.");
+      }
+      const checkoutTotal = restaurantCartTotals(createSelfServiceSaleLines(cart, checkoutRegularCustomer), packagingFee).total;
 
       // Sales remain traceable in the POS data model, but kiosk users never
       // need to see or manually manage this internal session.
@@ -1959,6 +1941,7 @@ function SelfServiceCheckoutContent() {
         branchId: register.branchId,
         shiftId: activeShift.id,
         source: "SELF_SERVICE",
+        employeePricing: employeePricingSelection(checkoutRegularCustomer),
         orderMode,
         note: `Өөртөө үйлчлэх касс · ${orderMode === "DINE_IN" ? "Энд хэрэглэх" : "Авч явах"}`,
         lines: cart.map((line) => ({
@@ -1990,7 +1973,7 @@ function SelfServiceCheckoutContent() {
         return;
       }
 
-      if (paymentMethod === "CASH" && DEMO_CASH_PAYMENT_ENABLED) {
+      if (zeroCostEmployeeSale || (paymentMethod === "CASH" && DEMO_CASH_PAYMENT_ENABLED)) {
         const saleReceipt = await createRestaurantCashSale({
           source: "SELF_SERVICE",
           shiftId: activeShift.id,
@@ -2002,7 +1985,8 @@ function SelfServiceCheckoutContent() {
           total: checkoutTotal,
           packagingFee,
           regularCustomerPhone: checkoutRegularCustomer?.phone,
-          note: `Өөртөө үйлчлэх касс · Тест борлуулалт · ${
+          employeePriceQuoteId: savedTicket.employeePriceQuoteId,
+          note: `Өөртөө үйлчлэх касс · ${zeroCostEmployeeSale ? "Ажилтны үнэ" : "Тест борлуулалт"} · ${
             orderMode === "DINE_IN" ? "Энд хэрэглэх" : "Авч явах"
           }`,
           lines: createSelfServiceSaleLines(cart, checkoutRegularCustomer),
@@ -2166,6 +2150,7 @@ function SelfServiceCheckoutContent() {
           total: checkout.total,
           packagingFee: checkout.packagingFee,
           regularCustomerPhone: checkout.regularCustomer?.phone,
+          employeePriceQuoteId: checkout.ticket.employeePriceQuoteId,
           qpayInvoiceId: paidInvoice.invoiceId,
           note: `Өөртөө үйлчлэх касс · ${orderMode === "DINE_IN" ? "Энд хэрэглэх" : "Авч явах"}`,
           lines: createSelfServiceSaleLines(
@@ -2967,7 +2952,8 @@ function SelfServiceCheckoutContent() {
                   submitting ||
                   companyLookupLoading ||
                   cart.length === 0 ||
-                  (paymentMethod === "CARD" && !cardTerminalReady) ||
+                  employeeLookupPending ||
+                  (paymentMethod === "CARD" && !zeroCostEmployeeSale && !cardTerminalReady) ||
                   (paymentMethod === "CONTRACT" && !mealVerification)
                 }
                 className="inline-flex min-h-[56px] w-full py-3 items-center justify-center gap-3 rounded-2xl bg-[#d9a62e] px-5 text-base font-black text-[#172219] transition hover:bg-[#e2b440] disabled:cursor-not-allowed disabled:opacity-50"
@@ -2983,7 +2969,7 @@ function SelfServiceCheckoutContent() {
                 ) : (
                   <QrCode className="h-5 w-5" />
                 )}
-                {paymentMethod === "CARD"
+                {zeroCostEmployeeSale ? "Төлбөргүй захиалгыг бүртгэх" : paymentMethod === "CARD"
                   ? "Картаар төлөх"
                   : paymentMethod === "CASH"
                     ? "Тест борлуулалт үүсгэх"
@@ -3024,7 +3010,7 @@ function SelfServiceCheckoutContent() {
             </div>
 
             <div className="mt-6 divide-y divide-slate-100">
-              {cart.map((line) => (
+              {cart.map((line, index) => (
                 <div
                   key={line.product.id}
                   className="grid grid-cols-[64px_1fr_auto] items-center gap-4 py-4"
@@ -3041,11 +3027,11 @@ function SelfServiceCheckoutContent() {
                       {line.product.name}
                     </p>
                     <p className="mt-1 text-xs font-bold text-slate-400">
-                      {formatMoney(Number(line.product.price))} × {line.qty}
+                      {formatMoney(pricedCart[index].unitPrice - pricedCart[index].discountAmount)} × {line.qty}
                     </p>
                   </div>
                   <p className="text-sm font-black">
-                    {formatMoney(Number(line.product.price) * line.qty)}
+                    {formatMoney((pricedCart[index].unitPrice - pricedCart[index].discountAmount) * line.qty)}
                   </p>
                 </div>
               ))}
@@ -3061,7 +3047,7 @@ function SelfServiceCheckoutContent() {
             <div className="mt-6 space-y-3 text-sm">
               <div className="flex justify-between">
                 <span className="font-semibold text-slate-500">
-                  Барааны дүн
+                  {regularCustomer?.employeePrices && regularCustomer.employeeAtCost && paymentMethod !== "CONTRACT" ? "Ажилтны үнээр" : "Барааны дүн"}
                 </span>
                 <span className="font-black">{formatMoney(cartSubtotal)}</span>
               </div>
@@ -3075,7 +3061,7 @@ function SelfServiceCheckoutContent() {
                   </span>
                 </div>
               ) : null}
-              <div className="flex justify-between">
+              {!regularCustomer?.employeeAtCost && <div className="flex justify-between">
                 <span className="font-semibold text-slate-500">
                   {regularCustomer
                     ? `${discountProfileGenitive} хөнгөлөлт`
@@ -3086,7 +3072,7 @@ function SelfServiceCheckoutContent() {
                     ? `-${formatMoney(regularCustomerDiscount)}`
                     : "0₮"}
                 </span>
-              </div>
+              </div>}
             </div>
             <div className="mt-6 flex items-end justify-between border-t border-slate-200 pt-6">
               <span className="text-sm font-bold text-slate-500">
@@ -3107,7 +3093,7 @@ function SelfServiceCheckoutContent() {
                     {discountProfileLabel}
                   </p>
                 </div>
-                {regularCustomer ? (
+                {regularCustomer && !employeeNeedsCheck ? (
                   <div className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-emerald-50 px-3 py-3">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-black text-emerald-800">
@@ -3115,7 +3101,7 @@ function SelfServiceCheckoutContent() {
                       </p>
                       <p className="mt-0.5 text-xs font-bold text-slate-500">
                         {regularCustomer.phone} ·{" "}
-                        {regularCustomer.discountPercent}% хямдрал
+                        {regularCustomer.employeeAtCost ? "Өртөг үнээр" : `${regularCustomer.discountPercent}% хямдрал`}
                       </p>
                     </div>
                     <button
@@ -3184,13 +3170,13 @@ function SelfServiceCheckoutContent() {
                         )}
                       </button>
                     </div>
-                    {regularCustomerError ? (
-                      <p className="mt-2 text-xs font-bold leading-5 text-rose-600">
-                        {regularCustomerError}
+                    {regularCustomerError || employeeNeedsCheck ? (
+                      <p role="alert" className="mt-2 text-xs font-bold leading-5 text-rose-600">
+                        {regularCustomerError || "Сагс өөрчлөгдсөн байна. Ажилтны үнийг дахин шалгана уу."}
                       </p>
                     ) : (
                       <p className="mt-2 text-[11px] font-semibold leading-4 text-slate-400">
-                        Бүртгэлтэй утсаа оруулж хямдралаа авна уу.
+                        {isCafe || !hasEmployeePricing(user.organizationId) ? "Бүртгэлтэй утсаа оруулж хямдралаа авна уу." : "Ажилтны үнийг хэрэглэх бол бүртгэлтэй утасны дугаараа оруулна уу."}
                       </p>
                     )}
                   </>
@@ -3822,7 +3808,7 @@ function SelfServiceCheckoutContent() {
               </div>
             ) : (
               <div className="flex h-full gap-2.5">
-                {cart.map((line) => (
+                {cart.map((line, index) => (
                   <article
                     key={line.product.id}
                     className="flex h-full w-[210px] shrink-0 items-center gap-2.5 rounded-xl border border-slate-200 bg-white p-2 shadow-sm sm:w-[230px]"
@@ -3839,7 +3825,7 @@ function SelfServiceCheckoutContent() {
                         {line.product.name}
                       </p>
                       <p className="text-[10px] font-black text-[#f45b0b]">
-                        {formatMoney(Number(line.product.price) * line.qty)}
+                        {formatMoney((pricedCart[index].unitPrice - pricedCart[index].discountAmount) * line.qty)}
                       </p>
                     </div>
                     <div className="flex shrink-0 items-center gap-1">

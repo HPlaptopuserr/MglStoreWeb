@@ -4,6 +4,8 @@ import {
   isCashierDashboardPath,
   isCashierOnlyMember,
   isKitchenDashboardPath,
+  MGL_001_ORGANIZATION_ID,
+  NOMAD_MONGOL_ORGANIZATION_ID,
 } from "@mgl/types";
 import { getOrgNavItems } from "./orgNavigation";
 import { getDashboardModules } from "../dashboard/dashboardConfig";
@@ -22,6 +24,18 @@ const cashier = {
   orgRole: "STAFF",
   capabilities: ["POS_CASHIER"],
 };
+
+test("the employee price register is accessible to managers of both enabled organizations", () => {
+  for (const organizationId of [NOMAD_MONGOL_ORGANIZATION_ID, MGL_001_ORGANIZATION_ID, "other"]) {
+    for (const orgRole of ["OWNER", "ADMIN", "STAFF"]) {
+      const user = { ...cashier, organizationId, orgRole };
+      const visible = organizationId !== "other" && orgRole !== "STAFF";
+      const path = "/dashboard/employee-discounts";
+      assert.equal(getOrgNavItems(features, user).some((item) => item.href === path), visible);
+      assert.equal(getDashboardModules(features, user).some((item) => item.href === path), visible);
+    }
+  }
+});
 test("cashiers see exactly the three work areas across restaurant and cafe modes", () => {
   for (const config of [
     features,

@@ -42,3 +42,8 @@ export function canViewMealCounts(user?: OrgUser | null) {
       user.role === "ADMIN" || user.role === "SUPER_ADMIN" ||
       user.capabilities?.includes("POS_CASHIER") === true);
 }
+
+export function canManageDiscountProfiles(user?: OrgUser | null) {
+  return user?.orgRole === "OWNER" || user?.orgRole === "ADMIN" ||
+    user?.role === "ADMIN" || user?.role === "SUPER_ADMIN";
+}

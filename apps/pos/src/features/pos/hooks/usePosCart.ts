@@ -3,6 +3,7 @@ import { calculateCartTotal } from "../utils/calculate-cart-total";
 import { initialPosState, posReducer } from "../store/pos.store";
 import type { CartLine, PosProduct } from "../types/pos.types";
 import {
+  isEmployeeCartPricing,
   isMglClubPosMembership,
   normalizePosMeasureUnit,
   POS_WEIGHT_STEP_KG,
@@ -33,6 +34,7 @@ function isCartLine(value: unknown): value is CartLine {
 
   const line = value as CartLine;
   return (
+    (line.employeePricing === undefined || isEmployeeCartPricing(line.employeePricing)) &&
     (line.clubMembership === undefined || isMglClubPosMembership(line.clubMembership)) &&
     typeof line.productId === "string" &&
     typeof line.name === "string" &&

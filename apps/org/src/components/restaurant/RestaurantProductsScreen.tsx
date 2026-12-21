@@ -1,5 +1,7 @@
 "use client";
 
+import { hasEmployeePricing } from "@mgl/types";
+
 import { ProductRecipeEditor } from "@/features/recipes/ProductRecipeEditor";
 import { ProductHistoryTrigger } from "@mgl/ui";
 import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
@@ -206,6 +208,8 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
   );
   const [categoryManagerOpen, setCategoryManagerOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingCost, setEditingCost] = useState<{ id: string; value: string } | null>(null);
+  const [savingCost, setSavingCost] = useState(false);
   const [form, setForm] = useState<MenuForm>(() => createEmptyForm(isCafe));
   const [query, setQuery] = useState("");
   const [stockType, setStockType] = useState<
@@ -262,6 +266,30 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
   useEffect(() => {
     void loadProducts();
   }, [loadProducts]);
+
+  async function saveEmployeeCost(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editingCost || savingCost || !editingCost.value.trim()) return;
+    const costPrice = Number(editingCost.value);
+    if (!Number.isFinite(costPrice) || costPrice < 0) return;
+    setSavingCost(true);
+    try {
+      const response = await authFetch(`${API}/products/${encodeURIComponent(editingCost.id)}`, {
+        method: "PATCH", body: JSON.stringify({ costPrice }),
+      });
+      if (!response.ok) {
+        const result: { message?: string } = await response.json();
+        throw new Error(result.message || "Өртөг үнийг хадгалж чадсангүй.");
+      }
+      setEditingCost(null);
+      await loadProducts();
+      showMessage("success", "Өртөг үнэ хадгалагдлаа.");
+    } catch (cause) {
+      showMessage("error", cause instanceof Error ? cause.message : "Өртөг үнийг хадгалж чадсангүй.");
+    } finally {
+      setSavingCost(false);
+    }
+  }
 
   const filteredProducts = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
@@ -950,9 +978,28 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
                       ? "Өнөөдөр гаргах боломжгүй"
                       : "Өнөөдөр гаргах боломжтой"}
                 </button>
-                <span className="text-right text-sm font-black tabular-nums text-slate-950">
+                <div className="text-right text-sm font-black tabular-nums text-slate-950">
                   {formatMoney(product.price)}
-                </span>
+                  {hasEmployeePricing(user.organizationId) && (editingCost?.id === product.id ? (
+                    <form onSubmit={saveEmployeeCost} className="mt-1 space-y-1">
+                      <input type="number" min="0" step="0.01" required autoFocus disabled={savingCost}
+                        aria-label={`${product.name} ажилтанд зарах өртөг үнэ`} value={editingCost.value}
+                        onChange={(event) => setEditingCost({ id: product.id, value: event.target.value })}
+                        className="w-full rounded border border-slate-300 px-1 py-1 text-right" />
+                      <div className="flex justify-end gap-2 text-xs">
+                        <button type="button" disabled={savingCost} onClick={() => setEditingCost(null)}>Болих</button>
+                        <button type="submit" disabled={savingCost} className="text-emerald-800">{savingCost ? "Хадгалж байна…" : "Хадгалах"}</button>
+                      </div>
+                    </form>
+                  ) : (
+                    <button type="button" disabled={savingCost}
+                      aria-label={`${product.name} ажилтны үнэ засах`}
+                      onClick={() => setEditingCost({ id: product.id, value: product.costPrice == null ? "" : String(product.costPrice) })}
+                      className="mt-1 block w-full rounded text-right text-xs font-semibold text-emerald-800 underline">
+                      Өртөг үнэ · {product.costPrice == null ? "Оруулах" : formatMoney(product.costPrice)}
+                    </button>
+                  ))}
+                </div>
 
                 <div className="flex items-center justify-end gap-1">
                   <button
@@ -1481,7 +1528,7 @@ function MenuItemForm({
                   <input
                     type="number"
                     min="0"
-                    step="1"
+                    step="0.01"
                     value={form.costPrice}
                     onChange={(event) =>
                       update("costPrice", event.target.value)

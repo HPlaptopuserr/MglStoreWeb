@@ -12,6 +12,7 @@ import { verifiedCreditBorrower } from "@/lib/registered-credit-borrower-state";
 import { RegisteredCreditUserLookup } from "./RegisteredCreditUserLookup";
 import { RestaurantBorrowerDialog } from "./RestaurantBorrowerDialog";
 import { RestaurantEmployeeDiscount } from "./RestaurantEmployeeDiscount";
+import { employeePricesChanged, employeePricingSelection, restaurantCartTotals, restaurantLinePrice } from "@/lib/restaurant-employee-pricing";
 import { RestaurantDialog } from "./RestaurantDialog";
 import { RestaurantPaymentDialog } from "./RestaurantPaymentDialog";
 import { RestaurantCartItem } from "./RestaurantCartItem";
@@ -117,7 +118,7 @@ import {
   type RestaurantCustomerDisplayPayload,
   type RestaurantCustomerDisplaySuccess,
 } from "./customer-display";
-import { calculateRestaurantSelectedUnitDiscount } from "@mgl/types";
+import { calculateRestaurantSelectedUnitDiscount, hasEmployeePricing } from "@mgl/types";
 import type {
   CardAttempt,
   CashDenominationCount,
@@ -877,6 +878,7 @@ function RestaurantPosContent() {
         const result = await lookupCafeRegularCustomer({
           organizationId: user.organizationId,
           phone: normalizedPhone,
+          productIds: ticketLines.map((line) => line.id),
         });
         if (!result.found || result.customer.profileType !== "EMPLOYEE") {
           throw new Error("Ажилтны хөнгөлөлтийн бүртгэл олдсонгүй");
@@ -900,14 +902,14 @@ function RestaurantPosContent() {
         if (syncUi) setEmployeeDiscountLoading(false);
       }
     },
-    [user.organizationId],
+    [ticketLines, user.organizationId],
   );
 
   useEffect(() => {
     setEmployeePhone("");
     setEmployeeDiscount(null);
     setEmployeeDiscountError("");
-  }, [selectedTableId]);
+  }, [selectedTableId, selectedTicketId]);
 
   useEffect(() => {
     if (!ebarimtReady || ebarimtBuyerMode !== "B2B") return;
@@ -1623,23 +1625,18 @@ function RestaurantPosContent() {
   const availableCatalogProducts = filteredCatalogProducts.filter(
     (product) => !product.isRestaurantMenuItem,
   );
-  const getLineUnitDiscount = useCallback((line: TicketLine | MenuItem) =>
-    calculateRestaurantSelectedUnitDiscount({
-      unitPrice: line.price,
-      discountPercent: "discountPercent" in line ? line.discountPercent : 0,
-    }), []);
-
-  const subtotal = ticketLines.reduce(
-    (sum, line) => sum + line.price * line.qty,
-    0,
-  );
-  const discount = roundMoney(
-    ticketLines.reduce(
-      (sum, line) => sum + getLineUnitDiscount(line) * line.qty,
-      0,
-    ),
-  );
-  const total = roundMoney(Math.max(0, subtotal - discount));
+  const employeePricingEnabled = hasEmployeePricing(user.organizationId);
+  const employeeNeedsCheck = Boolean(employeeDiscount?.employeePrices &&
+    ticketLines.some((line) => employeeDiscount.employeePrices?.[line.id] === undefined));
+  const saleLines = useMemo(() => ticketLines.map((line) => ({
+    productId: line.id, qty: line.qty, taxRate: line.taxRate,
+    ...restaurantLinePrice(line.id, line.price, calculateRestaurantSelectedUnitDiscount({
+      unitPrice: line.price, discountPercent: line.discountPercent,
+    }), employeeDiscount),
+  })), [ticketLines, employeeDiscount]);
+  const { subtotal, discount, total } = restaurantCartTotals(saleLines);
+  const zeroCostEmployeeSale = Boolean(employeeDiscount?.employeePrices && !employeeNeedsCheck && total === 0);
+  const checkoutMethod = zeroCostEmployeeSale ? "CASH" : paymentMethod;
   const selectedPayment =
     paymentOptions.find((option) => option.value === paymentMethod) ??
     paymentOptions[0];
@@ -1773,7 +1770,7 @@ function RestaurantPosContent() {
   const hasUnsentItems = ticketLines.some((line) => line.qty > line.sentQty);
   const ebarimtBuyerReady =
     !ebarimtReady ||
-    paymentMethod === "CREDIT" ||
+    checkoutMethod === "CREDIT" ||
     ebarimtBuyerMode === "B2C" ||
     (companyLookup?.regNo === companyRegNo && Boolean(companyLookup.tin));
   const canCheckout =
@@ -1781,20 +1778,21 @@ function RestaurantPosContent() {
     Boolean(selectedTable.id) &&
     !selectedTicketPaid &&
     ticketLines.length > 0 &&
-    total > 0 &&
+    (total > 0 || zeroCostEmployeeSale) &&
     !qpayPaymentActive &&
     !cardProcessing &&
     !checkoutSubmitting &&
-    (paymentMethod !== "CARD" || (!cardTerminalBlock && !releasingTerminal)) &&
+    (checkoutMethod !== "CARD" || (!cardTerminalBlock && !releasingTerminal)) &&
     !qpayFinalizing &&
     !employeeDiscountLoading &&
+    (!employeePricingEnabled || !employeePhone || Boolean(employeeDiscount && !employeeNeedsCheck)) &&
     !ticketSaving &&
     !kitchenSubmitting &&
     ebarimtBuyerReady &&
-    (paymentMethod !== "CREDIT" || Boolean(selectedCreditBorrower && registeredCreditUser)) &&
+    (checkoutMethod !== "CREDIT" || Boolean(selectedCreditBorrower && registeredCreditUser)) &&
     !(
       ebarimtReady &&
-      paymentMethod !== "CREDIT" &&
+      checkoutMethod !== "CREDIT" &&
       ebarimtBuyerMode === "B2B" &&
       companyLookupLoading
     ) &&
@@ -1903,13 +1901,13 @@ function RestaurantPosContent() {
             lineTotal: line.lineTotal,
           })),
         )
-      : ticketLines.map((line) => ({
+      : ticketLines.map((line, index) => ({
           id: line.id,
           name: line.name,
           qty: line.qty,
           sentQty: line.sentQty,
-          unitPrice: line.price - getLineUnitDiscount(line),
-          lineTotal: (line.price - getLineUnitDiscount(line)) * line.qty,
+          unitPrice: saleLines[index].unitPrice - saleLines[index].discountAmount,
+          lineTotal: roundMoney((saleLines[index].unitPrice - saleLines[index].discountAmount) * line.qty),
           note: line.note.trim() || undefined,
           imageUrl: line.imageUrl,
         }));
@@ -1958,7 +1956,7 @@ function RestaurantPosContent() {
     creditQPayMessage,
     creditQPayRepayment,
     discount,
-    getLineUnitDiscount,
+    saleLines,
     notice,
     orderMode,
     paymentMethod,
@@ -2010,6 +2008,7 @@ function RestaurantPosContent() {
   const persistTicketLines = async (
     nextLines: TicketLine[],
     nextMode: OrderMode = orderMode,
+    employeePricing?: ReturnType<typeof employeePricingSelection>,
   ) => {
     if (
       !selectedRegister ||
@@ -2035,6 +2034,7 @@ function RestaurantPosContent() {
         shiftId: shift.id,
         tableId: targetTableId,
         orderMode: nextMode,
+        employeePricing,
         lines: nextLines.map((line) => ({
           productId: line.id,
           qty: line.qty,
@@ -2059,15 +2059,6 @@ function RestaurantPosContent() {
       setTicketSaving(false);
     }
   };
-
-  const buildSaleLines = (lines: TicketLine[]): SaleLinePayload[] =>
-    lines.map((line) => ({
-      productId: line.id,
-      qty: line.qty,
-      unitPrice: line.price,
-      discountAmount: calculateRestaurantSelectedUnitDiscount({ unitPrice: line.price, discountPercent: line.discountPercent }),
-      taxRate: line.taxRate,
-    }));
 
   const buildSaleNote = (
     lines: TicketLine[],
@@ -2354,6 +2345,14 @@ function RestaurantPosContent() {
     });
     const paidTicket: RestaurantTicket = {
       ...ticket,
+      ...(ticket.employeePriceQuoteId ? {
+        total: finalReceipt.grandTotal,
+        items: ticket.items.map((item) => {
+          const paid = finalReceipt.lines.find((line) => line.productId === item.productId);
+          return { ...item, price: paid && paid.qty > 0 ? roundMoney(paid.lineTotal / paid.qty) : item.price,
+            applyDiscount: false, discountPercent: 0 };
+        }),
+      } : {}),
       status: "PAID",
       closedAt: new Date().toISOString(),
     };
@@ -2395,10 +2394,11 @@ function RestaurantPosContent() {
         registerId: selectedRegister.id,
         organizationId: user.organizationId,
         restaurantTicketId: checkout.ticket.id,
-        clientSaleId: createClientSaleId(),
+        clientSaleId: `restaurant-qpay-${paidInvoice.invoiceId}`,
         total: checkout.amount,
         qpayInvoiceId: paidInvoice.invoiceId,
         regularCustomerPhone: checkout.discountProfile?.phone,
+        employeePriceQuoteId: checkout.ticket.employeePriceQuoteId,
         note: checkout.note,
         lines: checkout.lines,
       });
@@ -3171,7 +3171,8 @@ function RestaurantPosContent() {
   };
 
   const handleCheckout = async () => {
-    if (paymentMethod === "CARD" && (cardTerminalBlock || releasingTerminal)) return;
+    if (employeePricingEnabled && employeePhone && (!employeeDiscount || employeeNeedsCheck || employeeDiscountLoading)) return;
+    if (checkoutMethod === "CARD" && (cardTerminalBlock || releasingTerminal)) return;
     if (!selectedRegister || !shift || !user.organizationId) {
       setCheckoutError("POS register болон нээлттэй ээлж шаардлагатай.");
       return;
@@ -3180,7 +3181,7 @@ function RestaurantPosContent() {
       setCheckoutError("Нээлттэй ээлж сонгосон POS касстай таарахгүй байна.");
       return;
     }
-    if (paymentMethod === "CREDIT" && (!selectedCreditBorrower || !registeredCreditUser)) {
+    if (checkoutMethod === "CREDIT" && (!selectedCreditBorrower || !registeredCreditUser)) {
       setCheckoutError(
         "Зээлдэгчээ сонгоод MGL бүртгэлийг нь утсаар шалгана уу.",
       );
@@ -3201,7 +3202,7 @@ function RestaurantPosContent() {
     setQpayMessage("");
     try {
       const ebarimtBuyer: EbarimtBuyer =
-        paymentMethod === "CREDIT"
+        checkoutMethod === "CREDIT"
           ? { type: "B2C" }
           : await resolveEbarimtBuyer();
       const checkoutEmployeeDiscount = employeeDiscount
@@ -3211,29 +3212,22 @@ function RestaurantPosContent() {
         setEmployeeDiscount(checkoutEmployeeDiscount);
         setEmployeePhone(checkoutEmployeeDiscount.phone);
       }
-      const checkoutSaleLines = buildSaleLines(ticketLines);
-      const checkoutDiscount = roundMoney(
-        checkoutSaleLines.reduce(
-          (sum, line) => sum + line.discountAmount * line.qty,
-          0,
-        ),
-      );
-      const checkoutTotal = roundMoney(
-        Math.max(0, subtotal - checkoutDiscount),
-      );
-      const savedTicket = await persistTicketLines(ticketLines);
+      if (employeePricesChanged(employeeDiscount, checkoutEmployeeDiscount, ticketLines.map((line) => line.id))) {
+        throw new Error("Ажилтны үнэ шинэчлэгдлээ. Шинэ дүнг шалгаад төлбөрөө баталгаажуулна уу.");
+      }
+      const checkoutTotal = total;
+      const savedTicket = await persistTicketLines(ticketLines, orderMode, employeePricingSelection(checkoutEmployeeDiscount));
       if (!savedTicket) {
         throw new Error("Төлбөр хийх ticket олдсонгүй.");
       }
 
-      const saleLines = checkoutSaleLines;
       const saleNote = buildSaleNote(
         ticketLines,
         orderMode,
         selectedTable.label,
       );
 
-      if (paymentMethod === "QPAY") {
+      if (checkoutMethod === "QPAY") {
         const invoice = await createRestaurantQPayInvoice({
           amount: checkoutTotal,
           registerId: selectedRegister.id,
@@ -3256,7 +3250,7 @@ function RestaurantPosContent() {
         return;
       }
 
-      if (paymentMethod === "CARD") {
+      if (checkoutMethod === "CARD") {
         const clientSaleId = createClientSaleId();
         const cardAttempt = await authorizeCardPayment(checkoutTotal, {
           clientSaleId, restaurantTicketId: savedTicket.id,
@@ -3270,6 +3264,7 @@ function RestaurantPosContent() {
           clientSaleId,
           total: checkoutTotal,
           regularCustomerPhone: checkoutEmployeeDiscount?.phone,
+          employeePriceQuoteId: savedTicket.employeePriceQuoteId,
           note: saleNote,
           lines: saleLines,
           cardAttemptId: cardAttempt.attemptId,
@@ -3285,7 +3280,7 @@ function RestaurantPosContent() {
         return;
       }
 
-      if (paymentMethod === "CREDIT") {
+      if (checkoutMethod === "CREDIT") {
         if (!selectedCreditBorrower) {
           throw new Error("Зээлээр бүртгэх зээлдэгч сонгогдоогүй байна.");
         }
@@ -3299,6 +3294,7 @@ function RestaurantPosContent() {
           clientSaleId: createClientSaleId(),
           total: checkoutTotal,
           regularCustomerPhone: checkoutEmployeeDiscount?.phone,
+          employeePriceQuoteId: savedTicket.employeePriceQuoteId,
           note: saleNote,
           lines: saleLines,
           credit: buildCreditPaymentMeta(selectedCreditBorrower, checkoutTotal),
@@ -3327,6 +3323,7 @@ function RestaurantPosContent() {
         clientSaleId: createClientSaleId(),
         total: checkoutTotal,
         regularCustomerPhone: checkoutEmployeeDiscount?.phone,
+        employeePriceQuoteId: savedTicket.employeePriceQuoteId,
         note: saleNote,
         lines: saleLines,
       });
@@ -3338,7 +3335,7 @@ function RestaurantPosContent() {
         ebarimtBuyer,
       );
     } catch (error) {
-      if (paymentMethod === "CARD" && effectiveCardProvider === "MINU_AGENT") {
+      if (checkoutMethod === "CARD" && effectiveCardProvider === "MINU_AGENT") {
         const result = await getDeferredRestaurantCards(selectedRegister.id).catch(() => null);
         if (result?.terminalBlock) {
           setCardBlockState({ registerId: selectedRegister.id, block: result.terminalBlock });
@@ -4634,10 +4631,11 @@ function RestaurantPosContent() {
                   ) : null}
                 </div>
               ) : (
-                ticketLines.map((line) => (
+                ticketLines.map((line, index) => (
                   <RestaurantCartItem
                     key={line.id}
-                    line={{ ...line, price: line.price - getLineUnitDiscount(line) }}
+                    line={{ ...line, price: saleLines[index].unitPrice - saleLines[index].discountAmount }}
+                    employeePricing={Boolean(employeeDiscount?.employeePrices)}
                     originalPrice={line.price}
                     onDiscountChange={(discountPercent) => {
                       if (ticketSaving || selectedTicketPaid || qpayPaymentActive || checkoutSubmitting || cardProcessing) return;
@@ -4864,11 +4862,12 @@ function RestaurantPosContent() {
         <RestaurantPaymentDialog title={selectedTicketPaid ? "Төлсөн захиалга" : `${selectedPayment.label} төлбөр`} tableLabel={selectedTable.label} amount={formatMoney(total)} busy={checkoutSubmitting || cardProcessing || cardSetupSubmitting || clearSubmitting || releasingTerminal} onClose={() => setPaymentDialogOpen(false)}>
           {!selectedTicketPaid ? (
             <RestaurantEmployeeDiscount
-              customer={employeeDiscount}
+              employeePricingEnabled={employeePricingEnabled}
+              customer={employeeNeedsCheck ? null : employeeDiscount}
               phone={employeePhone}
               loading={employeeDiscountLoading}
               disabled={checkoutSubmitting || cardProcessing || qpayPaymentActive}
-              error={employeeDiscountError}
+              error={employeeNeedsCheck ? "Сагс өөрчлөгдсөн байна. Ажилтны үнийг дахин шалгана уу." : employeeDiscountError}
               onPhoneChange={(phone) => {
                 setEmployeePhone(phone);
                 setEmployeeDiscount(null);
@@ -5226,7 +5225,7 @@ function RestaurantPosContent() {
                     Төлбөр баталгаажмагц шинэ хоолнууд гал тогоо руу илгээгдэнэ.
                   </p>
                 ) : null}
-                {paymentMethod === "CARD" && cardTerminalBlock ? (
+                {checkoutMethod === "CARD" && cardTerminalBlock ? (
                   terminalReleaseAttemptId === cardTerminalBlock.attemptId ? (
                     <form onSubmit={releasePreviousCardPayment} className="space-y-3 rounded-xl border border-amber-300/40 bg-amber-300/10 p-3">
                       <p className="text-xs text-amber-100">
@@ -5260,7 +5259,7 @@ function RestaurantPosContent() {
                 ) : (
                   <button type="button" onClick={() => void handleCheckout()} disabled={!canCheckout} className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-sky-300 px-4 text-sm font-bold text-slate-950 transition hover:bg-sky-200 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-100">
                     {checkoutSubmitting ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <SelectedPaymentIcon aria-hidden="true" className="h-4 w-4" />}
-                    {checkoutSubmitting ? "Төлбөр бүртгэж байна..." : paymentMethod === "CARD" && !cardTerminalReady ? "Картын төлбөр бүртгэх" : selectedPayment.action}
+                    {checkoutSubmitting ? "Төлбөр бүртгэж байна..." : zeroCostEmployeeSale ? "Төлбөргүй захиалгыг бүртгэх" : paymentMethod === "CARD" && !cardTerminalReady ? "Картын төлбөр бүртгэх" : selectedPayment.action}
                   </button>
                 )}
                 {selectedTicketActive ? (

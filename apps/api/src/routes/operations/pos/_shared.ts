@@ -113,6 +113,7 @@ export type CreateSaleBody = {
   packagingFee?: number;
   clubMembershipPhone?: string;
   regularCustomerPhone?: string;
+  employeePriceQuoteId?: string;
   note?: string;
 };
 

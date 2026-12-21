@@ -3,16 +3,15 @@ import { prisma } from "@mgl/database";
 import {
   normalizeCafeRegularCustomerDiscount,
   normalizeCafeRegularCustomerPhone,
+  hasEmployeePricing,
 } from "@mgl/types";
 import {
   canAccessPosOrganization,
   requirePosUser,
   type AuthUser,
 } from "./_shared";
-import {
-  resolvePosDiscountProfileType,
-  type PosDiscountProfileType,
-} from "./discount-profile";
+import { getPosDiscountProfileType } from "./discount-profile";
+import { createRetailEmployeeQuote, employeeUnitPrices } from "../../../services/pos-employee-pricing";
 
 const router: ExpressRouter = Router();
 
@@ -31,27 +30,6 @@ const resolveOrganizationId = (actor: AuthUser, value: unknown) => {
     ? organizationId
     : null;
 };
-
-async function resolveDiscountProfileType(
-  organizationId: string,
-): Promise<PosDiscountProfileType | null> {
-  const settings = await prisma.siteSetting.findMany({
-    where: {
-      key: {
-        in: [
-          `self-service-enabled-${organizationId}`,
-          `self-service-mode-${organizationId}`,
-        ],
-      },
-    },
-    select: { key: true, value: true },
-  });
-  const values = new Map(settings.map((setting) => [setting.key, setting.value]));
-  return resolvePosDiscountProfileType(
-    values.get(`self-service-enabled-${organizationId}`),
-    values.get(`self-service-mode-${organizationId}`),
-  );
-}
 
 const serializeCustomer = <
   T extends {
@@ -73,6 +51,29 @@ const serializeCustomer = <
   _count: undefined,
 });
 
+router.post("/pos/employee-price-quotes", async (req, res) => {
+  try {
+    const actor = await requirePosUser(req, res);
+    if (!actor) return;
+    const organizationId = resolveOrganizationId(actor, req.body?.organizationId);
+    if (!organizationId) return res.status(403).json({ message: "Байгууллагын эрх хүрэлцэхгүй." });
+    const phone = normalizeCafeRegularCustomerPhone(req.body?.phone);
+    const registerId: unknown = req.body?.registerId;
+    const shiftId: unknown = req.body?.shiftId;
+    if (!phone || typeof registerId !== "string" || typeof shiftId !== "string") {
+      return res.status(400).json({ message: "Ажилтны утас, касс болон ээлж шаардлагатай." });
+    }
+    const quote = await prisma.$transaction((tx) => createRetailEmployeeQuote(tx,
+      { organizationId, registerId, shiftId, cashierId: actor.id }, phone, req.body?.lines));
+    return res.status(201).json(quote);
+  } catch (error) {
+    const known = error as { status?: number; message?: string };
+    if (known.status) return res.status(known.status).json({ message: known.message });
+    console.error("retail employee quote error", error);
+    return res.status(500).json({ message: "Ажилтны үнийг баталгаажуулж чадсангүй." });
+  }
+});
+
 router.post("/pos/cafe-regular-customers/lookup", async (req, res) => {
   try {
     const actor = await requirePosUser(req, res);
@@ -85,7 +86,7 @@ router.post("/pos/cafe-regular-customers/lookup", async (req, res) => {
     if (!organizationId) {
       return res.status(403).json({ message: "Байгууллагын эрх хүрэлцэхгүй" });
     }
-    const profileType = await resolveDiscountProfileType(organizationId);
+    const profileType = await getPosDiscountProfileType(organizationId);
     if (!profileType) {
       return res
         .status(403)
@@ -112,6 +113,7 @@ router.post("/pos/cafe-regular-customers/lookup", async (req, res) => {
         normalizedPhone: true,
         profileType: true,
         discountPercent: true,
+        employeeAtCost: true,
         isActive: true,
         lastUsedAt: true,
         createdAt: true,
@@ -123,8 +125,26 @@ router.post("/pos/cafe-regular-customers/lookup", async (req, res) => {
       return res.json({ found: false, phone });
     }
 
+    const ids: unknown = req.body?.productIds;
+    if (hasEmployeePricing(organizationId) && profileType === "EMPLOYEE" && ids !== undefined) {
+      if (!Array.isArray(ids) || !ids.every((id): id is string => typeof id === "string" && id.length > 0)) {
+        return res.status(400).json({ message: "Бүтээгдэхүүний жагсаалт буруу байна." });
+      }
+      const products = await prisma.product.findMany({
+        where: { id: { in: ids }, organizationId, isActive: true, deletedAt: null },
+        select: { id: true, name: true, price: true, costPrice: true },
+      });
+      if (products.length !== new Set(ids).size) {
+        return res.status(409).json({ message: "Сагсны бүтээгдэхүүний бүртгэл өөрчлөгдсөн байна." });
+      }
+      return res.json({
+        found: true, customer: { ...serializeCustomer(customer), employeePrices: employeeUnitPrices(products, customer.employeeAtCost) },
+      });
+    }
     return res.json({ found: true, customer: serializeCustomer(customer) });
   } catch (error) {
+    const known = error as { status?: number; message?: string };
+    if (known.status === 409) return res.status(409).json({ message: known.message });
     console.error("POST /pos/cafe-regular-customers/lookup error", error);
     return res
       .status(500)
@@ -149,7 +169,7 @@ router.get("/pos/cafe-regular-customers", async (req, res) => {
     if (!organizationId) {
       return res.status(403).json({ message: "Байгууллагын эрх хүрэлцэхгүй" });
     }
-    const profileType = await resolveDiscountProfileType(organizationId);
+    const profileType = await getPosDiscountProfileType(organizationId);
     if (!profileType) {
       return res
         .status(403)
@@ -209,7 +229,7 @@ router.post("/pos/cafe-regular-customers", async (req, res) => {
     if (!organizationId) {
       return res.status(403).json({ message: "Байгууллагын эрх хүрэлцэхгүй" });
     }
-    const profileType = await resolveDiscountProfileType(organizationId);
+    const profileType = await getPosDiscountProfileType(organizationId);
     if (!profileType) {
       return res
         .status(403)
@@ -218,9 +238,13 @@ router.post("/pos/cafe-regular-customers", async (req, res) => {
 
     const name = cleanName(req.body?.name);
     const phone = normalizeCafeRegularCustomerPhone(req.body?.phone);
-    const discountPercent = normalizeCafeRegularCustomerDiscount(
-      req.body?.discountPercent,
-    );
+    const allowsCost = hasEmployeePricing(organizationId) && profileType === "EMPLOYEE";
+    const requestedAtCost: unknown = req.body?.employeeAtCost;
+    if (requestedAtCost !== undefined && (typeof requestedAtCost !== "boolean" || (requestedAtCost && !allowsCost))) {
+      return res.status(400).json({ message: "Ажилтны үнийн төрөл буруу байна." });
+    }
+    const employeeAtCost = allowsCost && (requestedAtCost === true || (requestedAtCost === undefined && req.body?.discountPercent === undefined));
+    const discountPercent = employeeAtCost ? 0 : normalizeCafeRegularCustomerDiscount(req.body?.discountPercent);
     if (name.length < 2 || name.length > 80) {
       return res
         .status(400)
@@ -240,6 +264,7 @@ router.post("/pos/cafe-regular-customers", async (req, res) => {
         name,
         phone,
         normalizedPhone: phone,
+        employeeAtCost,
         discountPercent,
         createdById: actor.id,
       },
@@ -278,7 +303,7 @@ router.patch("/pos/cafe-regular-customers/:id", async (req, res) => {
     ) {
       return res.status(404).json({ message: "Хөнгөлөлтийн бүртгэл олдсонгүй" });
     }
-    const profileType = await resolveDiscountProfileType(
+    const profileType = await getPosDiscountProfileType(
       existing.organizationId,
     );
     if (!profileType || existing.profileType !== profileType) {
@@ -291,6 +316,7 @@ router.patch("/pos/cafe-regular-customers/:id", async (req, res) => {
       name?: string;
       phone?: string;
       normalizedPhone?: string;
+      employeeAtCost?: boolean;
       discountPercent?: number;
       isActive?: boolean;
     } = {};
@@ -313,7 +339,15 @@ router.patch("/pos/cafe-regular-customers/:id", async (req, res) => {
       data.phone = phone;
       data.normalizedPhone = phone;
     }
-    if (req.body?.discountPercent !== undefined) {
+    const requestedAtCost: unknown = req.body?.employeeAtCost;
+    const allowsCost = hasEmployeePricing(existing.organizationId) && profileType === "EMPLOYEE";
+    if (requestedAtCost !== undefined && (typeof requestedAtCost !== "boolean" || (requestedAtCost && !allowsCost))) {
+      return res.status(400).json({ message: "Ажилтны үнийн төрөл буруу байна." });
+    }
+    if (requestedAtCost === true) {
+      data.employeeAtCost = true;
+      data.discountPercent = 0;
+    } else if (req.body?.discountPercent !== undefined || (requestedAtCost === false && existing.employeeAtCost)) {
       const discountPercent = normalizeCafeRegularCustomerDiscount(
         req.body.discountPercent,
       );
@@ -321,6 +355,7 @@ router.patch("/pos/cafe-regular-customers/:id", async (req, res) => {
         return res.status(400).json({ message: "Хямдралын хувь 0-100 байна" });
       }
       data.discountPercent = discountPercent;
+      if (allowsCost) data.employeeAtCost = false;
     }
     if (req.body?.isActive !== undefined) {
       if (typeof req.body.isActive !== "boolean") {

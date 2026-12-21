@@ -1,4 +1,5 @@
-import { canViewMealCounts } from "@/lib/org-features";
+import { hasEmployeePricing } from "@mgl/types";
+import { canManageDiscountProfiles, canViewMealCounts } from "@/lib/org-features";
 import {
   Banknote,
   BadgePercent,
@@ -67,12 +68,6 @@ export function getOrgNavItems(
   if (features.selfService) {
     const isCafe = features.selfServiceMode === "CAFE";
     const baristaOnly = isCafe && !features.restaurantPos;
-    const role = String(user?.role || "").toUpperCase();
-    const canManageDiscountProfiles =
-      user?.orgRole === "OWNER" ||
-      user?.orgRole === "ADMIN" ||
-      role === "ADMIN" ||
-      role === "SUPER_ADMIN";
     return [
       {
         label: "Өөртөө үйлчлэх касс",
@@ -124,10 +119,10 @@ export function getOrgNavItems(
             },
           ]
         : []),
-      ...(canManageDiscountProfiles
+      ...(canManageDiscountProfiles(user)
         ? [
             {
-              label: isCafe ? "Байнгын хэрэглэгч" : "Ажилтны хөнгөлөлт",
+              label: isCafe ? "Байнгын хэрэглэгч" : hasEmployeePricing(user?.organizationId) ? "Ажилтны үнэ" : "Ажилтны хөнгөлөлт",
               href: isCafe
                 ? "/dashboard/regular-customers"
                 : "/dashboard/employee-discounts",
@@ -184,6 +179,9 @@ export function getOrgNavItems(
       href: "/dashboard/restaurant-pos",
       icon: UtensilsCrossed,
     },
+    ...(hasEmployeePricing(user?.organizationId) && canManageDiscountProfiles(user) ? [{
+      label: "Ажилтны үнэ", href: "/dashboard/employee-discounts", icon: BadgePercent,
+    }] : []),
     ...(canViewMealCounts(user)
       ? [
           {

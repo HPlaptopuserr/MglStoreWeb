@@ -5,6 +5,7 @@ import { BadgePercent, Loader2, X } from "lucide-react";
 import type { CafeRegularCustomer } from "@/lib/restaurant-pos-api";
 
 interface RestaurantEmployeeDiscountProps {
+  employeePricingEnabled: boolean;
   customer: CafeRegularCustomer | null;
   phone: string;
   loading: boolean;
@@ -17,6 +18,7 @@ interface RestaurantEmployeeDiscountProps {
 
 export function RestaurantEmployeeDiscount({
   customer,
+  employeePricingEnabled,
   phone,
   loading,
   disabled,
@@ -25,17 +27,18 @@ export function RestaurantEmployeeDiscount({
   onCheck,
   onRemove,
 }: RestaurantEmployeeDiscountProps) {
+  const label = employeePricingEnabled ? "Ажилтны үнэ" : "Ажилтны хөнгөлөлт";
   const phoneId = useId();
   const errorId = useId();
   const canCheck = phone.length === 8 && !loading && !disabled;
   return (
     <section
-      aria-label="Ажилтны хөнгөлөлт"
+      aria-label={label}
       className="mb-4 rounded-xl border border-emerald-300/25 bg-emerald-300/5 p-3"
     >
       <h3 className="flex items-center gap-2 text-xs font-bold text-emerald-200">
         <BadgePercent aria-hidden="true" className="h-4 w-4" />
-        Ажилтны хөнгөлөлт
+        {label}
       </h3>
       {customer ? (
         <div
@@ -47,14 +50,14 @@ export function RestaurantEmployeeDiscount({
               {customer.name}
             </p>
             <p className="mt-1 text-xs text-emerald-200/80">
-              {customer.phone} · {customer.discountPercent}%
+              {customer.phone} · {employeePricingEnabled && customer.employeeAtCost ? "Өртөг үнээр" : `${customer.discountPercent}%`}
             </p>
           </div>
           <button
             type="button"
             onClick={onRemove}
             disabled={disabled || loading}
-            aria-label="Ажилтны хөнгөлөлтийг салгах"
+            aria-label="Ажилтны үнийг салгах"
             className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-emerald-300/30 text-emerald-200 transition hover:bg-emerald-300/10 disabled:opacity-40 focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-300"
           >
             <X aria-hidden="true" className="h-4 w-4" />
@@ -110,7 +113,7 @@ export function RestaurantEmployeeDiscount({
           </div>
         </div>
       )}
-      <p className="mt-3 text-[11px] leading-4 text-slate-400">Хөнгөлөлтийн хувийг сагсны хоол бүр дээр сонгоно.</p>
+      {!customer && <p className="mt-3 text-[11px] leading-4 text-slate-400">{employeePricingEnabled ? "Утасны дугаараа шалгуулахад ажилтны бүртгэлд тохируулсан үнэ эсвэл хөнгөлөлт сагсанд үйлчилнэ." : "Хөнгөлөлтийн хувийг сагсны хоол бүр дээр сонгоно."}</p>}
       {error ? (
         <p id={errorId} role="alert" className="mt-2 text-xs text-rose-300">
           {error}

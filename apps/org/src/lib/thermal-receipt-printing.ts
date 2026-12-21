@@ -10,7 +10,7 @@ export interface ThermalReceiptPrintContext {
 }
 
 const moneyFormatter = new Intl.NumberFormat("mn-MN", {
-  maximumFractionDigits: 0,
+  maximumFractionDigits: 2,
 });
 
 export const formatReceiptMoney = (value: number) =>

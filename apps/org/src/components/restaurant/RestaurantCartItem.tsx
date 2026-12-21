@@ -18,6 +18,7 @@ interface CartLine {
 interface RestaurantCartItemProps {
   line: CartLine;
   originalPrice?: number;
+  employeePricing: boolean;
   onDiscountChange: (percent: RestaurantLineDiscountPercent) => void;
   ticketSaving: boolean;
   cancellationPending: boolean;
@@ -33,6 +34,7 @@ interface RestaurantCartItemProps {
 export function RestaurantCartItem({
   line,
   originalPrice,
+  employeePricing,
   onDiscountChange,
   ticketSaving,
   cancellationPending,
@@ -68,6 +70,9 @@ export function RestaurantCartItem({
             </p>
           </div>
 
+          {employeePricing ? (
+            <p className="mt-1 text-[11px] text-emerald-200">Ажилтны үнэ</p>
+          ) : (
           <div role="group" aria-label={`${line.name} хөнгөлөлтийн хувь`} className="mt-2 flex items-center gap-1">
             {RESTAURANT_LINE_DISCOUNT_PERCENTS.map((percent) => (
               <button key={percent} type="button" aria-pressed={line.discountPercent === percent} disabled={ticketSaving || cancellationPending || readOnly} onClick={() => onDiscountChange(percent)} className={`min-h-7 min-w-9 flex-1 rounded-md border px-1.5 text-[11px] font-semibold tabular-nums transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-emerald-300 disabled:cursor-not-allowed disabled:opacity-40 ${line.discountPercent === percent ? "border-emerald-300/60 bg-emerald-300/15 text-emerald-200" : "border-white/10 text-slate-400 hover:border-white/25 hover:text-slate-100"}`}>
@@ -75,6 +80,7 @@ export function RestaurantCartItem({
               </button>
             ))}
           </div>
+          )}
 
           <div className="mt-1.5 flex items-center gap-1.5">
             <div className="flex h-7 w-[88px] shrink-0 items-center justify-center gap-1 overflow-hidden rounded-md bg-[#2d3142]">

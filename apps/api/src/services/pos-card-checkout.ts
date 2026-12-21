@@ -1,7 +1,8 @@
 import { AuditAction, Prisma, type PosQPayStatus } from "@mgl/database";
-import { calculatePosLineAmounts, normalizePosMeasureUnit, toPosStoredStockQuantity } from "@mgl/types";
+import { calculatePosLineAmounts, normalizePosMeasureUnit, RETAIL_EMPLOYEE_SALE_PREFIX, toPosStoredStockQuantity } from "@mgl/types";
 import { lockOrganizationInventory } from "./vendor-inventory-warehouse.service";
 import { assertProductInventoryOwnership } from "./warehouse-product-ownership";
+import { loadRetailEmployeeQuote, priceEmployeeSale } from "./pos-employee-pricing";
 
 export interface CardCheckoutLine {
   productId: string;
@@ -190,6 +191,12 @@ export async function reserveCardCheckout(
   if (frozen && !sameCheckout(frozen, checkout))
     fail("Төлбөртэй сагсны мэдээлэл өөрчлөгдсөн байна");
   const ids = checkout.lines.map((l) => l.productId).sort();
+  const isEmployeeSale = checkout.clientSaleId.startsWith(RETAIL_EMPLOYEE_SALE_PREFIX);
+  if (isEmployeeSale) {
+    const quote = await loadRetailEmployeeQuote(tx, checkout.clientSaleId, organizationId, registerId, checkout.shiftId);
+    const agreed = priceEmployeeSale(quote.lines, checkout.lines, Number(quote.discountPercent));
+    if (!sameCheckout(checkout, { ...checkout, lines: agreed })) fail("Сагс баталгаажсан ажилтны үнэтэй зөрж байна.");
+  }
   await tx.$queryRaw(
     Prisma.sql`SELECT "id" FROM "Product" WHERE "id" IN (${Prisma.join(ids)}) ORDER BY "id" FOR UPDATE`,
   );
@@ -227,7 +234,7 @@ export async function reserveCardCheckout(
           ? product.orderPrice
           : product.price;
     if (
-      !frozen &&
+      !frozen && !isEmployeeSale &&
       ((!multiPrice && line.priceType !== "UNIT") ||
         price == null ||
         Math.round(Number(price) * 100) !== Math.round(line.unitPrice * 100))

@@ -11,6 +11,7 @@ import type {
 import { EBARIMT_RESTAURANT_SELF_SERVICE_CLASSIFICATION_CODE } from "@mgl/types";
 import { API, authFetch } from "@/lib/api";
 import type { DeferredCardCheckout, MinuTerminalBlock } from "@mgl/types";
+import { hasEmployeePricing } from "@mgl/types";
 
 export async function getDeferredRestaurantCards(registerId: string) {
   return readApiResponse<{ checkouts: DeferredCardCheckout[]; terminalBlock?: MinuTerminalBlock | null }>(await authFetch(
@@ -159,6 +160,8 @@ export type CafeDailyStockResponse = {
 export type CafeRegularCustomer = {
   id: string;
   profileType: "REGULAR_CUSTOMER" | "EMPLOYEE";
+  employeePrices?: Record<string, number>;
+  employeeAtCost?: boolean;
   name: string;
   phone: string;
   normalizedPhone: string;
@@ -190,6 +193,7 @@ export type RestaurantTicketLine = {
 
 export type RestaurantTicket = {
   id: string;
+  employeePriceQuoteId?: string;
   ticketNo: string;
   organizationId: string;
   branchId: string;
@@ -510,6 +514,7 @@ type CreateRestaurantCashSalePayload = {
   total: number;
   packagingFee?: number;
   regularCustomerPhone?: string;
+  employeePriceQuoteId?: string;
   note: string;
   lines: Array<{
     productId: string;
@@ -977,19 +982,25 @@ export async function getCafeRegularCustomers(input: {
 export async function lookupCafeRegularCustomer(input: {
   organizationId: string;
   phone: string;
+  productIds: string[];
 }) {
   const response = await authFetch(`${API}/pos/cafe-regular-customers/lookup`, {
     method: "POST",
     body: JSON.stringify(input),
   });
-  return readApiResponse<CafeRegularCustomerLookup>(response);
+  const result = await readApiResponse<CafeRegularCustomerLookup>(response);
+  if (hasEmployeePricing(input.organizationId) && result.found && result.customer.profileType === "EMPLOYEE" && !result.customer.employeePrices) {
+    throw new Error("Ажилтны үнийг авч чадсангүй. Дахин шалгана уу.");
+  }
+  return result;
 }
 
 export async function createCafeRegularCustomer(input: {
   organizationId: string;
   name: string;
   phone: string;
-  discountPercent: number;
+  employeeAtCost?: boolean;
+  discountPercent?: number;
 }) {
   const response = await authFetch(`${API}/pos/cafe-regular-customers`, {
     method: "POST",
@@ -1001,7 +1012,7 @@ export async function createCafeRegularCustomer(input: {
 export async function updateCafeRegularCustomer(
   customerId: string,
   input: Partial<
-    Pick<CafeRegularCustomer, "name" | "phone" | "discountPercent" | "isActive">
+    Pick<CafeRegularCustomer, "name" | "phone" | "discountPercent" | "employeeAtCost" | "isActive">
   >,
 ) {
   const response = await authFetch(
@@ -1530,6 +1541,7 @@ export async function saveRestaurantTicket(input: {
   tableId?: string;
   ticketId?: string;
   source?: "SELF_SERVICE";
+  employeePricing?: { customerId: string; unitPrices: Record<string, number>; discountPercent: number | null };
   orderMode: "DINE_IN" | "TO_GO" | "DELIVERY";
   note?: string;
   lines: Array<{ productId: string; qty: number; note?: string; applyDiscount?: boolean; discountPercent?: number }>;
@@ -1538,7 +1550,11 @@ export async function saveRestaurantTicket(input: {
     method: "POST",
     body: JSON.stringify(input),
   });
-  return readApiResponse<RestaurantTicket | null>(response);
+  const ticket = await readApiResponse<RestaurantTicket | null>(response);
+  if (input.employeePricing && !ticket?.employeePriceQuoteId) {
+    throw new Error("Ажилтны үнэ баталгаажаагүй байна. Төлбөрөө дахин шалгана уу.");
+  }
+  return ticket;
 }
 
 export async function sendRestaurantTicketToKitchen(ticketId: string) {
@@ -1693,7 +1709,9 @@ async function createRestaurantSale(input: CreateRestaurantSalePayload) {
       loyalty: { mode: "NONE" },
       lines: input.lines,
       packagingFee: input.packagingFee || 0,
-      ...(input.regularCustomerPhone
+      ...(input.employeePriceQuoteId
+        ? { employeePriceQuoteId: input.employeePriceQuoteId }
+        : input.regularCustomerPhone
         ? { regularCustomerPhone: input.regularCustomerPhone }
         : {}),
       note: input.note,

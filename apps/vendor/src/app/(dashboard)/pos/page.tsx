@@ -1,6 +1,6 @@
 "use client";
-import { ClubMembershipPanel } from "@mgl/ui";
-import { isMglClubPosMembership } from "@mgl/types";
+import { ClubMembershipPanel, EmployeePricePanel } from "@mgl/ui";
+import { hasEmployeePricing, isMglClubPosMembership, RETAIL_EMPLOYEE_SALE_PREFIX } from "@mgl/types";
 import { archivePaidCardCheckout, canArchivePaidCardCheckout, canArchivePendingCardCheckout } from "@/features/pos/utils/paid-card-checkout-archive";
 
 import { resolveMissingQrCancellationTarget } from "@/features/pos/utils/missing-qr-cancellation";
@@ -631,6 +631,7 @@ export default function PosDemoPage() {
   const keyBufferRef = useRef("");
   const lastKeyTsRef = useRef(0);
   const clientSaleIdRef = useRef<string | null>(null);
+  const [employeePriceChecking, setEmployeePriceChecking] = useState(false);
   const qrCheckedEmptyScopeRef = useRef<string | null>(null);
   const deferringCheckoutRef = useRef(false);
   const [deferringCheckout, setDeferringCheckout] = useState(false);
@@ -658,6 +659,12 @@ export default function PosDemoPage() {
   const reloadProducts = registerBranchId ? posProductsState.reload : ownProductsState.reload;
   const recoveryScope = organizationId && registerConfig?.id ? `${organizationId}:${registerConfig.id}` : "";
   const { state, totals, addProduct, dispatch } = usePosCart(recoveryScope || undefined);
+  useEffect(() => {
+    if (view === "register" && !paymentEntries.length && !state.cart[0]?.employeePricing &&
+        clientSaleIdRef.current?.startsWith(RETAIL_EMPLOYEE_SALE_PREFIX)) {
+      clientSaleIdRef.current = null;
+    }
+  }, [view, paymentEntries.length, state.cart]);
   const { loading: saleLoading, submitSale, lastReceipt, error: saleError } = useCreateSale();
   const { shift, blockingShift, ready: shiftReady, error: shiftError, loading: shiftLoading, load: loadShift, open: openShift, close: closeShiftFn, closeBlocking } = useCurrentShift(registerConfig?.id);
   const qrRecoveryContextRef = useRef({ organizationId, registerId: registerConfig?.id, branchId: registerConfig?.branchId, shiftId: shift?.id, cart: state.cart });
@@ -758,7 +765,7 @@ export default function PosDemoPage() {
     }
 
     if (!clientSaleIdRef.current) {
-      clientSaleIdRef.current = `sale-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+      clientSaleIdRef.current = state.cart[0]?.employeePricing?.quoteId ?? `sale-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
     }
     try { saveQPayCheckoutRecovery(organizationId, {
       registerId: registerConfig?.id,
@@ -2485,6 +2492,9 @@ export default function PosDemoPage() {
       credit: item.credit,
       cash: item.cash,
     }));
+    if (state.cart[0]?.employeePricing && totals.grandTotal === 0 && paymentBreakdown.length === 0) {
+      paymentBreakdown.push({ method: "CASH", amount: 0 });
+    }
     const isCreditSale = paymentBreakdown.some((item) => item.method === "CREDIT");
     const finalMethod = paymentBreakdown.length === 1 ? paymentBreakdown[0].method : "MIXED";
     const branchIdForSale = registerConfig?.branchId || "";
@@ -2496,7 +2506,7 @@ export default function PosDemoPage() {
     }
 
     if (!clientSaleIdRef.current) {
-      clientSaleIdRef.current = `sale-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+      clientSaleIdRef.current = state.cart[0]?.employeePricing?.quoteId ?? `sale-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
     }
 
     try {
@@ -2763,7 +2773,7 @@ export default function PosDemoPage() {
         // lost response is recovered instead of recording the payment twice.
         {
           const attemptId = paymentRequestId();
-          const clientSaleId = clientSaleIdRef.current || paymentRequestId();
+          const clientSaleId = clientSaleIdRef.current || state.cart[0]?.employeePricing?.quoteId || paymentRequestId();
           const recoverableEntries: CheckoutPaymentEntry[] = [
             ...paymentEntries,
             {
@@ -3051,7 +3061,7 @@ export default function PosDemoPage() {
     try {
       if (!registerConfig?.id) throw new Error("QR төлбөр эхлүүлэхийн өмнө кассаа сонгоно уу.");
       const anchor = selectedCreditRepayment ? null : loadQPayCheckoutAnchor(organizationId, registerConfig.id, basket);
-      clientSaleIdRef.current ||= anchor?.clientSaleId || crypto.randomUUID();
+      clientSaleIdRef.current ||= anchor?.clientSaleId || state.cart[0]?.employeePricing?.quoteId || crypto.randomUUID();
       checkoutScope = buildQrCheckoutScope(clientSaleIdRef.current);
       if (!selectedCreditRepayment && await recoverServerQPay(checkoutScope, paymentEntries)) return;
       if (!selectedCreditRepayment) saveQPayCheckoutAnchor(organizationId, registerConfig.id, checkoutScope);
@@ -3089,7 +3099,7 @@ export default function PosDemoPage() {
         } } : {}),
       });
       if (!clientSaleIdRef.current) {
-        clientSaleIdRef.current = `sale-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
+        clientSaleIdRef.current = state.cart[0]?.employeePricing?.quoteId ?? `sale-${Date.now()}-${Math.floor(Math.random() * 100000)}`;
       }
       const modalPayload: QPayModalPayload = {
         open: true,
@@ -3820,6 +3830,8 @@ export default function PosDemoPage() {
   );
 
   const openCheckout = async (method: PaymentMethod = "CASH", splitPayment = false) => {
+    if (employeePriceChecking) return;
+    if (state.cart[0]?.employeePricing) clientSaleIdRef.current = state.cart[0].employeePricing.quoteId;
     if (state.cart.length === 0 || saleLoading || isCardProcessing || autoFinalizingRef.current) return;
     if (!registerConfig?.branchId || registerConfig.isActive === false) {
       setScanStatus("not-found");
@@ -5486,9 +5498,24 @@ export default function PosDemoPage() {
         </section>
 
         <section ref={paymentSectionRef} className={registerLayout.column}>
+          {hasEmployeePricing(organizationId) && (
+            <EmployeePricePanel
+              request={posRequest}
+              organizationId={organizationId}
+              registerId={registerConfig?.id}
+              shiftId={shift?.id}
+              cart={state.cart}
+              disabled={Boolean(state.cart[0]?.clubMembership) || view !== "register" || state.cart.length === 0 || paymentEntries.length > 0 || checkoutStarting || saleLoading || isCardProcessing || autoFinalizing || Boolean(selectedCreditRepayment)}
+              onBusyChange={setEmployeePriceChecking}
+              onChange={(cart, saleId) => {
+                clientSaleIdRef.current = saleId;
+                dispatch({ type: "restore-cart", payload: cart });
+              }}
+            />
+          )}
           <ClubMembershipPanel request={posRequest} key={recoveryScope} organizationId={organizationId}
             membership={state.cart[0]?.clubMembership}
-            disabled={view !== "register" || state.cart.length === 0 || paymentEntries.length > 0 || checkoutStarting || saleLoading || isCardProcessing || autoFinalizing || Boolean(selectedCreditRepayment)}
+            disabled={Boolean(state.cart[0]?.employeePricing) || employeePriceChecking || view !== "register" || state.cart.length === 0 || paymentEntries.length > 0 || checkoutStarting || saleLoading || isCardProcessing || autoFinalizing || Boolean(selectedCreditRepayment)}
             onChange={membership => dispatch({ type: "set-club-membership", payload: membership })} />
             <PosCartPanel
               className="flex-1"

@@ -146,6 +146,9 @@ function reducePosState(state: PosState, action: PosAction): PosState {
 }
 
 export function posReducer(state: PosState, action: PosAction): PosState {
+  if (state.cart[0]?.employeePricing && ["add-line", "remove-line", "set-qty", "set-price", "set-club-membership"].includes(action.type)) {
+    return { ...state, lastError: "Сагсыг засахын өмнө ажилтны үнийг салгана уу." };
+  }
   if (action.type === "set-club-membership") {
     return { ...state, cart: state.cart.map(({ clubMembership: _previous, ...line }) => ({
       ...line,

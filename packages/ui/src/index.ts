@@ -22,3 +22,4 @@ export * from "./organisms/payment-account/AccountLocationSection";
 export { InvestorBankAccountDetails } from "./organisms/warehouse-viewers/InvestorBankAccountDetails";
 
 export { ClubMembershipPanel } from "./organisms/ClubMembershipPanel";
+export { EmployeePricePanel } from "./organisms/EmployeePricePanel";

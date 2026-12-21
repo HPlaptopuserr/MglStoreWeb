@@ -217,6 +217,12 @@ export interface PosProduct {
 }
 
 export interface CartLine {
+  employeePricing?: {
+    quoteId: string;
+    employeeName: string;
+    discountPercent: number | null;
+    original: { unitPrice: number; priceType: PosPriceType; discountAmount: number };
+  };
   clubMembership?: import("./mgl-club-pos").MglClubPosMembership;
   productId: string;
   name: string;

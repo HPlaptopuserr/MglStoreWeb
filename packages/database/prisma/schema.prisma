@@ -3465,6 +3465,7 @@ model RestaurantTicket {
   items          RestaurantTicketItem[]
   kitchenTickets KitchenTicket[]
   mealCharge     RestaurantMealCharge?
+  employeePriceQuotes PosEmployeePriceQuote[]
 
   @@index([organizationId, status])
   @@index([branchId, status])
@@ -3495,6 +3496,23 @@ model RestaurantTicketItem {
 
   @@unique([ticketId, productId])
   @@index([productId])
+}
+
+/// Prices agreed before payment. Retail checkouts use the quote ID as their sale idempotency key.
+model PosEmployeePriceQuote {
+  id         String              @id @default(uuid())
+  ticketId   String?
+  registerId String?
+  shiftId    String?
+  customerId String
+  discountPercent Decimal?       @db.Decimal(5, 2)
+  lines      Json
+  createdAt  DateTime            @default(now())
+  ticket     RestaurantTicket?   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  customer   CafeRegularCustomer @relation(fields: [customerId], references: [id])
+
+  @@index([ticketId])
+  @@index([customerId])
 }
 
 model KitchenTicket {
@@ -3857,6 +3875,7 @@ model CafeRegularCustomer {
   phone           String
   normalizedPhone String
   discountPercent Decimal                @default(0) @db.Decimal(5, 2)
+  employeeAtCost  Boolean                @default(false)
   isActive        Boolean                @default(true)
   lastUsedAt      DateTime?
   createdById     String?
@@ -3864,6 +3883,7 @@ model CafeRegularCustomer {
   updatedAt       DateTime               @updatedAt
   organization    Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   sales           PosSale[]
+  employeePriceQuotes PosEmployeePriceQuote[]
 
   @@unique([organizationId, normalizedPhone, profileType])
   @@index([organizationId, profileType, isActive])

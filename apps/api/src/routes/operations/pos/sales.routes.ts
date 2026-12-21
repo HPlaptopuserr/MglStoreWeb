@@ -18,7 +18,9 @@ import { parseCreditWorkDetails } from "./credit-work-details";
 import { checkoutFromPayload, isQrCancellationConfirmed, sameCheckout, type CardCheckout } from "../../../services/pos-card-checkout";
 import { lockOrganizationInventory } from "../../../services/vendor-inventory-warehouse.service";
 import { assertProductInventoryOwnership } from "../../../services/warehouse-product-ownership";
-import { resolvePosDiscountProfileType } from "./discount-profile";
+import { getPosDiscountProfileType } from "./discount-profile";
+import { loadRetailEmployeeQuote, priceEmployeeSale } from "../../../services/pos-employee-pricing";
+import { RETAIL_EMPLOYEE_SALE_PREFIX, hasEmployeePricing } from "@mgl/types";
 import crypto from "crypto";
 import { Router, type Router as ExpressRouter } from "express";
 import {
@@ -795,29 +797,32 @@ export async function executePosSale(
       phone: string;
       discountPercent: number;
     } | null = null;
-    if (regularCustomerPhone) {
-      const discountSettings = await database.siteSetting.findMany({
+    let employeeSaleLines: SaleLineInput[] | null = null;
+    if (!restaurantTicketId && clientSaleId.startsWith(RETAIL_EMPLOYEE_SALE_PREFIX)) {
+      if (regularCustomerPhone || clubMembership || body.employeePriceQuoteId !== undefined) {
+        return saleResult(400, { message: "Ажилтны үнэд өөр хөнгөлөлт давхар хэрэглэх боломжгүй." });
+      }
+      const quote = await loadRetailEmployeeQuote(database, clientSaleId, idempotencyOrganizationId, registerId, body.shiftId);
+      employeeSaleLines = priceEmployeeSale(quote.lines, lines, Number(quote.discountPercent));
+      regularCustomer = { ...quote.customer, discountPercent: Number(quote.discountPercent) };
+    } else if (body.employeePriceQuoteId !== undefined) {
+      if (!hasEmployeePricing(idempotencyOrganizationId)) return saleResult(403, { message: "Ажилтны үнэ идэвхгүй байна." });
+      if (typeof body.employeePriceQuoteId !== "string" || !body.employeePriceQuoteId ||
+          !restaurantTicketId || regularCustomerPhone) {
+        return saleResult(400, { message: "Ажилтны үнийн баталгаажуулалт буруу байна." });
+      }
+      const quote = await database.posEmployeePriceQuote.findFirst({
         where: {
-          key: {
-            in: [
-              `self-service-enabled-${idempotencyOrganizationId}`,
-              `self-service-mode-${idempotencyOrganizationId}`,
-            ],
-          },
+          id: body.employeePriceQuoteId, ticketId: restaurantTicketId,
+          ticket: { organizationId: idempotencyOrganizationId },
         },
-        select: { key: true, value: true },
+        select: { lines: true, discountPercent: true, customer: { select: { id: true, name: true, phone: true } } },
       });
-      const discountSettingValues = new Map(
-        discountSettings.map((setting) => [setting.key, setting.value]),
-      );
-      const profileType = resolvePosDiscountProfileType(
-        discountSettingValues.get(
-          `self-service-enabled-${idempotencyOrganizationId}`,
-        ),
-        discountSettingValues.get(
-          `self-service-mode-${idempotencyOrganizationId}`,
-        ),
-      );
+      if (!quote) return saleResult(409, { message: "Энэ захиалгын ажилтны үнэ баталгаажаагүй байна." });
+      employeeSaleLines = priceEmployeeSale(quote.lines, lines, Number(quote.discountPercent));
+      regularCustomer = { ...quote.customer, discountPercent: Number(quote.discountPercent) };
+    } else if (regularCustomerPhone) {
+      const profileType = await getPosDiscountProfileType(idempotencyOrganizationId, database);
       if (!profileType) {
         return saleResult(403, {
           message: "Өөртөө үйлчлэх кассын хөнгөлөлтийн горим идэвхгүй байна",
@@ -852,7 +857,7 @@ export async function executePosSale(
       };
     }
 
-    let effectiveLines: SaleLineInput[] = lines.map((line) => ({
+    let effectiveLines: SaleLineInput[] = employeeSaleLines ?? lines.map((line) => ({
       ...line,
       discountAmount: clubMembership
         ? mglClubPosUnitDiscount(Number(line.unitPrice || 0), clubMembership.tier)
@@ -874,7 +879,7 @@ export async function executePosSale(
       return saleResult(400, { message: "Зарах барааны мөрүүд хоосон байна" });
     }
 
-    if (restaurantTicketId && !isSelfServiceSale) {
+    if (restaurantTicketId && !isSelfServiceSale && !employeeSaleLines) {
       const pricingTicket = await database.restaurantTicket.findFirst({
         where: { id: restaurantTicketId, organizationId: idempotencyOrganizationId },
         select: { items: { select: { productId: true, unitPrice: true, discountPercent: true } } },
@@ -955,7 +960,10 @@ export async function executePosSale(
       ) {
         return saleResult(400, { message: "paymentBreakdown.method буруу байна" });
       }
-      if (!Number.isFinite(item.amount) || item.amount <= 0) {
+      const zeroEmployeeSale = item.amount === 0 && item.method === PaymentMethod.CASH &&
+        normalizedPayments.length === 1 && packagingFee === 0 &&
+        employeeSaleLines?.every((line) => line.unitPrice === (line.discountAmount ?? 0));
+      if (!Number.isFinite(item.amount) || (item.amount <= 0 && !zeroEmployeeSale)) {
         return saleResult(400, { message: "paymentBreakdown.amount 0-оос их тоо байх ёстой" });
       }
       if (item.method === PaymentMethod.CREDIT) {
@@ -1930,7 +1938,7 @@ export async function executePosSale(
               "Олон төрлийн борлуулалтын үнэ энэ байгууллагад идэвхгүй байна",
             );
           }
-          const frozenPrice = restaurantQrMenuTransaction
+          const frozenPrice = restaurantQrMenuTransaction || employeeSaleLines
             ? Number(line.unitPrice)
             : cardCheckout?.lines.find(item => item.productId === line.productId)?.unitPrice;
           const configuredPrice = frozenPrice ?? (
@@ -2132,6 +2140,14 @@ export async function executePosSale(
             where: { id: restaurantTicketId },
             data: {
               posSaleId: posSale.id,
+              ...(employeeSaleLines ? {
+                items: {
+                  update: employeeSaleLines.map((line) => ({
+                    where: { ticketId_productId: { ticketId: restaurantTicketId, productId: line.productId } },
+                    data: { unitPrice: roundMoney(line.unitPrice - (line.discountAmount ?? 0)), applyDiscount: false, discountPercent: 0 },
+                  })),
+                },
+              } : {}),
               status: resolvePaidRestaurantTicketStatus(
                 restaurantTicketForSale.tableId,
               ),

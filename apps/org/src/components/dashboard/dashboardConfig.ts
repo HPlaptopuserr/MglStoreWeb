@@ -1,4 +1,5 @@
-import { canViewMealCounts } from "@/lib/org-features";
+import { hasEmployeePricing } from "@mgl/types";
+import { canManageDiscountProfiles, canViewMealCounts } from "@/lib/org-features";
 import {
   Banknote,
   BadgePercent,
@@ -59,12 +60,6 @@ export function getDashboardModules(
   if (features.selfService) {
     const isCafe = features.selfServiceMode === "CAFE";
     const baristaOnly = isCafe && !features.restaurantPos;
-    const role = String(user?.role || "").toUpperCase();
-    const canManageDiscountProfiles =
-      user?.orgRole === "OWNER" ||
-      user?.orgRole === "ADMIN" ||
-      role === "ADMIN" ||
-      role === "SUPER_ADMIN";
     return [
       {
         title: "Өөртөө үйлчлэх касс",
@@ -128,13 +123,13 @@ export function getDashboardModules(
             },
           ]
         : []),
-      ...(canManageDiscountProfiles
+      ...(canManageDiscountProfiles(user)
         ? [
             {
-              title: isCafe ? "Байнгын хэрэглэгч" : "Ажилтны хөнгөлөлт",
+              title: isCafe ? "Байнгын хэрэглэгч" : hasEmployeePricing(user?.organizationId) ? "Ажилтны үнэ" : "Ажилтны хөнгөлөлт",
               desc: isCafe
                 ? "Байнгын хэрэглэгч бүртгэж, өөртөө үйлчлэх кассад үйлчлэх хямдралын хувийг тохируулна."
-                : "Ажилтны утас болон хөнгөлөлтийн хувийг бүртгэж, хоёр кассад үйлчлүүлнэ.",
+                : hasEmployeePricing(user?.organizationId) ? "Ажилтнаа утсаар бүртгэж, өртөг үнэ эсвэл хөнгөлөлтийн хувь тохируулна." : "Ажилтны утас болон хөнгөлөлтийн хувийг бүртгэнэ.",
               href: isCafe
                 ? "/dashboard/regular-customers"
                 : "/dashboard/employee-discounts",
@@ -217,6 +212,10 @@ export function getDashboardModules(
       icon: UtensilsCrossed,
       enabled: true,
     },
+    ...(hasEmployeePricing(user?.organizationId) && canManageDiscountProfiles(user) ? [{
+      title: "Ажилтны үнэ", href: "/dashboard/employee-discounts", icon: BadgePercent,
+      desc: "Ажилтнаа утсаар бүртгэж, өртөг үнэ эсвэл хөнгөлөлтийн хувь тохируулна.", enabled: true,
+    }] : []),
     ...(canViewMealCounts(user)
       ? [
           {

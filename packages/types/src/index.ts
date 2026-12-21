@@ -18,6 +18,7 @@ export * from "./domain/courier";
 export * from "./domain/delivery";
 export * from "./domain/pos";
 export * from "./domain/meal-survey";
+export * from "./domain/employee-pricing";
 export * from "./domain/cafe-regular-customer";
 export * from "./domain/marketplace-pricing";
 export * from "./domain/ebarimt";
