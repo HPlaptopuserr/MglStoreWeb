@@ -148,6 +148,9 @@ importers:
       '@supabase/supabase-js':
         specifier: ^2.103.0
         version: 2.103.0
+      '@xmldom/xmldom':
+        specifier: 0.8.13
+        version: 0.8.13
       bcryptjs:
         specifier: ^3.0.3
         version: 3.0.3

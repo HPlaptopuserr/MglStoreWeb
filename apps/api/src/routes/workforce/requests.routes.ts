@@ -7,6 +7,7 @@ import {
   WorkforceError,
 } from "../../services/workforce/access";
 import { applyAttendance } from "../../services/workforce/request-attendance";
+import { parseLeaveCategory } from "../../services/employment/calendar";
 import { wallNow, wallToInstant } from "../../services/workforce/calculation";
 import {
   object,
@@ -117,6 +118,10 @@ requestsRouter.post(
             zoneId,
             recordId,
             note: text(b.note, "Шалтгаан", 2000),
+            leaveCategory:
+              kind === "LEAVE" && b.leaveCategory != null
+                ? parseLeaveCategory(b.leaveCategory)
+                : null,
           },
         });
         await audit(

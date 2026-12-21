@@ -530,6 +530,7 @@ model BusinessCategory {
 }
 
 model Organization {
+  employmentContracts EmploymentContract[]
   scheduleRequestsOutgoing ScheduleRequest[] @relation("ScheduleRequestingOrganization")
   scheduleRequestsIncoming ScheduleRequest[] @relation("ScheduleReceivingOrganization")
   networkCouponCampaigns NetworkCouponCampaign[]
@@ -882,6 +883,53 @@ model InvestorProfile {
   @@index([featured])
   @@index([priority])
   @@index([publiclyVisible])
+}
+
+enum EmploymentContractKind {
+  PROBATION
+  INDEFINITE
+}
+
+enum EmploymentContractState {
+  DRAFT
+  AWAITING_EMPLOYEE
+  ACCEPTED
+  DECLINED
+  WITHDRAWN
+}
+
+model EmploymentContract {
+  id                 String @id @default(uuid())
+  organizationId     String
+  employeeUserId     String
+  createdById        String
+  requestKey         String
+  state              EmploymentContractState @default(DRAFT)
+  kind               EmploymentContractKind
+  organizationName   String
+  employeeName       String
+  representativeName String
+  jobTitle           String
+  monthlySalary      Decimal @db.Decimal(16, 2)
+  startsOn           DateTime @db.Date
+  endsOn             DateTime? @db.Date
+  terms              Json
+  paragraphs         String[]
+  contentHash        String
+  document           Bytes
+  signedPdf          Bytes?
+  employerSignature  Json?
+  employeeSignature  Json?
+  employerSignedAt   DateTime?
+  employeeSignedAt   DateTime?
+  closedById         String?
+  closedAt           DateTime?
+  createdAt          DateTime @default(now())
+  organization       Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, createdById, requestKey])
+  @@index([organizationId, employeeUserId, createdAt])
+  @@index([organizationId, employeeUserId, state, startsOn], map: "EmploymentContract_employee_rate_idx")
 }
 
 model OrganizationMember {
@@ -4712,6 +4760,8 @@ model WorkforceRequest {
   from DateTime
   to DateTime
   note String
+  leaveCategory String?
+  leavePay String?
   direction String?
   zoneId String?
   recordId String?

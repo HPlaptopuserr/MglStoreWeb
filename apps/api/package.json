@@ -33,6 +33,7 @@
     "@mgl/database": "workspace:*",
     "@mgl/types": "workspace:*",
     "@supabase/supabase-js": "^2.103.0",
+    "@xmldom/xmldom": "0.8.13",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
     "dotenv": "^17.3.1",

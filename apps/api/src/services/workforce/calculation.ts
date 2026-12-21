@@ -73,6 +73,11 @@ export function daysBetween(from: string, to: string, maximum = 93): string[] {
 export function unionMinutes(
   intervals: readonly (readonly [number, number])[],
 ): number {
+  return Math.floor(unionMilliseconds(intervals) / MINUTE);
+}
+export function unionMilliseconds(
+  intervals: readonly (readonly [number, number])[],
+): number {
   const sorted = intervals
     .filter(([a, b]) => b > a)
     .map(([a, b]) => [a, b] as [number, number])
@@ -92,16 +97,37 @@ export function unionMinutes(
     }
   });
   if (sorted.length) total += end - start;
-  return Math.floor(total / MINUTE);
+  return total;
 }
+type ReportFields<T, K extends keyof T> = Pick<T, K> & Partial<Omit<T, K>>;
 export function calculateWorkforce(input: {
   days: string[];
-  employees: WorkforceEmployee[];
-  shifts: WorkforceShift[];
-  assignments: WorkforceAssignment[];
-  records: WorkforceRecord[];
-  requests: WorkforceRequest[];
-  policy: WorkforcePolicy;
+  employees: ReportFields<
+    WorkforceEmployee,
+    | "userId"
+    | "name"
+    | "department"
+    | "joinedAt"
+    | "active"
+    | "employmentEndedAt"
+  >[];
+  shifts: ReportFields<
+    WorkforceShift,
+    "id" | "name" | "startMinute" | "endMinute" | "breakMinutes" | "weekdays"
+  >[];
+  assignments: ReportFields<
+    WorkforceAssignment,
+    "userId" | "from" | "to" | "shiftId"
+  >[];
+  records: ReportFields<
+    WorkforceRecord,
+    "id" | "userId" | "clockIn" | "clockOut"
+  >[];
+  requests: ReportFields<
+    WorkforceRequest,
+    "userId" | "kind" | "state" | "from" | "to"
+  >[];
+  policy: ReportFields<WorkforcePolicy, "timeZone" | "lateGraceMinutes">;
   now: Date;
 }): WorkforceRow[] {
   const shiftById = new Map(input.shifts.map((s) => [s.id, s]));

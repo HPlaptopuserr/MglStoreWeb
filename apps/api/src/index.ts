@@ -20,6 +20,7 @@ import { processWorkforceMailQueue } from "./services/workforce/mail-worker";
 import { workforceIntegrationRouter } from "./routes/workforce/integration.routes";
 import { workforceBillingPublicRouter } from "./routes/workforce/billing.routes";
 import { workforceRoutes, workforceAdminRouter } from "./routes/workforce";
+import { employmentContractsRoutes } from "./routes/business/employment-contracts.routes";
 import productHistoryRoutes from "./routes/operations/product-history.routes";
 import esimRoutes, {
   reconcileEsimPurchases,
@@ -193,6 +194,7 @@ app.use("/api/building", buildingRoutes);
 app.use("/api/soh", sohRoutes);
 app.use("/api", partnerRoutes);
 app.use("/api", orgJoinRoutes);
+app.use("/api", employmentContractsRoutes);
 app.use("/api", orgMemberRoutes);
 app.use("/api", orgTaskRoutes);
 app.use("/api", orgAccessPinRoutes);
