@@ -183,3 +183,69 @@ test("pending, unknown and approved card evidence still blocks single-QR archiva
     assert.equal(writes.length, 0);
   }
 });
+
+const missingInvoiceId = "a212d4b9-1f89-4551-9e6c-52ea432a3f27";
+const missingSnapshot = JSON.stringify({ clientSaleId: "sale", registerId: "register", cart: checkout.lines,
+  paymentEntries: [{ method: "QR", status: "pending", invoiceId: missingInvoiceId, amount: 21600 }] });
+function setupMissingInvoice() {
+  stub(prisma.qPayInvoice, "findUnique", async () => null);
+  stub(prisma.posRegister, "findUnique", async () => ({ organizationId: "org", deletedAt: null, isActive: true, activationStatus: "APPROVED" }));
+  stub(prisma.auditLog, "findFirst", async () => null);
+}
+const postMissing = (deferPending = true, saved = missingSnapshot) => fetch(base, { method: "POST", headers: {
+  "Content-Type": "application/json", Authorization: `Bearer ${jwt.sign({ userId: "cashier", organizationId: "org" }, JWT_SECRET)}`,
+}, body: JSON.stringify({ invoiceId: missingInvoiceId, snapshot: saved, deferPending }) });
+
+test("missing invoice deferral preserves the exact basket without creating or cancelling a payment", async () => {
+  setupMissingInvoice(); providerFails = true;
+  const response = await postMissing();
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { archiveId: "audit" });
+  assert.equal(writes.length, 1);
+  const meta = writes[0].meta as Record<string, unknown>;
+  assert.equal(meta.snapshot, missingSnapshot);
+  assert.equal(meta.event, "MISSING_QR_CHECKOUT_REVIEW");
+  assert.equal(meta.organizationId, "org");
+  assert.equal(meta.registerId, "register");
+  assert.equal(meta.invoiceId, missingInvoiceId);
+  assert.equal(meta.financialStateUnchanged, true);
+  assert.equal(meta.bankCancellationConfirmed, false);
+  assert.equal(meta.reviewRequired, true);
+});
+test("missing invoice review requires explicit deferral and an accessible active register", async () => {
+  setupMissingInvoice();
+  assert.equal((await postMissing(false)).status, 400);
+  foreign = true;
+  assert.equal((await postMissing()).status, 403);
+  foreign = false;
+  stub(prisma.posRegister, "findUnique", async () => ({ organizationId: "org", isActive: false, activationStatus: "APPROVED" }));
+  assert.equal((await postMissing()).status, 403);
+  assert.equal(writes.length, 0);
+});
+test("late invoice creation, another payment, a completed sale or archive failure retain the missing-invoice basket", async () => {
+  setupMissingInvoice();
+  let reads = 0;
+  stub(prisma.qPayInvoice, "findUnique", async () => ++reads === 1 ? null : invoice());
+  assert.equal((await postMissing()).status, 503);
+  stub(prisma.qPayInvoice, "findUnique", async () => null);
+  otherPayment = true;
+  assert.equal((await postMissing()).status, 503);
+  otherPayment = false;
+  stub(prisma.qPayInvoice, "count", async () => 1);
+  assert.equal((await postMissing()).status, 503);
+  stub(prisma.qPayInvoice, "count", async () => 0);
+  stub(prisma.posSaleIdempotency, "count", async () => 1);
+  assert.equal((await postMissing()).status, 503);
+  stub(prisma.posSaleIdempotency, "count", async () => 0);
+  archiveFails = true;
+  assert.equal((await postMissing()).status, 503);
+  assert.equal(writes.length, 0);
+});
+test("retrying an archived missing-invoice snapshot returns its existing archive", async () => {
+  setupMissingInvoice();
+  stub(prisma.auditLog, "findFirst", async () => ({ id: "previous-archive" }));
+  const response = await postMissing();
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { archiveId: "previous-archive" });
+  assert.equal(writes.length, 0);
+});

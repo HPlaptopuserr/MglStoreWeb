@@ -461,7 +461,47 @@ router.post("/pos/payments/qpay/review", async (req, res) => {
       return payment.method === "QR" && payment.status === "pending" && payment.invoiceId === id;
     })) return res.status(409).json({ message: "Зөвхөн төлөгдөөгүй нэг QR хүсэлттэй сагсыг тусад нь хадгална" });
     const invoice = await prisma.qPayInvoice.findUnique({ where: { id }, include: { register: true } });
-    if (!invoice || !invoice.organizationId || !invoice.registerId) return res.sendStatus(404);
+    if (!invoice) {
+      // A browser persists the request identity before dispatch. If dispatch never
+      // persisted an invoice, retain that evidence without inventing a bank result.
+      const registerId = typeof basket.registerId === "string" ? basket.registerId.trim() : "";
+      const clientSaleId = typeof basket.clientSaleId === "string" ? basket.clientSaleId.trim() : "";
+      if (req.body?.deferPending !== true || !isPaymentRequestId(id) || !registerId || registerId.length > 200 ||
+          !clientSaleId || clientSaleId.length > 200) return res.sendStatus(400);
+      const register = await prisma.posRegister.findUnique({ where: { id: registerId },
+        select: { organizationId: true, deletedAt: true, isActive: true, activationStatus: true } });
+      if (!register || register.deletedAt || !register.isActive || register.activationStatus !== PosActivationStatus.APPROVED) return res.sendStatus(403);
+      const organizationId = register.organizationId;
+      if (actor.role !== "ADMIN" && !(await hasOrgMembership(actor.id, organizationId))) return res.sendStatus(403);
+      const snapshotHash = crypto.createHash("sha256").update(snapshot).digest("hex");
+      const archiveId = await prisma.$transaction(async tx => {
+        // Match invoice creation's lock order, then check again for a late create.
+        await lockPosDeviceRegister(tx, registerId);
+        await lockOrganizationInventory(tx, organizationId);
+        if (await tx.qPayInvoice.findUnique({ where: { id } })) throw new Error("QR invoice appeared during archival");
+        const cards = await tx.cardPaymentAttempt.count({ where: { organizationId,
+          status: { not: PosPaymentStatus.DECLINED },
+          providerPayload: { path: ["checkout", "clientSaleId"], equals: clientSaleId } } });
+        const otherQr = await tx.qPayInvoice.count({ where: { organizationId,
+          webhookPayload: { path: ["checkout", "clientSaleId"], equals: clientSaleId } } });
+        const sale = await tx.posSaleIdempotency.count({ where: { organizationId, clientSaleId } });
+        if (cards || otherQr || sale) throw new Error("Other payment evidence exists");
+        const existing = await tx.auditLog.findFirst({ where: { action: AuditAction.POS_REGISTER_UPDATED, AND: [
+          { meta: { path: ["event"], equals: "MISSING_QR_CHECKOUT_REVIEW" } },
+          { meta: { path: ["organizationId"], equals: organizationId } },
+          { meta: { path: ["registerId"], equals: registerId } },
+          { meta: { path: ["snapshotHash"], equals: snapshotHash } },
+        ] }, select: { id: true } });
+        if (existing) return existing.id;
+        const archive = await tx.auditLog.create({ data: { userId: actor.id, action: AuditAction.POS_REGISTER_UPDATED,
+          meta: { event: "MISSING_QR_CHECKOUT_REVIEW", organizationId, registerId, invoiceId: id,
+            clientSaleId, snapshot, snapshotHash, reviewRequired: true, financialStateUnchanged: true,
+            bankCancellationConfirmed: false, reason: "INVOICE_NOT_FOUND" } }, select: { id: true } });
+        return archive.id;
+      });
+      return res.json({ archiveId });
+    }
+    if (!invoice.organizationId || !invoice.registerId) return res.sendStatus(404);
     if (actor.role !== "ADMIN" && !(await hasOrgMembership(actor.id, invoice.organizationId))) return res.sendStatus(403);
     if (invoice.status !== PosQPayStatus.PAID && isQrCancellationConfirmed(invoice.webhookPayload))
       return res.status(409).json({ message: "QR хүсэлт банканд цуцлагдсан байна. Дахин төлөв шалгах шаардлагагүй." });
