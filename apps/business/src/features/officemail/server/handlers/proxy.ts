@@ -24,7 +24,7 @@ interface Runtime {
   sameOrigin: (request: Request) => boolean;
 }
 
-type Route = "read" | "list" | "login" | "logout" | "provision" | "send" | "update" | "lookup" | "body";
+type Route = "read" | "list" | "login" | "logout" | "provision" | "send" | "update" | "remove" | "lookup" | "body";
 
 function routeFor(request: Request, path: string[], url: URL): Route | null {
   if (!url.pathname.startsWith(apiPrefix) || path.some((part) => !simpleSegment.test(part))) return null;
@@ -46,6 +46,8 @@ function routeFor(request: Request, path: string[], url: URL): Route | null {
     if (path.length === 3 && path[0] === "mail" && path[1] === "messages") return "read";
   }
   if (request.method === "PATCH" && target === "admin/users") return "update";
+  if (request.method === "DELETE" && path.length === 3 && path[0] === "admin" &&
+      path[1] === "users" && userIdSegment.test(path[2])) return "remove";
   if (request.method === "PATCH" && path.length === 3 && path[0] === "mail" && path[1] === "messages") return "body";
   if (request.method === "POST") {
     if (["admin/users/import", "billing/check", "admin/billing"].includes(target)) return "body";
@@ -230,7 +232,7 @@ export async function forwardOfficeMail(request: Request, path: string[], runtim
       body,
       cache: "no-store",
       redirect: "manual",
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(route === "login" ? 45_000 : 25_000)]),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(route === "login" || route === "update" ? 45_000 : 25_000)]),
     });
     const output = responseHeaders();
     if (upstream.ok && (route === "login" || route === "logout")) {

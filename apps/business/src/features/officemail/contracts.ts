@@ -89,6 +89,7 @@ export interface SendMailRequest {
 
 export interface SendMailResponse {
   accepted: true;
+  rejectedRecipients?: string[];
 }
 
 export interface ApiErrorResponse {

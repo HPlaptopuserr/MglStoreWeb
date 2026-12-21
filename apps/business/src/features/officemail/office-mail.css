@@ -1048,6 +1048,13 @@
   color: #93a6aa;
   margin: 0;
 }
+.office-mail-root .small-modal .modal-actions {
+  flex-wrap: wrap;
+}
+.office-mail-root .small-modal .remove-user {
+  margin-right: auto;
+  color: #ae3030;
+}
 .office-mail-root .mobile-menu,
 .office-mail-root .mobile-close,
 .office-mail-root .back-list,

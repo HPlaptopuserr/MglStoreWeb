@@ -73,6 +73,22 @@ test("Business origin policy rejects spoofed forwarded hosts before contacting t
   }
 });
 
+test("removal forwards only a same-origin, bodyless DELETE for one user", async () => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  const parts = ["admin", "users", id];
+  const path = parts.join("/");
+  const response = await forwardOfficeMail(request(path, mutation("DELETE")), parts, mockRuntime(async (url, init) => {
+    assert.equal(String(url), `${backend}/api/${path}`);
+    assert.equal(init?.method, "DELETE");
+    assert.equal(init?.body, undefined);
+    return new Response(null, { status: 204 });
+  }));
+  assert.equal(response.status, 204);
+  await assertCode(await forwardOfficeMail(request(path, mutation("DELETE", "{}")), parts, noBackend()), 400, "INVALID_INPUT");
+  await assertCode(await forwardOfficeMail(request(path, mutation("DELETE", undefined, "https://other.example")), parts, noBackend()), 403, "ORIGIN_FORBIDDEN");
+  await assertCode(await forwardOfficeMail(request("admin/users/lookup", mutation("DELETE")), ["admin", "users", "lookup"], noBackend()), 404, "NOT_FOUND");
+});
+
 test("list requests forward only fixed headers and the dedicated Office Mail cookie", async () => {
   const input = request("mail/messages?folder=inbox&search=hello%20world", {
     headers: {

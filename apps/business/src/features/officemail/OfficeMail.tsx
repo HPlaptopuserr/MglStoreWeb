@@ -41,6 +41,7 @@ import type {
   MailFolder as Folder,
   MailMessagesResponse,
   SessionResponse as Session,
+  SendMailResponse,
 } from "./contracts";
 import { formatMessageDate, MessageContent } from "./message-content";
 import { draftHasContent, emptyDraft, messageDraft, outgoingBody, recipientAddresses, replyRecipients } from "./compose";
@@ -407,26 +408,53 @@ export default function OfficeMail() {
     event.preventDefault();
     if (!editing || busy) return;
     setBusy(true);
+    setNotice("");
     setAdminError("");
     const form = new FormData(event.currentTarget);
+    const [localPart, domain] = String(form.get("email") || "").trim().toLowerCase().split("@");
     try {
-      await request("/api/admin/users", {
+      const { user: saved } = await request<{ user: User }>("/api/admin/users", {
         method: "PATCH",
         body: JSON.stringify({
           id: editing.id,
-          localPart: String(form.get("email") || "").split("@")[0] || null,
-          domain: String(form.get("email") || "").split("@")[1] || null,
+          localPart: localPart || null,
+          domain: domain || null,
           status: form.get("status"),
           role: form.get("role"),
         }),
       });
       setEditing(null);
-      await loadUsers();
-      setNotice("Хэрэглэгчийн мэдээллийг хадгаллаа.");
+      const editedSelf = saved.id === session?.user?.id;
+      if (editedSelf) await loadSession();
+      if (editedSelf && (saved.role !== "admin" || saved.status !== "active")) setAdmin(false);
+      else await loadUsers();
+      setNotice(saved.status === "active" && saved.email && saved.mailboxStatus === "ready"
+        ? `${saved.email} хаяг захидал хүлээн авахад бэлэн.`
+        : "Хэрэглэгчийн мэдээллийг хадгаллаа.");
     } catch (error) {
       setAdminError(
         error instanceof Error ? error.message : "Хадгалж чадсангүй.",
       );
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function removeUser() {
+    if (!editing || editing.id === session?.user?.id || busy) return;
+    const confirmed = window.confirm(
+      `${editing.name} (${editing.email || editing.phone}) хэрэглэгчийг Office Mail-аас хасах уу?\n\nНэвтрэх эрх хаагдана. Өмнөх захидал, төлбөрийн түүх хадгалагдана.`,
+    );
+    if (!confirmed) return;
+    setBusy(true);
+    setAdminError("");
+    setNotice("");
+    try {
+      await request(`/api/admin/users/${encodeURIComponent(editing.id)}`, { method: "DELETE" });
+      setUsers((current) => current.filter((person) => person.id !== editing.id));
+      setEditing(null);
+      setNotice(`${editing.name} хэрэглэгчийг Office Mail-аас хаслаа.`);
+    } catch (error) {
+      setAdminError(error instanceof Error ? error.message : "Хэрэглэгчийг хасаж чадсангүй.");
     } finally {
       setBusy(false);
     }
@@ -437,7 +465,7 @@ export default function OfficeMail() {
     setBusy(true);
     setComposeError("");
     try {
-      await request("/api/mail/send", {
+      const result = await request<SendMailResponse>("/api/mail/send", {
         method: "POST",
         body: JSON.stringify({
           to: recipientAddresses(draft.to),
@@ -449,7 +477,9 @@ export default function OfficeMail() {
       setCompose(false);
       setDraft(emptyDraft());
       setMailRevision((value) => value + 1);
-      setNotice("Захидлыг илгээхээр хүлээн авлаа.");
+      setNotice(result.rejectedRecipients?.length
+        ? `Захидал ${result.rejectedRecipients.join(", ")} хаягт хүрсэнгүй. Бусад хаяг руу илгээхээр хүлээн авлаа.`
+        : "Захидлыг илгээхээр хүлээн авлаа.");
       if (draft.replyToMessageId && selected?.id === draft.replyToMessageId) await openMessage(selected);
     } catch (error) {
       setComposeError(
@@ -809,7 +839,7 @@ export default function OfficeMail() {
                     <div>
                       <button
                         className="text-button"
-                        onClick={() => setEditing(person)}
+                        onClick={() => { setAdminError(""); setEditing(person); }}
                       >
                         Засах
                       </button>
@@ -853,8 +883,8 @@ export default function OfficeMail() {
                 <button
                   className="icon-button"
                   aria-label="Шуудан шинэчлэх"
-                  disabled={loadingMail || !session.mailReady}
-                  onClick={() => setMailRevision((value) => value + 1)}
+                  disabled={loadingMail}
+                  onClick={loadSession}
                 >
                   <RefreshCw size={17} />
                 </button>
@@ -1146,7 +1176,7 @@ export default function OfficeMail() {
             </div>
             <form onSubmit={saveUser}>
               <p className="modal-note">
-                Хаягийг оноосны дараа шуудангийн хайрцгийг үүсгэнэ үү.
+                Идэвхтэй хэрэглэгчийн хаягийг хадгалахад шуудангийн хайрцаг нь автоматаар бэлэн болно.
               </p>
               <label>
                 Имэйл хаяг
@@ -1178,6 +1208,11 @@ export default function OfficeMail() {
                 </p>
               )}
               <div className="modal-actions">
+                {editing.id !== user.id && (
+                  <button type="button" className="text-button remove-user" disabled={busy} onClick={removeUser}>
+                    Хэрэглэгч хасах
+                  </button>
+                )}
                 <button
                   type="button"
                   className="secondary"

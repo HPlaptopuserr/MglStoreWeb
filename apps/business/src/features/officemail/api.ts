@@ -66,6 +66,7 @@ export async function request<T>(
       INVALID_INPUT: "Оруулсан мэдээллээ шалгана уу.",
       PHONE_EXISTS: "Энэ утасны дугаар бүртгэлтэй байна.",
       MAILBOX_NOT_READY: "Шуудангийн хайрцаг сервер дээр бэлэн болоогүй байна.",
+      MAIL_RECIPIENT_REJECTED: "Захидал хүрсэнгүй. Сервер хүлээн авагчийн хаягийг татгалзлаа. Хаягаа шалгана уу.",
       MAILBOX_PROVISIONING: "Хайрцаг үүсгэж байна. Түр хүлээгээд шинэчилнэ үү.",
       MAILBOX_SECRET_UNAVAILABLE:
         "Хайрцгийн холболтын түлхүүрийг шалгах шаардлагатай. Админтай холбогдоно уу.",
@@ -80,6 +81,8 @@ export async function request<T>(
       BOOTSTRAP_UNAVAILABLE: "Админ тохируулах боломжгүй байна.",
       AUTH_REQUIRED: "Дахин нэвтэрнэ үү.",
       ADMIN_REQUIRED: "Админы эрх шаардлагатай.",
+      CANNOT_REMOVE_SELF: "Өөрийн админ бүртгэлийг хасах боломжгүй.",
+      UPDATE_CONFLICT: "Бүртгэл өөрчлөгдсөн эсвэл сүүлийн админы эрхийг өөрчлөх гэж байна. Жагсаалтаа шинэчилнэ үү.",
       MESSAGE_NOT_FOUND: "Захидал олдсонгүй.",
       PROVIDER_UNAVAILABLE: "Имэйл үйлчилгээтэй холбогдож чадсангүй.",
       PROVIDER_AUTH_UNAVAILABLE:
