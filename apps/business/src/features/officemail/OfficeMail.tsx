@@ -52,6 +52,7 @@ import { BillingPanel, ManualPaymentForm, SubscriptionNotice } from "./billing-p
 import { DirectorySearch } from "./directory-search";
 
 type Message = MailMessage & Partial<Pick<MailMessageDetail, "body" | "links" | "bodyParts" | "conversation" | "conversationTruncated">>;
+const sidebarPreferenceKey = "officemail.sidebar.collapsed";
 const folders: { id: Folder; label: string; icon: typeof Inbox }[] = [
   { id: "inbox", label: "Ирсэн", icon: Inbox },
   { id: "sent", label: "Илгээсэн", icon: Send },
@@ -109,7 +110,17 @@ export default function OfficeMail() {
   const bodyInput = useRef<HTMLTextAreaElement>(null);
   const [composeError, setComposeError] = useState("");
   const [notice, setNotice] = useState("");
-  const [menu, setMenu] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return window.localStorage.getItem(sidebarPreferenceKey) === "true";
+    } catch {
+      return false;
+    }
+  });
+  const sidebarRef = useRef<HTMLElement>(null);
+  const mobileMenuTrigger = useRef<HTMLButtonElement>(null);
   const [admin, setAdmin] = useState(false);
   const [billingOpen, setBillingOpen] = useState(false);
   const [paymentUser, setPaymentUser] = useState<User | null>(null);
@@ -118,11 +129,22 @@ export default function OfficeMail() {
   const [editing, setEditing] = useState<User | null>(null);
   const [logoutError, setLogoutError] = useState("");
 
+  function toggleSidebar() {
+    const collapsed = !sidebarCollapsed;
+    setSidebarCollapsed(collapsed);
+    try {
+      window.localStorage.setItem(sidebarPreferenceKey, String(collapsed));
+    } catch {
+      // Browser storage is optional for the current session.
+    }
+  }
+
   async function logout() {
     setLogoutError("");
     setBusy(true);
     try {
       await request("/api/auth/logout", { method: "POST" });
+      setMobileMenuOpen(false);
       setSession(null);
       setAdmin(false);
       setUsers([]);
@@ -212,18 +234,15 @@ export default function OfficeMail() {
     return () => window.clearInterval(timer);
   }, [session?.mailReady]);
   useEffect(() => {
-    if (!compose && !editing) return;
-    const previous =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    const dialog = dialogRef.current;
+    if (!compose && !editing && !mobileMenuOpen) return;
+    const previous = mobileMenuOpen ? mobileMenuTrigger.current : document.activeElement;
+    const dialog = mobileMenuOpen ? sidebarRef.current : dialogRef.current;
     const focusable = () =>
       Array.from(
         dialog?.querySelectorAll<HTMLElement>(
           'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [tabindex]:not([tabindex="-1"])',
         ) || [],
-      );
+      ).filter((element) => element.getClientRects().length > 0);
     if (compose) {
       (draft.mode === "reply" || draft.mode === "replyAll" ? bodyInput.current : recipientInput.current)?.focus();
     } else focusable()[0]?.focus();
@@ -232,7 +251,9 @@ export default function OfficeMail() {
         event.preventDefault();
         if (!busyRef.current) composeForm.current?.requestSubmit();
       }
-      if (event.key === "Escape" && !busyRef.current) {
+      if (event.key === "Escape" && mobileMenuOpen) {
+        setMobileMenuOpen(false);
+      } else if (event.key === "Escape" && !busyRef.current) {
         setCompose(false);
         setEditing(null);
       }
@@ -252,12 +273,18 @@ export default function OfficeMail() {
         first.focus();
       }
     };
+    const mobileViewport = mobileMenuOpen ? window.matchMedia("(max-width: 700px)") : null;
+    const onViewportChange = (event: MediaQueryListEvent) => {
+      if (!event.matches) setMobileMenuOpen(false);
+    };
+    mobileViewport?.addEventListener("change", onViewportChange);
     window.addEventListener("keydown", onKey);
     return () => {
+      mobileViewport?.removeEventListener("change", onViewportChange);
       window.removeEventListener("keydown", onKey);
-      previous?.focus();
+      if (previous instanceof HTMLElement) previous.focus();
     };
-  }, [compose, editing, draft.mode]);
+  }, [compose, editing, draft.mode, mobileMenuOpen]);
   useEffect(() => {
     if (!draftHasContent(draft)) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); };
@@ -267,7 +294,7 @@ export default function OfficeMail() {
 
   function startCompose(mode: ComposeMode = "new") {
     setComposeError("");
-    setMenu(false);
+    setMobileMenuOpen(false);
     if (mode !== "new") {
       if (!selected || detailLoading || detailError) return;
       if (draftHasContent(draft)) {
@@ -315,8 +342,8 @@ export default function OfficeMail() {
         setSelected(detail.message);
         setDetailCache((previous) => ({ ...previous, [detail.message.id]: detail.message }));
         setMessages((previous) => previous.map((item) => item.id === message.id ? { ...item, isRead: true } : item));
-        setMailRevision((value) => value + 1);
       }
+      setMailRevision((value) => value + 1);
     } catch (error) {
       if (id === detailRequest.current)
         setDetailError(
@@ -369,7 +396,7 @@ export default function OfficeMail() {
   async function loadUsers() {
     setAdmin(true);
     setBillingOpen(false);
-    setMenu(false);
+    setMobileMenuOpen(false);
     setAdminError("");
     try {
       const result = await request<{ users: User[] }>("/api/admin/users");
@@ -635,42 +662,66 @@ export default function OfficeMail() {
         </button>
       </main>
     );
+  const composeLabel = draftHasContent(draft) ? "Ноорог үргэлжлүүлэх" : "Шинэ захидал";
+  const sidebarToggleLabel = sidebarCollapsed ? "Цэс дэлгэх" : "Цэс хураах";
+  const activeFolder = admin || billingOpen ? null : folder;
   return (
     <main className="workspace">
-      <aside className={`sidebar ${menu ? "sidebar-open" : ""}`}>
+      <aside
+        id="officemail-sidebar"
+        ref={sidebarRef}
+        className={`sidebar ${sidebarCollapsed ? "sidebar-collapsed" : ""} ${mobileMenuOpen ? "sidebar-open" : ""}`}
+        role={mobileMenuOpen ? "dialog" : undefined}
+        aria-modal={mobileMenuOpen || undefined}
+        aria-label="Үндсэн цэс"
+      >
         <div className="sidebar-brand">
+          <button
+            type="button"
+            className="icon-button desktop-menu"
+            aria-label={sidebarToggleLabel}
+            title={sidebarToggleLabel}
+            aria-controls="officemail-sidebar"
+            aria-expanded={!sidebarCollapsed}
+            onClick={toggleSidebar}
+          >
+            <Menu size={21} />
+          </button>
           <Brand light />
           <button
             className="icon-button mobile-close"
             aria-label="Цэс хаах"
-            onClick={() => setMenu(false)}
+            onClick={() => setMobileMenuOpen(false)}
           >
             <X size={20} />
           </button>
         </div>
         <button
           className="compose-button"
+          title={composeLabel}
           onClick={() => startCompose()}
         >
-          <Plus size={19} /> {draftHasContent(draft) ? "Ноорог үргэлжлүүлэх" : "Шинэ захидал"}
+          <Plus size={19} /> <span className="nav-text">{composeLabel}</span>
         </button>
         <div className="nav-label">ШУУДАНГИЙН ХАЙРЦАГ</div>
         <nav aria-label="Шуудангийн хавтас">
           {folders.map((item) => (
             <button
               key={item.id}
-              className={`nav-item ${!admin && !billingOpen && folder === item.id ? "active" : ""}`}
+              title={item.label}
+              className={`nav-item ${activeFolder === item.id ? "active" : ""}`}
+              aria-current={activeFolder === item.id ? "page" : undefined}
               onClick={() => {
                 setFolder(item.id);
                 detailRequest.current++;
                 setSelected(null);
                 setAdmin(false);
                 setBillingOpen(false);
-                setMenu(false);
+                setMobileMenuOpen(false);
               }}
             >
               <item.icon size={18} />
-              {item.label}
+              <span className="nav-text">{item.label}</span>
               {folderCounts[item.id] && <span className="folder-count" title={`Нийт ${folderCounts[item.id]?.total} захидал`} aria-label={`Нийт ${folderCounts[item.id]?.total} захидал`}>{folderCounts[item.id]?.total}</span>}
             </button>
           ))}
@@ -679,14 +730,23 @@ export default function OfficeMail() {
           <>
             <div className="nav-label manage-label">УДИРДЛАГА</div>
             <button
+              title="Хэрэглэгчид"
               className={`nav-item ${admin ? "active" : ""}`}
+              aria-current={admin ? "page" : undefined}
               onClick={() => void loadUsers()}
             >
-              <Users size={18} /> Хэрэглэгчид
+              <Users size={18} /> <span className="nav-text">Хэрэглэгчид</span>
             </button>
           </>
         )}
-        <button className={`nav-item ${billingOpen ? "active" : ""}`} onClick={() => { setBillingOpen(true); setAdmin(false); setMenu(false); }}><CreditCard size={18} /> Сарын төлбөр</button>
+        <button
+          title="Сарын төлбөр"
+          className={`nav-item ${billingOpen ? "active" : ""}`}
+          aria-current={billingOpen ? "page" : undefined}
+          onClick={() => { setBillingOpen(true); setAdmin(false); setMobileMenuOpen(false); }}
+        >
+          <CreditCard size={18} /> <span className="nav-text">Сарын төлбөр</span>
+        </button>
         <div className="sidebar-bottom">
           <div className="sidebar-status">
             <span
@@ -730,19 +790,23 @@ export default function OfficeMail() {
           </div>
         </div>
       </aside>
-      {menu && (
+      {mobileMenuOpen && (
         <button
           className="menu-overlay"
           aria-label="Цэс хаах"
-          onClick={() => setMenu(false)}
+          tabIndex={-1}
+          onClick={() => setMobileMenuOpen(false)}
         />
       )}
-      <section className="workspace-main">
+      <section className="workspace-main" inert={mobileMenuOpen}>
         <header className="topbar">
           <button
             className="icon-button mobile-menu"
             aria-label="Цэс нээх"
-            onClick={() => setMenu(true)}
+            ref={mobileMenuTrigger}
+            aria-controls="officemail-sidebar"
+            aria-expanded={mobileMenuOpen}
+            onClick={() => setMobileMenuOpen(true)}
           >
             <Menu size={21} />
           </button>
@@ -889,7 +953,7 @@ export default function OfficeMail() {
                   <RefreshCw size={17} />
                 </button>
               </div>
-              <div className="messages">
+              <div className="messages" data-folder={folder}>
                 {!session.mailReady ? (
                   <div className="list-empty">
                     <div className="empty-icon">
@@ -936,9 +1000,16 @@ export default function OfficeMail() {
                               message.to[0]?.address ||
                               "Захидал"}
                           </b>
-                          <small title={message.date || undefined}>
-                            {formatMessageDate(message.date)}
-                          </small>
+                          <span className="message-meta">
+                            <small title={message.date || undefined}>
+                              {formatMessageDate(message.date)}
+                            </small>
+                            {folder === "inbox" && (
+                              <span className="message-read-status">
+                                {message.isRead ? "Уншсан" : "Уншаагүй"}
+                              </span>
+                            )}
+                          </span>
                         </span>
                         <strong>{message.subject || "Гарчиггүй"}</strong>
                         <span>{message.preview || ""}</span>

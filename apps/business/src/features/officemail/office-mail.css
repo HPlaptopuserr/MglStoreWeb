@@ -1127,12 +1127,18 @@
     top: 0;
     bottom: 0;
     z-index: 12;
+    visibility: hidden;
     transform: translateX(-100%);
-    transition: transform 0.2s;
+    transition: transform 0.2s, visibility 0s linear 0.2s;
     width: 260px;
   }
   .office-mail-root .sidebar-open {
+    visibility: visible;
     transform: translateX(0);
+    transition-delay: 0s;
+  }
+  .office-mail-root .desktop-menu {
+    display: none;
   }
   .office-mail-root .mobile-close,
   .office-mail-root .mobile-menu {
@@ -1218,6 +1224,7 @@
 }
 .office-mail-root .sidebar {
   width: 240px;
+  overflow-y: auto;
   background: #f6f8fc;
   color: #444746;
   padding: 16px 0 14px;
@@ -1290,6 +1297,45 @@
 .office-mail-root .sidebar .icon-button:hover {
   background: #e5ebf4;
   color: #243b53;
+}
+@media (width > 700px) {
+  .office-mail-root .sidebar-brand {
+    align-items: center;
+    justify-content: flex-start;
+    gap: 12px;
+    padding-inline: 14px;
+  }
+  .office-mail-root .desktop-menu {
+    width: 44px;
+    height: 44px;
+    flex: none;
+  }
+  .office-mail-root .sidebar-collapsed {
+    width: 72px;
+  }
+  .office-mail-root .sidebar-collapsed .brand,
+  .office-mail-root .sidebar-collapsed .nav-text,
+  .office-mail-root .sidebar-collapsed .folder-count,
+  .office-mail-root .sidebar-collapsed .nav-label,
+  .office-mail-root .sidebar-collapsed .sidebar-status,
+  .office-mail-root .sidebar-collapsed .sidebar-profile > .avatar,
+  .office-mail-root .sidebar-collapsed .sidebar-profile > div {
+    display: none;
+  }
+  .office-mail-root .sidebar-collapsed .compose-button,
+  .office-mail-root .sidebar-collapsed .nav-item {
+    width: 44px;
+    height: 44px;
+    margin-inline: auto;
+    padding: 0;
+    justify-content: center;
+    border-radius: 14px;
+  }
+  .office-mail-root .sidebar-collapsed .sidebar-profile {
+    justify-content: center;
+    flex-wrap: wrap;
+    padding-inline: 0;
+  }
 }
 .office-mail-root .workspace-main {
   padding-right: 16px;
@@ -1406,10 +1452,20 @@
 .office-mail-root .message-copy > span:last-child {
   font-size: 13px;
 }
-.office-mail-root .message-top small {
+.office-mail-root .message-meta {
   position: absolute;
   right: 45px;
-  background: inherit;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 2px;
+  white-space: nowrap;
+}
+.office-mail-root .message-read-status {
+  font-size: 12px;
+  line-height: 1.25;
 }
 .office-mail-root .message-row {
   position: relative;
@@ -1557,8 +1613,13 @@
     align-items: stretch;
     gap: 4px;
   }
-  .office-mail-root .message-top small {
+  .office-mail-root .message-meta {
     position: static;
+    transform: none;
+    flex-direction: row;
+    flex-shrink: 0;
+    align-items: baseline;
+    gap: 8px;
   }
   .office-mail-root .message-copy > span:last-child {
     display: block;
@@ -1637,6 +1698,21 @@
 
 .office-mail-root .message-row.unread { background: #fff; }
 .office-mail-root .message-row.unread .message-top b, .office-mail-root .message-row.unread strong { font-weight: 750; }
+.office-mail-root [data-folder="inbox"] .message-row {
+  color: #475569;
+  font-weight: 400;
+}
+.office-mail-root [data-folder="inbox"] .message-row.unread {
+  color: #111;
+  font-weight: 700;
+}
+.office-mail-root .messages[data-folder="inbox"] .message-top b,
+.office-mail-root .messages[data-folder="inbox"] .message-copy strong,
+.office-mail-root .messages[data-folder="inbox"] .message-copy > span:last-child,
+.office-mail-root .messages[data-folder="inbox"] .message-meta small {
+  color: inherit;
+  font-weight: inherit;
+}
 .office-mail-root .message-body a { color: #1a73e8; text-decoration: underline; overflow-wrap: anywhere; }
 
 /* Conversation and compose controls share the existing light-blue mail palette. */
