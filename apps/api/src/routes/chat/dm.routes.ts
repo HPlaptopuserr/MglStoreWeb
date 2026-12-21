@@ -142,10 +142,10 @@ export function createDmRouter(
       await delay(10_000);
       const registered = await prisma.pushToken.findFirst({
         where: { token, userId, app, platform: { in: ["ios", "android"] } },
-        select: { id: true },
+        select: { token: true, userId: true },
       });
       if (!registered) return res.status(404).json({ message: "Төхөөрөмж бүртгэгдээгүй байна" });
-      const accepted = await sendDeviceNotificationTest(token);
+      const accepted = await sendDeviceNotificationTest(registered);
       return accepted ? res.sendStatus(204)
         : res.status(503).json({ message: "Мэдэгдэл дамжуулж чадсангүй" });
     });

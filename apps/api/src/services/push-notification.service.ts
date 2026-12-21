@@ -67,12 +67,16 @@ export function alertPayload(
   };
 }
 
-async function deliverAlerts(tokens: string[], payload: AlertPayload): Promise<number> {
-  if (tokens.length === 0 || !initializeFirebase()) return 0;
+type Registration = { token: string; userId: string };
+
+async function deliverAlerts(registrations: Registration[], payload: AlertPayload): Promise<number> {
+  if (registrations.length === 0 || !initializeFirebase()) return 0;
   let accepted = 0;
-  for (let start = 0; start < tokens.length; start += 500) {
-    const batch = tokens.slice(start, start + 500);
-    const result = await getMessaging().sendEachForMulticast({ ...payload, tokens: batch });
+  for (let start = 0; start < registrations.length; start += 500) {
+    const batch = registrations.slice(start, start + 500);
+    const result = await getMessaging().sendEach(batch.map(({ token, userId }) => ({
+      ...payload, token, data: { ...payload.data, recipientUserId: userId },
+    })));
     accepted += result.successCount;
     const expired: string[] = [];
     const errors = new Map<string, number>();
@@ -82,7 +86,7 @@ async function deliverAlerts(tokens: string[], payload: AlertPayload): Promise<n
       errors.set(code, (errors.get(code) ?? 0) + 1);
       if (code === "messaging/registration-token-not-registered" ||
           code === "messaging/invalid-registration-token") {
-        expired.push(batch[index]);
+        expired.push(batch[index].token);
       }
     });
     if (errors.size) {
@@ -95,10 +99,10 @@ async function deliverAlerts(tokens: string[], payload: AlertPayload): Promise<n
   return accepted;
 }
 
-export function sendDeviceNotificationTest(token: string): Promise<number> {
+export function sendDeviceNotificationTest(device: Registration): Promise<number> {
   const payload = alertPayload("MGL Business", "Мэдэгдлийн шалгалт",
     { type: "notification_test", app: "BUSINESS" }, "ceo_service");
-  return deliverAlerts([token], payload);
+  return deliverAlerts([device], payload);
 }
 
 export async function sendChatPush(input: ChatPush): Promise<void> {
@@ -120,7 +124,7 @@ export async function sendChatPush(input: ChatPush): Promise<void> {
       platform: { notIn: ["ios_voip", "ios_voip_sandbox"] },
       userId: { in: recipients.map((item) => item.userId) },
     },
-    select: { token: true },
+    select: { token: true, userId: true },
   });
   if (registrations.length === 0) return;
 
@@ -148,7 +152,7 @@ export async function sendChatPush(input: ChatPush): Promise<void> {
     messageId: input.messageId,
   };
   const channelId = input.isCall ? "incoming_calls" : "chat_messages_high_v2";
-  await deliverAlerts(registrations.map((item) => item.token), alertPayload(title, body, data, channelId));
+  await deliverAlerts(registrations, alertPayload(title, body, data, channelId));
 }
 
 export async function sendPushToUsers(input: UserPush): Promise<number> {
@@ -156,10 +160,10 @@ export async function sendPushToUsers(input: UserPush): Promise<number> {
 
   const registrations = await prisma.pushToken.findMany({
     where: { userId: { in: Array.from(new Set(input.userIds)) }, platform: { notIn: ["ios_voip", "ios_voip_sandbox"] } },
-    select: { token: true },
+    select: { token: true, userId: true },
   });
   if (registrations.length === 0) return 0;
 
   const payload = alertPayload(input.title, input.body, input.data, "ceo_service");
-  return deliverAlerts(registrations.map((item) => item.token), payload);
+  return deliverAlerts(registrations, payload);
 }
