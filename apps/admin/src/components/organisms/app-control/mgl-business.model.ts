@@ -65,7 +65,7 @@ export type BusinessAppMember = {
   capabilities?: string[];
 };
 
-export type BusinessAppRole = "OWNER" | "ADMIN" | "STAFF" | "VIEWER";
+export type BusinessAppRole = "OWNER" | "GENERAL_DIRECTOR" | "ADMIN" | "STAFF" | "VIEWER";
 
 export type AppFeatureOption = {
   key: keyof BusinessAppFeatures;
@@ -221,6 +221,11 @@ export const ROLE_OPTIONS: Array<{
   description: string;
 }> = [
   {
+    value: "GENERAL_DIRECTOR",
+    label: "Ерөнхий захирал",
+    description: "Байгууллагын сарын орлого, зарлага, цалингийн тайланг харна.",
+  },
+  {
     value: "ADMIN",
     label: "Manager",
     description: "Task оноох, ажилтан/апп хэсгийг удирдах эрхтэй.",
@@ -239,6 +244,7 @@ export const ROLE_OPTIONS: Array<{
 
 export const ROLE_LABEL: Record<BusinessAppRole, string> = {
   OWNER: "CEO / Owner",
+  GENERAL_DIRECTOR: "Ерөнхий захирал",
   ADMIN: "Manager",
   STAFF: "Staff",
   VIEWER: "Viewer",

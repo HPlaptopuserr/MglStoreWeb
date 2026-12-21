@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { API, adminFetch } from "@/lib/api";
 import { OrgSearchDropdown } from "@/components/molecules/OrgSearchDropdown";
+import { useAdminAuth } from "@/lib/admin-auth";
 
 /* ─── types ──────────────────────────────────────────────────────────── */
 type Org = { id: string; name: string; slug: string };
@@ -47,6 +48,7 @@ type SystemUser = {
 
 const ROLES = [
   { value: "STAFF", label: "Ажилтан" },
+  { value: "GENERAL_DIRECTOR", label: "Ерөнхий захирал" },
   { value: "ADMIN", label: "Менежер" },
   { value: "VIEWER", label: "Ажиглагч" },
 ];
@@ -61,6 +63,7 @@ const ROLE_COLORS: Record<string, string> = {
 
 /* ─── component ──────────────────────────────────────────────────────── */
 export function OrgStaffTab() {
+  const { hasPermission } = useAdminAuth();
   const [orgs, setOrgs] = useState<Org[]>([]);
   const [selectedOrgId, setSelectedOrgId] = useState("");
   const [members, setMembers] = useState<StaffMember[]>([]);
@@ -521,7 +524,9 @@ export function OrgStaffTab() {
                     onChange={(e) => setStaffRole(e.target.value)}
                     className="w-full appearance-none rounded-lg border border-slate-200 bg-white py-2 pl-3 pr-8 text-sm focus:outline-none focus:ring-2 focus:ring-rose-300"
                   >
-                    {ROLES.map((r) => (
+                    {ROLES.filter(
+                      (r) => r.value !== "GENERAL_DIRECTOR" || hasPermission("MANAGE_ORGANIZATIONS"),
+                    ).map((r) => (
                       <option key={r.value} value={r.value}>
                         {r.label}
                       </option>

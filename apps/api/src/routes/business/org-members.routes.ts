@@ -107,10 +107,14 @@ router.get(
 );
 
 const VALID_ROLES = ["OWNER", "ADMIN", "STAFF", "VIEWER"] as const;
-type OrgRole = (typeof VALID_ROLES)[number];
+type OrgRole = (typeof VALID_ROLES)[number] | "GENERAL_DIRECTOR";
+function isAssignableRole(role: unknown): role is (typeof VALID_ROLES)[number] {
+  return VALID_ROLES.some((candidate) => candidate === role);
+}
 
 const ROLE_LABEL: Record<OrgRole, string> = {
   OWNER: "Эзэмшигч",
+  GENERAL_DIRECTOR: "Ерөнхий захирал",
   ADMIN: "Менежер",
   STAFF: "Ажилтан",
   VIEWER: "Ажиглагч",
@@ -119,6 +123,7 @@ const ROLE_LABEL: Record<OrgRole, string> = {
 /** Role hierarchy: lower number = higher rank */
 const ROLE_LEVEL: Record<OrgRole, number> = {
   OWNER: 1,
+  GENERAL_DIRECTOR: 2,
   ADMIN: 2,
   STAFF: 3,
   VIEWER: 3,
@@ -308,10 +313,7 @@ router.post(
     }
 
     // Determine target role — caller cannot assign equal or higher role
-    let targetRole: OrgRole = "STAFF";
-    if (role && VALID_ROLES.includes(role as OrgRole)) {
-      targetRole = role as OrgRole;
-    }
+    const targetRole = isAssignableRole(role) ? role : "STAFF";
 
     if (
       capabilities.includes(Capability.KITCHEN_CHEF) &&
@@ -472,7 +474,7 @@ router.patch("/org/members/:memberId/role", requireAuth, async (req, res) => {
   const { memberId } = req.params;
   const { role: newRole } = req.body as { role?: string };
 
-  if (!newRole || !VALID_ROLES.includes(newRole as OrgRole)) {
+  if (!isAssignableRole(newRole)) {
     return res
       .status(400)
       .json({ message: "Зөв role оруулна уу (ADMIN, STAFF, VIEWER)" });
@@ -540,7 +542,7 @@ router.patch("/org/members/:memberId/role", requireAuth, async (req, res) => {
     const updated = await prisma.organizationMember.update({
       where: { id: memberId },
       data: {
-        role: newRole as any,
+        role: newRole,
         ...(newRole === "VIEWER" ? { capabilities: [] } : {}),
       },
       select: { id: true, role: true },

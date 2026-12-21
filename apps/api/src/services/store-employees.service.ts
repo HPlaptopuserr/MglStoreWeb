@@ -41,6 +41,7 @@ export function serializeEmployee(
     role: member.role,
     roleLabel: {
       OWNER: "Эзэмшигч",
+      GENERAL_DIRECTOR: "Ерөнхий захирал",
       ADMIN: "Менежер",
       STAFF: "Ажилтан",
       VIEWER: "Ажиглагч",

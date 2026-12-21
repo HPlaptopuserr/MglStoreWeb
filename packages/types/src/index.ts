@@ -13,6 +13,7 @@ export * from "./domain/user";
 export * from "./domain/product";
 export * from "./domain/product-discovery";
 export * from "./domain/order";
+export * from "./domain/organization-finance";
 export * from "./domain/courier";
 export * from "./domain/delivery";
 export * from "./domain/pos";

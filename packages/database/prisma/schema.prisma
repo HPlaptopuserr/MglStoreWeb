@@ -526,6 +526,7 @@ model BusinessCategory {
 }
 
 model Organization {
+  financeMonths OrganizationFinanceMonth[]
   dailyMealResponses DailyMealResponse[]
   posDeviceEnrollments PosDeviceEnrollment[]
   posSetupSessions PosSetupSession[]
@@ -2869,6 +2870,7 @@ model ChatMessage {
 /// ///////////////////////////////////////////////
 enum OrgRole {
   OWNER
+  GENERAL_DIRECTOR
   ADMIN
   STAFF
   VIEWER
@@ -5102,6 +5104,19 @@ model RestaurantSupplyMonth {
   version Int @default(1)
   updatedAt DateTime @updatedAt
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@id([organizationId, month])
+}
+
+/// Monthly supplementary amounts and employee salary snapshots, in MNT.
+model OrganizationFinanceMonth {
+  organizationId String
+  month          String
+  data           Json
+  version        Int          @default(1)
+  updatedAt      DateTime     @updatedAt
+  updatedById    String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   @@id([organizationId, month])
 }

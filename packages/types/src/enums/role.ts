@@ -13,6 +13,7 @@ export enum PlatformRole {
 
 export enum OrgRole {
   OWNER = "OWNER",
+  GENERAL_DIRECTOR = "GENERAL_DIRECTOR",
   ADMIN = "ADMIN",
   STAFF = "STAFF",
   VIEWER = "VIEWER",

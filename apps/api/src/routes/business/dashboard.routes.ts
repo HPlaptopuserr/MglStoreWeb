@@ -1,8 +1,10 @@
 import { Router, type Router as ExpressRouter } from "express";
 import { prisma } from "@mgl/database";
 import { requireAuth, type AuthPayload } from "../../middleware/auth";
+import organizationFinanceRoutes from "./organization-finance.routes";
 
 const router: ExpressRouter = Router();
+router.use(organizationFinanceRoutes);
 const MANAGER_ROLES = new Set(["OWNER", "ADMIN", "CEO", "MANAGER"]);
 
 const startOfToday = () => {

@@ -4,7 +4,7 @@ export interface StoreEmployee {
   email: string;
   fullName: string;
   phone: string | null;
-  role: "OWNER" | "ADMIN" | "STAFF" | "VIEWER";
+  role: "OWNER" | "GENERAL_DIRECTOR" | "ADMIN" | "STAFF" | "VIEWER";
   roleLabel: string;
   department: string | null;
   capabilities: string[];
@@ -23,6 +23,7 @@ export type EmployeeFilter = "ALL" | "ACTIVE" | "INACTIVE";
 
 export function employeeJob(employee: StoreEmployee) {
   if (employee.role === "OWNER") return "Дэлгүүрийн эзэмшигч";
+  if (employee.role === "GENERAL_DIRECTOR") return employee.roleLabel;
   if (employee.capabilities.includes("POS_CASHIER")) return "Кассын ажилтан";
   return employee.roleLabel;
 }

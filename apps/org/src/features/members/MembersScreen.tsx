@@ -65,6 +65,7 @@ function initials(name: string, email: string) {
 function RoleBadge({ role }: { role: MemberRole }) {
   const className = {
     OWNER: "border-violet-200 bg-violet-50 text-violet-700",
+    GENERAL_DIRECTOR: "border-indigo-200 bg-indigo-50 text-indigo-700",
     ADMIN: "border-blue-200 bg-blue-50 text-blue-700",
     STAFF: "border-emerald-200 bg-emerald-50 text-emerald-700",
     VIEWER: "border-slate-200 bg-slate-50 text-slate-600",
@@ -578,6 +579,9 @@ function EditMemberDialog({
               }}
               className={inputClass}
             >
+              {member.role === "GENERAL_DIRECTOR" && (
+                <option value="GENERAL_DIRECTOR">{roleLabel(member.role)}</option>
+              )}
               {roles.map((option) => (
                 <option key={option.value} value={option.value}>
                   {option.label}

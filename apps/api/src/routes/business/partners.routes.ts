@@ -14,7 +14,7 @@ import {
 } from "@mgl/database";
 import type { Prisma } from "@mgl/database";
 import bcrypt from "bcryptjs";
-import { parseInvestmentAmount, Permission } from "@mgl/types";
+import { hasPlatformPermission, parseInvestmentAmount, Permission } from "@mgl/types";
 import {
   optionalAuth,
   requireAuth,
@@ -2041,11 +2041,12 @@ router.get("/partners/:id", optionalAuth, async (req, res) => {
 
 // ─── HR / Staff endpoints ────────────────────────────────────────────────────
 
-const VALID_STAFF_ROLES = ["OWNER", "ADMIN", "STAFF", "VIEWER"] as const;
+const VALID_STAFF_ROLES = ["OWNER", "GENERAL_DIRECTOR", "ADMIN", "STAFF", "VIEWER"] as const;
 type StaffRole = (typeof VALID_STAFF_ROLES)[number];
 
 const ROLE_LABEL: Record<StaffRole, string> = {
   OWNER: "Эзэмшигч",
+  GENERAL_DIRECTOR: "Ерөнхий захирал",
   ADMIN: "Менежер",
   STAFF: "Ажилтан",
   VIEWER: "Ажиглагч",
@@ -2200,6 +2201,11 @@ router.post(
     const memberRole: StaffRole = VALID_STAFF_ROLES.includes(role as StaffRole)
       ? (role as StaffRole)
       : "STAFF";
+    const actor = (req as express.Request & { user: AuthPayload }).user;
+    if ((memberRole === "GENERAL_DIRECTOR" || memberRole === "OWNER") &&
+        !hasPlatformPermission(actor.role, Permission.MANAGE_ORGANIZATIONS)) {
+      return res.status(403).json({ message: "Удирдлагын эрх оноохын тулд байгууллага удирдах эрх шаардлагатай." });
+    }
 
     try {
       const org = await prisma.organization.findUnique({
@@ -3049,9 +3055,9 @@ router.patch(
       const { id: organizationId, userId } = req.params;
       const { role } = req.body as { role?: string };
 
-      if (!role || !["ADMIN", "STAFF", "VIEWER"].includes(role)) {
+      if (!role || role === "OWNER" || !VALID_STAFF_ROLES.includes(role as StaffRole)) {
         return res.status(400).json({
-          message: "Role нь ADMIN, STAFF эсвэл VIEWER байх ёстой",
+          message: "Ажилтны албан тушаал буруу байна.",
         });
       }
 
@@ -3071,7 +3077,9 @@ router.patch(
           .json({ message: "Role солих хэрэглэгч олдсонгүй" });
       }
 
-      if (target.role === "OWNER" || target.isPrimary) {
+      // A default membership can be an employee in this company. Ownership
+      // transfers have their own endpoint and are identified by role.
+      if (target.role === "OWNER") {
         return res.status(409).json({
           message:
             "Owner эрхийг dropdown-оор солихгүй. Эхлээд өөр user-г Owner болгоно уу.",
@@ -3080,15 +3088,17 @@ router.patch(
 
       const members = await prisma.$transaction(
         async (tx: Prisma.TransactionClient) => {
-          await tx.organizationMember.update({
-            where: { id: target.id },
+          const updated = await tx.organizationMember.updateMany({
+            where: { id: target.id, organizationId, role: target.role, isActive: true, deletedAt: null },
             data: { role: role as StaffRole },
           });
+          if (!updated.count) return null;
 
           return getOrganizationLoginMembers(organizationId, tx);
         },
       );
 
+      if (!members) return res.status(409).json({ message: "Ажилтны эрх өөрчлөгдсөн байна. Жагсаалтыг шинэчилнэ үү." });
       return res.json({ members });
     } catch (error) {
       console.error("change vendor login role error", error);

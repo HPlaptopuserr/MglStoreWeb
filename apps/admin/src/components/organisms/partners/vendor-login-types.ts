@@ -1,4 +1,4 @@
-export type VendorLoginRole = "OWNER" | "ADMIN" | "STAFF" | "VIEWER";
+export type VendorLoginRole = "OWNER" | "GENERAL_DIRECTOR" | "ADMIN" | "STAFF" | "VIEWER";
 
 export type VendorLoginMember = {
   id: string;
@@ -38,10 +38,11 @@ export type PersonalAccountOption = {
 };
 
 export const vendorLoginRoleLabel: Record<VendorLoginRole, string> = {
-  OWNER: "Owner",
+  OWNER: "CEO / Эзэмшигч",
+  GENERAL_DIRECTOR: "Ерөнхий захирал",
   ADMIN: "Менежер",
   STAFF: "Staff",
   VIEWER: "Viewer",
 };
 
-export const assignableVendorLoginRoles = ["ADMIN", "STAFF", "VIEWER"] as const;
+export const assignableVendorLoginRoles = ["GENERAL_DIRECTOR", "ADMIN", "STAFF", "VIEWER"] as const;

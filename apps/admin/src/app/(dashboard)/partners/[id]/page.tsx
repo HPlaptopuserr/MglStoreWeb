@@ -23,6 +23,8 @@ import {
 } from "lucide-react";
 import { API, adminFetch } from "@/lib/api";
 import { PartnerFinancePanel } from "./PartnerFinancePanel";
+import { MonthlyFinancePanel } from "./MonthlyFinancePanel";
+import { useAdminAuth } from "@/lib/admin-auth";
 import { PartnerOperationsPanel } from "@/features/pos-setup/PartnerOperationsPanel";
 import { PartnerContentManager } from "./PartnerContentManager";
 import { MerchantDiagnosticsPanel } from "@/components/organisms/partners/merchant-diagnostics/MerchantDiagnosticsPanel";
@@ -58,7 +60,7 @@ const sections = [
   { key: "content", label: "Вэб контент", icon: Globe },
   { key: "payments", label: "Касс ба төлбөр", icon: Monitor },
   { key: "branches", label: "Салбар", icon: MapPin },
-  { key: "access", label: "Хэрэглэгч ба эрх", icon: Users },
+  { key: "access", label: "Ажилчид ба эрх", icon: Users },
   { key: "management", label: "Багц ба санхүү", icon: Settings2 },
 ] as const;
 function ProfileSectionDeepLink({
@@ -88,6 +90,7 @@ function ProfileSectionDeepLink({
 }
 
 export default function PartnerDetailsPage() {
+  const { isFullAdmin, user } = useAdminAuth();
   const params = useParams();
   const router = useRouter();
   const [partner, setPartner] = useState<PartnerDetails | null>(null);
@@ -95,16 +98,16 @@ export default function PartnerDetailsPage() {
   const [initialGrantOpen, setInitialGrantOpen] = useState(false);
   const [merchantDetailsOpen, setMerchantDetailsOpen] = useState(false);
   const [contentInitialTab, setContentInitialTab] = useState<TabKey>("profile");
-  const [contentDirty, setContentDirty] = useState(false);
+  const [sectionDirty, setSectionDirty] = useState(false);
   const [loadError, setLoadError] = useState("");
   const changeSection = (next: Section, contentTab: TabKey = "profile") => {
     if (section === next) return;
     if (
-      contentDirty &&
+      sectionDirty &&
       !window.confirm("Хадгалаагүй өөрчлөлтөө орхиод өөр хэсэг рүү шилжих үү?")
     )
       return;
-    setContentDirty(false);
+    setSectionDirty(false);
     if (next === "content") setContentInitialTab(contentTab);
     setSection(next);
     const url = new URL(window.location.href);
@@ -262,13 +265,13 @@ export default function PartnerDetailsPage() {
           onSelect={(next, addUser) => {
             if (
               next !== section &&
-              contentDirty &&
+              sectionDirty &&
               !window.confirm(
                 "Хадгалаагүй өөрчлөлтөө орхиод өөр хэсэг рүү шилжих үү?",
               )
             )
               return;
-            setContentDirty(false);
+            setSectionDirty(false);
             setSection(next);
             if (addUser) setInitialGrantOpen(true);
           }}
@@ -283,7 +286,7 @@ export default function PartnerDetailsPage() {
             href="/partners"
             onClick={(event) => {
               if (
-                contentDirty &&
+                sectionDirty &&
                 !window.confirm("Хадгалаагүй өөрчлөлтөө орхиод буцах уу?")
               )
                 event.preventDefault();
@@ -336,7 +339,7 @@ export default function PartnerDetailsPage() {
               href={`/partners/${encodeURIComponent(partner.id)}/pos-setup`}
               onClick={(event) => {
                 if (
-                  contentDirty &&
+                  sectionDirty &&
                   !window.confirm(
                     "Хадгалаагүй өөрчлөлтөө орхиод касс руу шилжих үү?",
                   )
@@ -538,7 +541,7 @@ export default function PartnerDetailsPage() {
             <PartnerContentManager
               initialTab={contentInitialTab}
               partner={partner}
-              onDirtyChange={setContentDirty}
+              onDirtyChange={setSectionDirty}
               onPartnerUpdated={(next) =>
                 setPartner((prev) =>
                   prev
@@ -693,11 +696,11 @@ export default function PartnerDetailsPage() {
               <div className="rounded-2xl border border-slate-200 bg-white p-5">
                 <h2 className="flex items-center gap-2 font-semibold text-slate-900">
                   <ShieldCheck size={18} className="text-indigo-500" />
-                  Хэрэглэгч ба нэвтрэх эрх
+                  Ажилчид ба нэвтрэх эрх
                 </h2>
                 <p className="mt-2 text-sm text-slate-500">
-                  Байгууллагын хэрэглэгч, данс болон нэвтрэх эрхийг энэ хэсгээс
-                  удирдана.
+                  «Удирдах» товчоор ажилтны албан тушаалыг сонгоно. Ерөнхий захирал
+                  болон CEO нь MGL Business апп дээр энэ байгууллагын санхүүгийн тайланг харна.
                 </p>
               </div>
               <VendorLoginAccountsCard
@@ -727,6 +730,9 @@ export default function PartnerDetailsPage() {
                 )
               }
             />
+          )}
+          {section === "management" && (isFullAdmin || user?.role === "FINANCE_ADMIN") && (
+            <MonthlyFinancePanel key={partner.id} organizationId={partner.id} dirty={sectionDirty} onDirtyChange={setSectionDirty} />
           )}
         </section>
       </div>

@@ -541,7 +541,7 @@ export function VendorLoginAccountsCard({
         };
 
         onMembersUpdated(
-          members.length === 0
+          members.length === 0 && newMember.role !== "GENERAL_DIRECTOR"
             ? [{ ...newMember, role: "OWNER", isPrimary: true }]
             : [...members, newMember],
         );
@@ -1016,7 +1016,7 @@ export function VendorLoginAccountsCard({
                                   className="h-8 rounded-lg border border-slate-200 bg-white px-2 text-xs font-black text-slate-900 outline-none transition focus:border-indigo-500 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400"
                                 >
                                   {member.role === "OWNER" && (
-                                    <option value="OWNER">Owner</option>
+                                    <option value="OWNER">{vendorLoginRoleLabel.OWNER}</option>
                                   )}
                                   {assignableVendorLoginRoles.map((role) => (
                                     <option key={role} value={role}>

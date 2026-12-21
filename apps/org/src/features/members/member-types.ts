@@ -1,4 +1,4 @@
-export type MemberRole = "OWNER" | "ADMIN" | "STAFF" | "VIEWER";
+export type MemberRole = "OWNER" | "GENERAL_DIRECTOR" | "ADMIN" | "STAFF" | "VIEWER";
 
 export type MemberCapability =
   | "KITCHEN_CHEF"
@@ -96,6 +96,7 @@ export const CAPABILITY_OPTIONS: Array<{
 ];
 
 export function roleLabel(role: MemberRole) {
+  if (role === "GENERAL_DIRECTOR") return "Ерөнхий захирал";
   return ROLE_OPTIONS.find((option) => option.value === role)?.label || role;
 }
 
