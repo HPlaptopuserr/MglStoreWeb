@@ -1,5 +1,5 @@
 import { cert, getApps, initializeApp } from "firebase-admin/app";
-import { getMessaging } from "firebase-admin/messaging";
+import { getMessaging, type MulticastMessage } from "firebase-admin/messaging";
 import { prisma, type ChatApp } from "@mgl/database";
 
 type ChatPush = {
@@ -12,6 +12,7 @@ type ChatPush = {
   messageType: string;
   content: string;
   isCall: boolean;
+  isGroup?: boolean;
 };
 
 type UserPush = {
@@ -38,10 +39,66 @@ function initializeFirebase(): boolean {
   try {
     initializeApp({ credential: cert(JSON.parse(raw)) });
     return true;
-  } catch (error) {
-    console.error("Firebase Admin initialization failed", error);
+  } catch {
+    console.error("[push] Firebase Admin initialization failed");
     return false;
   }
+}
+
+type AlertPayload = Omit<MulticastMessage, "tokens">;
+
+export function alertPayload(
+  title: string,
+  body: string,
+  data: Record<string, string>,
+  channelId: string,
+): AlertPayload {
+  return {
+    notification: { title: [...title].slice(0, 100).join(""), body: [...body].slice(0, 240).join("") },
+    data,
+    apns: {
+      headers: { "apns-push-type": "alert", "apns-priority": "10" },
+      payload: { aps: { sound: "default", ...(data.conversationId ? { threadId: data.conversationId } : {}) } },
+    },
+    android: {
+      priority: "high",
+      notification: { channelId, sound: "default", priority: "high", visibility: "public" },
+    },
+  };
+}
+
+async function deliverAlerts(tokens: string[], payload: AlertPayload): Promise<number> {
+  if (tokens.length === 0 || !initializeFirebase()) return 0;
+  let accepted = 0;
+  for (let start = 0; start < tokens.length; start += 500) {
+    const batch = tokens.slice(start, start + 500);
+    const result = await getMessaging().sendEachForMulticast({ ...payload, tokens: batch });
+    accepted += result.successCount;
+    const expired: string[] = [];
+    const errors = new Map<string, number>();
+    result.responses.forEach((item, index) => {
+      if (item.success) return;
+      const code = item.error?.code ?? "messaging/unknown-error";
+      errors.set(code, (errors.get(code) ?? 0) + 1);
+      if (code === "messaging/registration-token-not-registered" ||
+          code === "messaging/invalid-registration-token") {
+        expired.push(batch[index]);
+      }
+    });
+    if (errors.size) {
+      console.warn("[push] Firebase delivery errors", Object.fromEntries(errors));
+    }
+    if (expired.length) {
+      await prisma.pushToken.deleteMany({ where: { token: { in: expired } } });
+    }
+  }
+  return accepted;
+}
+
+export function sendDeviceNotificationTest(token: string): Promise<number> {
+  const payload = alertPayload("MGL Business", "Мэдэгдлийн шалгалт",
+    { type: "notification_test", app: "BUSINESS" }, "ceo_service");
+  return deliverAlerts([token], payload);
 }
 
 export async function sendChatPush(input: ChatPush): Promise<void> {
@@ -80,39 +137,18 @@ export async function sendChatPush(input: ChatPush): Promise<void> {
           ? "📎 Файл"
           : input.content;
 
-  const response = await getMessaging().sendEachForMulticast({
-    tokens: registrations.map((item) => item.token),
-    notification: { title, body },
-    data: {
-      type: input.isCall ? "incoming_call" : "chat_message",
-      app: input.app,
-      conversationId: input.conversationId,
-      conversationName: input.conversationName,
-      messageId: input.messageId,
-    },
-    android: {
-      priority: "high",
-      notification: {
-        channelId: input.isCall ? "incoming_calls" : "chat_messages_high_v2",
-        sound: "default",
-        priority: "high",
-        visibility: "public",
-      },
-    },
-  });
-
-  const invalidTokens = response.responses.flatMap((result, index) => {
-    const code = result.error?.code;
-    return code === "messaging/registration-token-not-registered" ||
-      code === "messaging/invalid-registration-token"
-      ? [registrations[index].token]
-      : [];
-  });
-  if (invalidTokens.length > 0) {
-    await prisma.pushToken.deleteMany({
-      where: { token: { in: invalidTokens } },
-    });
-  }
+  const data = {
+    type: input.isCall ? "incoming_call" : "chat_message",
+    app: input.app,
+    conversationId: input.conversationId,
+    conversationName: [...input.conversationName].slice(0, 100).join(""),
+    senderName: [...input.senderName].slice(0, 100).join(""),
+    senderId: input.senderId,
+    ...(input.isGroup === undefined ? {} : { isGroup: String(input.isGroup) }),
+    messageId: input.messageId,
+  };
+  const channelId = input.isCall ? "incoming_calls" : "chat_messages_high_v2";
+  await deliverAlerts(registrations.map((item) => item.token), alertPayload(title, body, data, channelId));
 }
 
 export async function sendPushToUsers(input: UserPush): Promise<number> {
@@ -124,32 +160,6 @@ export async function sendPushToUsers(input: UserPush): Promise<number> {
   });
   if (registrations.length === 0) return 0;
 
-  const response = await getMessaging().sendEachForMulticast({
-    tokens: registrations.map((item) => item.token),
-    notification: { title: input.title, body: input.body },
-    data: input.data,
-    android: {
-      priority: "high",
-      notification: {
-        channelId: "ceo_service",
-        sound: "default",
-        priority: "high",
-        visibility: "public",
-      },
-    },
-  });
-
-  const invalidTokens = response.responses.flatMap((result, index) => {
-    const code = result.error?.code;
-    return code === "messaging/registration-token-not-registered" ||
-      code === "messaging/invalid-registration-token"
-      ? [registrations[index].token]
-      : [];
-  });
-  if (invalidTokens.length > 0) {
-    await prisma.pushToken.deleteMany({
-      where: { token: { in: invalidTokens } },
-    });
-  }
-  return response.successCount;
+  const payload = alertPayload(input.title, input.body, input.data, "ceo_service");
+  return deliverAlerts(registrations.map((item) => item.token), payload);
 }

@@ -7,6 +7,31 @@ import { prisma, type ChatApp } from "@mgl/database";
 import { createDmRouter } from "./dm.routes";
 import type { AuthPayload } from "../../middleware/auth";
 
+test("notification checks only target the signed-in user's registered Business installation", async (t) => {
+  const lookups: unknown[] = [];
+  const db = { pushToken: {
+    findFirst: async (query: { where: unknown }) => { lookups.push(query.where); return null; },
+  } } as unknown as typeof prisma;
+  const app = express();
+  app.use(express.json());
+  app.use("/api", createDmRouter("BUSINESS", db, authenticate));
+  app.use("/api/store", createDmRouter("STORE", db, authenticate));
+  const server = app.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server.close());
+  const root = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const post = (prefix: string, authorization: string) => fetch(root + prefix + "/dm/push-token/test", {
+    method: "POST", headers: { authorization, "content-type": "application/json" },
+    body: JSON.stringify({ token: "other-device" }),
+  });
+  assert.equal((await post("/api", "")).status, 401);
+  assert.equal((await post("/api/store", "test")).status, 404);
+  assert.equal((await post("/api", "test")).status, 404);
+  assert.deepEqual(lookups, [{ token: "other-device", userId: "member", app: "BUSINESS",
+    platform: { in: ["ios", "android"] } }]);
+  assert.equal((await post("/api", "test")).status, 429);
+});
+
 const authenticate: RequestHandler = (req, res, next) => {
   if (req.headers.authorization !== "test") return void res.sendStatus(401);
   (req as Request & { user: AuthPayload }).user = {

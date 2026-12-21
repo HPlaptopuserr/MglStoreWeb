@@ -1,10 +1,12 @@
 import { Router, type Router as ExpressRouter, type Request, type RequestHandler } from "express";
 import multer from "multer";
+import { rateLimit } from "express-rate-limit";
+import { setTimeout as delay } from "node:timers/promises";
 import path from "path";
 import fs from "fs";
 import { prisma as database, type Prisma, type ChatApp } from "@mgl/database";
 import { requireAuth, type AuthPayload } from "../../middleware/auth";
-import { sendChatPush } from "../../services/push-notification.service";
+import { sendChatPush, sendDeviceNotificationTest } from "../../services/push-notification.service";
 
 export function createDmRouter(
   app: ChatApp,
@@ -82,6 +84,7 @@ export function createDmRouter(
         ...input,
         app,
         senderName,
+        isGroup: conversation?.type === "GROUP",
         conversationName:
           conversation?.type === "GROUP" && conversation.name
             ? conversation.name
@@ -122,6 +125,31 @@ export function createDmRouter(
     }
     return res.status(204).send();
   });
+
+  if (app === "BUSINESS") {
+    const testLimit = rateLimit({
+      windowMs: 60_000, limit: 1, standardHeaders: "draft-7", legacyHeaders: false,
+      keyGenerator: (req) => (req as Request & { user: AuthPayload }).user.userId,
+      message: { message: "Мэдэгдлийн шалгалтыг нэг минутын дараа давтана уу" },
+    });
+    router.post("/dm/push-token/test", authenticate, testLimit, async (req, res) => {
+      const { userId } = (req as Request & { user: AuthPayload }).user;
+      const token: unknown = req.body?.token;
+      if (typeof token !== "string" || !token || token.length > 4096) {
+        return res.status(400).json({ message: "Төхөөрөмжийн бүртгэл шаардлагатай" });
+      }
+      // Leave time to lock the screen. Check the owning account immediately before sending.
+      await delay(10_000);
+      const registered = await prisma.pushToken.findFirst({
+        where: { token, userId, app, platform: { in: ["ios", "android"] } },
+        select: { id: true },
+      });
+      if (!registered) return res.status(404).json({ message: "Төхөөрөмж бүртгэгдээгүй байна" });
+      const accepted = await sendDeviceNotificationTest(token);
+      return accepted ? res.sendStatus(204)
+        : res.status(503).json({ message: "Мэдэгдэл дамжуулж чадсангүй" });
+    });
+  }
 
   // ── File upload config ───────────────────────────────────────────────────
   const uploadsDir = path.resolve(__dirname, "../../../uploads/dm");
