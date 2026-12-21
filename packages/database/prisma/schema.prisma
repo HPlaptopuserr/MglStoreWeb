@@ -526,6 +526,8 @@ model BusinessCategory {
 }
 
 model Organization {
+  networkCouponCampaigns NetworkCouponCampaign[]
+  redeemedNetworkCoupons NetworkCouponVoucher[] @relation("CouponRedeemer")
   financeMonths OrganizationFinanceMonth[]
   dailyMealResponses DailyMealResponse[]
   posDeviceEnrollments PosDeviceEnrollment[]
@@ -5106,6 +5108,54 @@ model RestaurantSupplyMonth {
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   @@id([organizationId, month])
+}
+
+model NetworkCouponCampaign {
+  id             String   @id @default(uuid())
+  organizationId String
+  createdById    String
+  requestId      String
+  title          String
+  terms          String
+  validThrough   DateTime? @db.Date
+  createdAt      DateTime @default(now())
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  tiers          NetworkCouponTier[]
+
+  @@unique([organizationId, requestId])
+  @@index([createdAt, id])
+}
+
+model NetworkCouponTier {
+  id          String @id @default(uuid())
+  campaignId  String
+  percent     Int
+  quantity    Int
+  campaign    NetworkCouponCampaign @relation(fields: [campaignId], references: [id], onDelete: Restrict)
+  vouchers    NetworkCouponVoucher[]
+
+  @@unique([campaignId, percent])
+}
+
+model NetworkCouponVoucher {
+  id                       String @id @default(uuid())
+  code                     String @unique
+  tierId                   String
+  ordinal                  Int
+  issueRequestId           String
+  issuedById               String
+  issuedAt                 DateTime @default(now())
+  redeemedAt               DateTime?
+  redeemedById             String?
+  redeemedAtOrganizationId String?
+  redeemRequestId          String?
+  eligibleAmount           Int?
+  discountAmount           Int?
+  tier                     NetworkCouponTier @relation(fields: [tierId], references: [id], onDelete: Restrict)
+  redeemedAtOrganization   Organization? @relation("CouponRedeemer", fields: [redeemedAtOrganizationId], references: [id], onDelete: Restrict)
+
+  @@unique([tierId, ordinal])
+  @@unique([tierId, issueRequestId])
 }
 
 /// Monthly supplementary amounts and employee salary snapshots, in MNT.

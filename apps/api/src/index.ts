@@ -1,4 +1,5 @@
 import { shouldStartBackgroundJobs } from "./config/background-jobs";
+import networkCouponRoutes from "./routes/business/network-coupon.routes";
 import { posServiceObservation } from "./middleware/pos-service-observation";
 import { reconcilePendingPosQrPayments } from "./services/pos-qpay-lifecycle";
 import { reconcileResolvedPosReservations } from "./services/pos-reservation-reconciliation";
@@ -187,6 +188,7 @@ app.use(["/api", "/auth"], restrictKitchenMember);
 app.use("/api", partnerRequestRoutes);
 app.use("/api", associationRoutes);
 app.use("/api", businessDashboardRoutes);
+app.use("/api/business/organizations/:organizationId/coupons", networkCouponRoutes);
 app.use("/api/building", buildingRoutes);
 app.use("/api/soh", sohRoutes);
 app.use("/api", partnerRoutes);
