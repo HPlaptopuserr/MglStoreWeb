@@ -5,6 +5,7 @@ import { SupplyMaterialPicker } from "./SupplyMaterialPicker";
 import {
   useEffect,
   useId,
+  useMemo,
   useRef,
   useState,
   type FormEvent,
@@ -16,6 +17,7 @@ import {
   calculateRecipeCost,
   RECIPE_UNITS,
   compatibleRecipeUnits,
+  priceRecipeFromSupply,
   type ProductRecipeResponse,
   type RecipeSupplyChoice,
   type RecipeKind,
@@ -27,7 +29,6 @@ import {
   newRecipeDraft,
   parseRecipeDraft,
   toRecipeDraft,
-  withSupplyPrices,
   type IngredientDraft,
 } from "./recipe-draft";
 import { RECIPE_TEMPLATES } from "./recipe-templates";
@@ -55,6 +56,10 @@ const money = (value: number | null | undefined) =>
   value == null
     ? "Тооцох боломжгүй"
     : `${new Intl.NumberFormat("mn-MN", { maximumFractionDigits: 2 }).format(value)} ₮`;
+function referencePriceLabel(month: string) {
+  const [year, number] = month.split("-");
+  return `${year} оны ${Number(number)}-р сарын лавлах үнэ`;
+}
 const inputStyle =
   "mt-1 min-h-10 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-950 focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-200 disabled:bg-slate-100";
 
@@ -87,6 +92,10 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
   );
   const [supplyMaterials, setSupplyMaterials] = useState<RecipeSupplyChoice[]>(
     [],
+  );
+  const materialsById = useMemo(
+    () => new Map(supplyMaterials.map((material) => [material.id, material])),
+    [supplyMaterials],
   );
   const [draft, setDraft] = useState(newRecipeDraft);
   const [version, setVersion] = useState(0);
@@ -142,10 +151,11 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
           );
         setSupplyMaterials(data.supply.materials);
         setDraft(
-          withSupplyPrices(
-            data.recipe ? toRecipeDraft(data.recipe) : newRecipeDraft(),
-            data.supply.materials,
-          ),
+          data.recipe
+            ? toRecipeDraft(
+                priceRecipeFromSupply(data.recipe, data.supply.materials),
+              )
+            : newRecipeDraft(),
         );
         setLoaded(true);
         setVersion(data.version);
@@ -195,7 +205,11 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (saving || loading) return;
-    if (draft.ingredients.some((ingredient) => !ingredient.materialId)) {
+    if (
+      draft.ingredients.some(
+        (ingredient) => !materialsById.has(ingredient.materialId ?? ""),
+      )
+    ) {
       setError("Орц бүрийн нэрийг хангамжийн материалаас сонгоно уу.");
       return;
     }
@@ -444,8 +458,8 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
                       />
                     </Label>
                     <p className="pb-2 text-xs text-slate-500">
-                      Хангамжаас нэр, нэгж, сарын дундаж авсан үнийг татна.
-                      Хоолонд орох хэмжээг өөрөө оруулна.
+                      Сонгосон сарын хангамжийн үнээр тооцно. Үнэ бүртгэгдээгүй
+                      орцод өмнөх үнийг хэрэглэж, аль сарынхыг мөрөнд харуулна.
                     </p>
                   </div>
                   {supplyMaterials.length === 0 && (
@@ -453,8 +467,8 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
                       role="status"
                       className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900"
                     >
-                      Энэ сард хангамжийн материал алга. «Түүхий эд материал» хэсэгт
-                      материалаа бүртгэж хадгалаад энд дахин ачаална уу.
+                      Энэ сард хангамжийн материал алга. «Түүхий эд материал»
+                      хэсэгт материалаа бүртгэж хадгалаад энд дахин ачаална уу.
                     </p>
                   )}
                   <p className="text-xs text-slate-500">
@@ -497,9 +511,8 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
                                 fallbackLabel={row.name || undefined}
                                 disabled={saving}
                                 onChange={(materialId) => {
-                                  const material = supplyMaterials.find(
-                                    (item) => item.id === materialId,
-                                  );
+                                  const material =
+                                    materialsById.get(materialId);
                                   if (!material) {
                                     changeRow(row.id, {
                                       materialId: undefined,
@@ -566,8 +579,8 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
                                 className="min-h-11 w-full border-0 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:bg-indigo-50 focus:ring-2 focus:ring-inset focus:ring-indigo-500"
                               >
                                 {RECIPE_UNITS.filter((unit) => {
-                                  const material = supplyMaterials.find(
-                                    (item) => item.id === row.materialId,
+                                  const material = materialsById.get(
+                                    row.materialId ?? "",
                                   );
                                   return (
                                     !material ||
@@ -580,21 +593,10 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
                                 ))}
                               </select>
                             </RecipeCell>
-                            <td className="whitespace-nowrap px-3 py-2 text-right text-xs tabular-nums text-slate-600">
-                              {row.packagePrice.trim() ? (
-                                <>
-                                  {money(Number(row.packagePrice))}
-                                  <span className="mt-1 block text-[10px] text-slate-400">
-                                    / {row.packageQuantity || "—"}{" "}
-                                    {unitNames[row.packageUnit]}
-                                  </span>
-                                </>
-                              ) : (
-                                <span className="text-amber-700">
-                                  Үнэ ороогүй
-                                </span>
-                              )}
-                            </td>
+                            <IngredientPriceCell
+                              row={row}
+                              material={materialsById.get(row.materialId ?? "")}
+                            />
                             <td className="whitespace-nowrap px-3 py-2 text-right text-sm font-semibold tabular-nums">
                               {money(cost?.lineCosts[index])}
                             </td>
@@ -879,6 +881,45 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
       </div>
     </dialog>,
     document.body,
+  );
+}
+
+function IngredientPriceCell({
+  row,
+  material,
+}: {
+  row: IngredientDraft;
+  material?: RecipeSupplyChoice;
+}) {
+  const hasPrice = Boolean(row.packagePrice.trim());
+  const source = material?.priceFromMonth;
+  const usesReference =
+    source &&
+    row.packageUnit === material.unit &&
+    Number(row.packageQuantity) === 1 &&
+    Number(row.packagePrice) === material.unitPrice;
+  return (
+    <td className="whitespace-nowrap px-3 py-2 text-right text-xs tabular-nums text-slate-600">
+      {hasPrice ? (
+        <>
+          {money(Number(row.packagePrice))}
+          <span className="mt-1 block text-[10px] text-slate-500">
+            / {row.packageQuantity || "—"} {unitNames[row.packageUnit]}
+          </span>
+          {usesReference && (
+            <span className="mt-1 block whitespace-normal">
+              {referencePriceLabel(source)}
+            </span>
+          )}
+        </>
+      ) : (
+        <span className="text-amber-700">
+          {row.materialId && !material
+            ? "Энэ сарын материалыг сонгоно уу"
+            : "Үнэ ороогүй"}
+        </span>
+      )}
+    </td>
   );
 }
 

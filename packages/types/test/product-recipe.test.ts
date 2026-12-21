@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   calculateRecipeCost,
   parseProductRecipe,
+  priceRecipeFromSupply,
   type ProductRecipe,
 } from "../src/domain/product-recipe";
 
@@ -46,6 +47,18 @@ test("mass, volume and packaging use matching dimensions and whole-tugrik inputs
   const cost = calculateRecipeCost(recipe());
   assert.deepEqual(cost.lineCosts, [885, 1200, 320]);
   assert.equal(cost.unitCost, 2405);
+});
+
+test("monthly quotes preserve manual ingredients and leave missing or incompatible links unpriced", () => {
+  const saved = recipe();
+  saved.ingredients[0].materialId = "coffee";
+  saved.ingredients[1].materialId = "milk";
+  const quote = priceRecipeFromSupply(saved, [
+    { id: "milk", name: "Milk", unit: "pcs", unitPrice: 0 },
+  ]);
+  assert.deepEqual(calculateRecipeCost(quote).lineCosts, [null, null, 320]);
+  assert.deepEqual(calculateRecipeCost(saved).lineCosts, [885, 1200, 320]);
+  assert.equal(quote.ingredients[0].quantity, 17.7);
 });
 test("batch yield shares ingredient, labor and overhead cost across products", () => {
   const value = recipe();

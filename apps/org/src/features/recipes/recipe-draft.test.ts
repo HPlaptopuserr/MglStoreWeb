@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { calculateRecipeCost } from "@mgl/types";
+import { calculateRecipeCost, priceRecipeFromSupply } from "@mgl/types";
 import {
   newRecipeDraft,
   parseRecipeDraft,
   toRecipeDraft,
-  withSupplyPrices,
 } from "./recipe-draft";
 import { RECIPE_TEMPLATES } from "./recipe-templates";
 
@@ -83,25 +82,31 @@ test("reopening a linked recipe refreshes supply prices without changing serving
     quantity: "200",
     unit: "g",
   });
-  const refreshed = withSupplyPrices(draft, [
+  const stored = parseRecipeDraft(draft);
+  assert.ok(stored.ok);
+  const refreshed = priceRecipeFromSupply(stored.value, [
     { id: "meat", name: "Хонь", unit: "kg", unitPrice: 18000 },
   ]);
-  assert.equal(refreshed.ingredients[0].quantity, "200");
-  const parsed = parseRecipeDraft(refreshed);
+  assert.equal(refreshed.ingredients[0].quantity, 200);
+  const parsed = parseRecipeDraft(toRecipeDraft(refreshed));
   assert.equal(parsed.ok, true);
   if (parsed.ok) assert.equal(calculateRecipeCost(parsed.value).unitCost, 3600);
   const updated = parseRecipeDraft(
-    withSupplyPrices(refreshed, [
-      { id: "meat", name: "Хонь", unit: "kg", unitPrice: 20000 },
-    ]),
+    toRecipeDraft(
+      priceRecipeFromSupply(refreshed, [
+        { id: "meat", name: "Хонь", unit: "kg", unitPrice: 20000 },
+      ]),
+    ),
   );
   assert.equal(updated.ok, true);
   if (updated.ok)
     assert.equal(calculateRecipeCost(updated.value).unitCost, 4000);
   const unknown = parseRecipeDraft(
-    withSupplyPrices(refreshed, [
-      { id: "meat", name: "Хонь", unit: "kg", unitPrice: null },
-    ]),
+    toRecipeDraft(
+      priceRecipeFromSupply(refreshed, [
+        { id: "meat", name: "Хонь", unit: "kg", unitPrice: null },
+      ]),
+    ),
   );
   assert.equal(unknown.ok, true);
   if (unknown.ok)

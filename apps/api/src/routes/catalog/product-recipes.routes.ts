@@ -6,6 +6,7 @@ import {
   isSupplyMonth,
   compatibleRecipeUnits,
   parseProductRecipe,
+  priceRecipeFromSupply,
   calculateRecipeCost,
   type ProductRecipeResponse,
 } from "@mgl/types";
@@ -62,10 +63,13 @@ router.get("/products/:id/recipe", requireAuth, async (req, res) => {
       } satisfies ProductRecipeResponse);
     const parsed = parseProductRecipe(record.data);
     if (!parsed.ok) throw new Error("Stored recipe is invalid");
+    const pricedRecipe = supply
+      ? priceRecipeFromSupply(parsed.value, supply.materials)
+      : parsed.value;
     return res.json({
       ...(supply ? { supply } : {}),
       recipe: parsed.value,
-      cost: calculateRecipeCost(parsed.value),
+      cost: calculateRecipeCost(pricedRecipe),
       version: record.version,
       updatedAt: record.updatedAt.toISOString(),
     } satisfies ProductRecipeResponse);

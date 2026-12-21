@@ -3,7 +3,6 @@ import {
   type ProductRecipe,
   type RecipeKind,
   type RecipeUnit,
-  type RecipeSupplyChoice,
 } from "@mgl/types";
 
 export type IngredientDraft = {
@@ -80,29 +79,3 @@ export const parseRecipeDraft = (draft: RecipeDraft) =>
       packagePrice: row.packagePrice.trim() ? Number(row.packagePrice) : null,
     })),
   });
-
-/** Reprice linked ingredients from saved supply data while preserving recipe quantities. */
-export function withSupplyPrices(
-  draft: RecipeDraft,
-  materials: readonly RecipeSupplyChoice[],
-): RecipeDraft {
-  const byId = new Map(materials.map((material) => [material.id, material]));
-  return {
-    ...draft,
-    ingredients: draft.ingredients.map((ingredient) => {
-      const material = ingredient.materialId
-        ? byId.get(ingredient.materialId)
-        : undefined;
-      return material
-        ? {
-            ...ingredient,
-            name: material.name,
-            packageQuantity: "1",
-            packageUnit: material.unit,
-            packagePrice:
-              material.unitPrice === null ? "" : String(material.unitPrice),
-          }
-        : ingredient;
-    }),
-  };
-}

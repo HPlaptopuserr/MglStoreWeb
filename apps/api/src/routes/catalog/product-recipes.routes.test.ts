@@ -5,7 +5,12 @@ import type { Server } from "node:http";
 import express from "express";
 import jwt from "jsonwebtoken";
 import { prisma, type Prisma } from "@mgl/database";
-import type { ProductRecipe } from "@mgl/types";
+import type {
+  ProductRecipe,
+  ProductRecipeResponse,
+  SupplyMaterial,
+  SupplyMonth,
+} from "@mgl/types";
 import router from "./product-recipes.routes";
 
 let server: Server;
@@ -242,15 +247,14 @@ test("server rejects malformed recipe units and non-positive yields", async () =
 test("recipe choices come from the selected organization's supply month and material links are validated", async () => {
   stub(
     prisma.restaurantSupplyMonth,
-    "findUnique",
+    "findFirst",
     async (input: {
-      where: {
-        organizationId_month: { organizationId: string; month: string };
-      };
+      where: { organizationId: string; month: { lte: string } };
     }) => {
-      assert.equal(input.where.organizationId_month.organizationId, "store");
-      assert.equal(input.where.organizationId_month.month, "2026-11");
+      assert.equal(input.where.organizationId, "store");
+      assert.equal(input.where.month.lte, "2026-11");
       return {
+        month: "2026-11",
         data: {
           materials: [
             {
@@ -312,7 +316,8 @@ test("recipe choices come from the selected organization's supply month and mate
 });
 
 test("opening-stock unit price supplies the recipe cost: 200 g at 18000 per kg costs 3600", async () => {
-  stub(prisma.restaurantSupplyMonth, "findUnique", async () => ({
+  stub(prisma.restaurantSupplyMonth, "findFirst", async () => ({
+    month: "2026-11",
     data: {
       materials: [
         {
@@ -398,5 +403,119 @@ test("saving a recipe classifies an unclassified product as prepared without cha
     200,
   );
   assert.equal(classified, true);
+  assert.equal(costPrice, 999);
+});
+
+test("opening a recipe in December uses November's price until a December price is recorded", async () => {
+  const material: SupplyMaterial = {
+    id: "milk",
+    name: "Milk",
+    unit: "l",
+    openingQuantity: 0,
+    receipts: [],
+    usages: [],
+  };
+  const november = {
+    month: "2025-11",
+    data: {
+      materials: [
+        {
+          ...material,
+          receipts: [
+            {
+              id: "purchase",
+              date: "2025-11-20",
+              quantity: 4,
+              unitPrice: 5000,
+              supplier: "",
+            },
+          ],
+        },
+      ],
+    },
+  };
+  let december: SupplyMonth | null = null;
+  stub(
+    prisma.restaurantSupplyMonth,
+    "findFirst",
+    async (query: {
+      where: { organizationId: string; month: { lte: string } };
+    }) => {
+      assert.equal(query.where.organizationId, "store");
+      const limit = query.where.month.lte;
+      if (december && limit >= "2025-12")
+        return { month: "2025-12", data: december };
+      return november.month <= limit ? november : null;
+    },
+  );
+  stub(
+    prisma.restaurantSupplyMonth,
+    "findMany",
+    async (query: {
+      where: { organizationId: string; month: { lt: string } };
+    }) => {
+      assert.equal(query.where.organizationId, "store");
+      return november.month < query.where.month.lt ? [november] : [];
+    },
+  );
+  const linked = structuredClone(recipe);
+  linked.ingredients[0].materialId = "milk";
+  linked.ingredients[0].packagePrice = null;
+  saved = { data: linked, version: 1, updatedAt: new Date() };
+  const read = async (month: string): Promise<ProductRecipeResponse> => {
+    const response = await fetch(`${base}?supplyMonth=${month}`, { headers });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const next = await read("2025-12");
+  assert.ok(next.supply && next.cost);
+  assert.equal(next.supply.materials.length, 1);
+  assert.equal(next.supply.materials[0].unitPrice, 5000);
+  assert.equal(next.supply.materials[0].priceFromMonth, "2025-11");
+  assert.equal(next.cost.unitCost, 1050);
+  assert.equal(next.recipe?.ingredients[0].packagePrice, null);
+  assert.equal(saved.data.ingredients[0].packagePrice, null);
+  december = { materials: [material] };
+  assert.deepEqual((await read("2025-12")).supply, next.supply);
+  december = {
+    materials: [{ ...material, openingQuantity: 4, openingUnitPrice: 0 }],
+  };
+  const current = await read("2025-12");
+  assert.ok(current.supply && current.cost);
+  assert.equal(current.supply.materials[0].unitPrice, 0);
+  assert.equal(current.supply.materials[0].priceFromMonth, undefined);
+  assert.equal(current.cost.unitCost, 50);
+  december = {
+    materials: [
+      {
+        ...material,
+        openingQuantity: 2,
+        receipts: [
+          {
+            id: "dec-purchase",
+            date: "2025-12-03",
+            quantity: 4,
+            unitPrice: 6000,
+            supplier: "",
+          },
+        ],
+      },
+    ],
+  };
+  const received = await read("2025-12");
+  assert.equal(received.supply?.materials[0].unitPrice, 6000);
+  assert.equal(received.supply?.materials[0].priceFromMonth, "2025-12");
+  assert.equal(received.cost?.unitCost, 1250);
+  december = { materials: [{ ...material, id: "replacement" }] };
+  assert.equal((await read("2025-12")).supply?.materials[0].unitPrice, null);
+  const earlier = await read("2025-10");
+  assert.deepEqual(earlier.supply?.materials, []);
+  assert.equal(earlier.cost?.unitCost, null);
+  december = { materials: [] };
+  const empty = await read("2025-12");
+  assert.ok(empty.supply && empty.cost);
+  assert.deepEqual(empty.supply.materials, []);
+  assert.equal(empty.cost.unitCost, null);
+  assert.equal(writes, 0);
   assert.equal(costPrice, 999);
 });

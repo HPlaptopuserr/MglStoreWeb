@@ -254,12 +254,38 @@ export type RecipeSupplyChoice = {
   name: string;
   unit: "kg" | "l" | "pcs";
   unitPrice: number | null;
+  /** Month of the reference price when a full selected-month cost is unavailable. */
+  priceFromMonth?: string;
 };
+
+export function priceRecipeFromSupply(
+  recipe: ProductRecipe,
+  materials: readonly RecipeSupplyChoice[],
+): ProductRecipe {
+  const byId = new Map(materials.map((material) => [material.id, material]));
+  return {
+    ...recipe,
+    ingredients: recipe.ingredients.map((row) => {
+      if (!row.materialId) return row;
+      const material = byId.get(row.materialId);
+      if (!material || !compatibleRecipeUnits(row.unit, material.unit))
+        return { ...row, packagePrice: null };
+      return {
+        ...row,
+        name: material.name,
+        packageQuantity: 1,
+        packageUnit: material.unit,
+        packagePrice: material.unitPrice,
+      };
+    }),
+  };
+}
+
 export type ProductRecipeResponse = {
   supply?: { month: string; materials: RecipeSupplyChoice[] };
-
   recipe: ProductRecipe | null;
   version: number;
   updatedAt: string | null;
+  /** Cost at the requested supply month, or at saved recipe prices if none was selected. */
   cost: RecipeCost | null;
 };
