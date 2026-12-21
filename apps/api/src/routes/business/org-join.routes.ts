@@ -1,5 +1,5 @@
 import { Router, type Request, type Router as ExpressRouter } from "express";
-import { prisma } from "@mgl/database";
+import { Prisma, prisma } from "@mgl/database";
 import { requireAuth, type AuthPayload } from "../../middleware/auth";
 
 const router: ExpressRouter = Router();
@@ -75,7 +75,7 @@ router.get("/org/search", requireAuth, async (req, res) => {
 // POST /org/join-request — request to join an organization
 // ───────────────────────────────────────────────────────────────────────────
 router.post("/org/join-request", requireAuth, async (req, res) => {
-  const user = (req as any).user as AuthPayload;
+  const user = (req as Request & { user: AuthPayload }).user;
   const { organizationId, message } = req.body as {
     organizationId?: string;
     message?: string;
@@ -103,35 +103,14 @@ router.post("/org/join-request", requireAuth, async (req, res) => {
       return res.status(409).json({ message: "Та энэ байгууллагад аль хэдийн бүртгэлтэй байна" });
     }
 
-    // Check if already has pending request
-    const existingRequest = await prisma.orgJoinRequest.findUnique({
-      where: { userId_organizationId: { userId: user.userId, organizationId } },
-    });
-    if (existingRequest) {
-      if (existingRequest.status === "PENDING") {
-        return res.status(409).json({ message: "Хүсэлт аль хэдийн илгээсэн байна" });
-      }
-      // If previously rejected, allow re-request by updating
-      if (existingRequest.status === "REJECTED") {
-        const updated = await prisma.orgJoinRequest.update({
-          where: { id: existingRequest.id },
-          data: { status: "PENDING", message: message?.trim() || null, rejectedReason: null },
-        });
-        return res.status(201).json({
-          id: updated.id,
-          organizationId,
-          organizationName: org.name,
-          status: "PENDING",
-        });
-      }
-    }
-
-    const joinRequest = await prisma.orgJoinRequest.create({
-      data: {
-        userId: user.userId,
-        organizationId,
-        message: message?.trim() || null,
-      },
+    const applicant = { userId: user.userId, organizationId };
+    const joinRequest = await prisma.$transaction(async (tx) => {
+      // A new application needs its own ID so an old inbox action cannot decide it.
+      await tx.orgJoinRequest.deleteMany({ where: { ...applicant, status: "REJECTED" } });
+      return tx.orgJoinRequest.create({
+        data: { ...applicant, message: message?.trim() || null },
+        select: { id: true },
+      });
     });
 
     return res.status(201).json({
@@ -141,6 +120,9 @@ router.post("/org/join-request", requireAuth, async (req, res) => {
       status: "PENDING",
     });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
+      return res.status(409).json({ message: "Хүсэлт аль хэдийн илгээсэн байна" });
+    }
     console.error("join request error", error);
     return res.status(500).json({ message: "Хүсэлт илгээхэд алдаа гарлаа" });
   }
@@ -150,7 +132,7 @@ router.post("/org/join-request", requireAuth, async (req, res) => {
 // GET /org/join-request/my — get current user's join requests
 // ───────────────────────────────────────────────────────────────────────────
 router.get("/org/join-request/my", requireAuth, async (req, res) => {
-  const user = (req as any).user as AuthPayload;
+  const user = (req as Request & { user: AuthPayload }).user;
 
   try {
     const requests = await prisma.orgJoinRequest.findMany({
@@ -163,7 +145,7 @@ router.get("/org/join-request/my", requireAuth, async (req, res) => {
         rejectedReason: true,
         createdAt: true,
         organization: {
-          select: { id: true, name: true, logoUrl: true, type: true },
+          select: { id: true, name: true, logoUrl: true, type: true, status: true, deletedAt: true },
         },
       },
     });
@@ -172,6 +154,8 @@ router.get("/org/join-request/my", requireAuth, async (req, res) => {
       requests.map((r: (typeof requests)[number]) => ({
         id: r.id,
         status: r.status,
+        canRemove: r.organization.status === "ACTIVE" && !r.organization.deletedAt &&
+          (r.status === "PENDING" || r.status === "REJECTED"),
         message: r.message,
         rejectedReason: r.rejectedReason,
         createdAt: r.createdAt,
@@ -184,6 +168,35 @@ router.get("/org/join-request/my", requireAuth, async (req, res) => {
   } catch (error) {
     console.error("my join requests error", error);
     return res.status(500).json({ message: "Хүсэлтүүд ачаалахад алдаа гарлаа" });
+  }
+});
+
+// ───────────────────────────────────────────────────────────────────────────
+// DELETE /org/join-request/:requestId — withdraw or clear the applicant's own request
+// ───────────────────────────────────────────────────────────────────────────
+router.delete("/org/join-request/:requestId", requireAuth, async (req, res) => {
+  const { userId } = (req as Request & { user: AuthPayload }).user;
+  const status = req.query.status;
+  if (status !== "PENDING" && status !== "REJECTED") {
+    return res.status(400).json({ message: "Хүсэлтийн төлөв буруу байна." });
+  }
+  const applicantRequest = { id: req.params.requestId, userId };
+  try {
+    const removed = await prisma.orgJoinRequest.deleteMany({
+      where: { ...applicantRequest, status, organization: { status: "ACTIVE", deletedAt: null } },
+    });
+    if (!removed.count) {
+      const remaining = await prisma.orgJoinRequest.findFirst({
+        where: applicantRequest, select: { id: true },
+      });
+      if (remaining) {
+        return res.status(409).json({ message: "Хүсэлтийн төлөв өөрчлөгдсөн байна. Жагсаалтаа шинэчилнэ үү." });
+      }
+    }
+    return res.sendStatus(204);
+  } catch (error) {
+    console.error("remove join request error", error);
+    return res.status(500).json({ message: "Хүсэлтийг жагсаалтаас хасаж чадсангүй." });
   }
 });
 
@@ -208,7 +221,7 @@ router.get("/org/join-request/pending", requireAuth, async (req, res) => {
 
   try {
     const requests = await prisma.orgJoinRequest.findMany({
-      where: { organizationId, status: "PENDING" },
+      where: { organizationId, status: "PENDING", organization: { status: "ACTIVE", deletedAt: null } },
       orderBy: { createdAt: "asc" },
       select: {
         id: true,
@@ -248,10 +261,11 @@ router.get("/org/join-request/pending", requireAuth, async (req, res) => {
 router.patch("/org/join-request/:requestId", requireAuth, async (req, res) => {
   const user = (req as Request & { user: AuthPayload }).user;
   const { requestId } = req.params;
-  const { action, role, rejectedReason } = req.body as {
+  const { action, role, rejectedReason, organizationId } = req.body as {
     action: "approve" | "reject";
     role?: string;
     rejectedReason?: string;
+    organizationId?: string;
   };
 
   if (!action || !["approve", "reject"].includes(action)) {
@@ -264,11 +278,8 @@ router.patch("/org/join-request/:requestId", requireAuth, async (req, res) => {
       select: { id: true, userId: true, organizationId: true, status: true },
     });
 
-    if (!joinRequest) {
+    if (!joinRequest || (organizationId !== undefined && joinRequest.organizationId !== organizationId)) {
       return res.status(404).json({ message: "Хүсэлт олдсонгүй" });
-    }
-    if (joinRequest.status !== "PENDING") {
-      return res.status(400).json({ message: "Хүсэлт аль хэдийн шийдвэрлэгдсэн" });
     }
 
     // Verify caller is OWNER or ADMIN
@@ -277,18 +288,26 @@ router.patch("/org/join-request/:requestId", requireAuth, async (req, res) => {
         userId: user.userId,
         organizationId: joinRequest.organizationId,
         isActive: true,
+        deletedAt: null,
         role: { in: ["OWNER", "ADMIN"] },
       },
     });
     if (!membership) {
       return res.status(403).json({ message: "Эрх хүрэхгүй байна" });
     }
+    if (joinRequest.status !== "PENDING") {
+      return res.status(400).json({ message: "Хүсэлт аль хэдийн шийдвэрлэгдсэн" });
+    }
+    const pendingApplication: Prisma.OrgJoinRequestWhereInput = {
+      id: requestId, status: "PENDING", organization: { status: "ACTIVE", deletedAt: null },
+    };
 
     if (action === "reject") {
-      await prisma.orgJoinRequest.update({
-        where: { id: requestId },
+      const rejected = await prisma.orgJoinRequest.updateMany({
+        where: pendingApplication,
         data: { status: "REJECTED", rejectedReason: rejectedReason?.trim() || null },
       });
+      if (!rejected.count) return res.status(409).json({ message: "Хүсэлтийн төлөв өөрчлөгдсөн байна." });
       return res.json({ status: "REJECTED" });
     }
 
@@ -319,10 +338,11 @@ router.patch("/org/join-request/:requestId", requireAuth, async (req, res) => {
     const targetRole = role === "ADMIN" ? "ADMIN" : "STAFF";
 
     const approvedMember = await prisma.$transaction(async (tx) => {
-      await tx.orgJoinRequest.update({
-        where: { id: requestId },
+      const approved = await tx.orgJoinRequest.updateMany({
+        where: pendingApplication,
         data: { status: "APPROVED" },
       });
+      if (!approved.count) return null;
 
       return tx.organizationMember.upsert({
         where: { userId_organizationId: memberKey },
@@ -342,6 +362,7 @@ router.patch("/org/join-request/:requestId", requireAuth, async (req, res) => {
       });
     });
 
+    if (!approvedMember) return res.status(409).json({ message: "Хүсэлтийн төлөв өөрчлөгдсөн байна." });
     return res.json({ status: "APPROVED", role: approvedMember.role });
   } catch (error) {
     console.error("handle join request error", error);

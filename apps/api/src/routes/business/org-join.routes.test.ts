@@ -22,7 +22,13 @@ test("join approval handles existing memberships without duplicate creation", as
   replace(prisma.orgJoinRequest, "findUnique", async () => ({
     id: "request-1", userId: "applicant", organizationId: "org-1", status: requestStatus,
   }));
-  replace(prisma.orgJoinRequest, "update", async () => { approvalWrites++; return {}; });
+  replace(prisma.orgJoinRequest, "updateMany", async (args: Prisma.OrgJoinRequestUpdateManyArgs) => {
+    assert.deepEqual(args.where, {
+      id: "request-1", status: "PENDING", organization: { status: "ACTIVE", deletedAt: null },
+    });
+    approvalWrites++;
+    return { count: 1 };
+  });
   replace(prisma.organizationMember, "findFirst", async () => authorized ? { id: "owner" } : null);
   replace(prisma.organizationMember, "findUnique", async () => existing);
   replace(prisma.organizationMember, "count", async () => memberCount);
