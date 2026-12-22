@@ -1,5 +1,5 @@
 "use client";
-import { printRestaurantMenuQr, restaurantMenuUrl } from "@/lib/restaurant-menu-qr-print";
+import { RestaurantTableQrDialog } from "./RestaurantTableQrDialog";
 import { RestaurantDeliveryOrders } from "./RestaurantDeliveryOrders";
 import { RestaurantDeliveryQrDialog } from "./RestaurantDeliveryQrDialog";
 import { useRestaurantQrFiscalReceipts } from "@/hooks/useRestaurantQrFiscalReceipts";
@@ -97,7 +97,6 @@ import {
   getRestaurantSalesHistory,
   getRestaurantShiftHistory,
   lookupCafeRegularCustomer,
-  ensureRestaurantTableQrToken,
   openRestaurantPosShift,
   payRestaurantCreditSale,
   payRestaurantCreditSalesBulk,
@@ -673,6 +672,8 @@ function RestaurantPosContent() {
   const [selectedTicketId, setSelectedTicketId] = useState("");
   const [tablesLoading, setTablesLoading] = useState(false);
   const [tablesError, setTablesError] = useState("");
+  const tablesRequestId = useRef(0);
+  const activeRegisterId = useRef("");
   const [menuItems, setMenuItems] = useState<MenuItem[]>([]);
   const [menuCategories, setMenuCategories] = useState<
     RestaurantMenuCategory[]
@@ -796,15 +797,7 @@ function RestaurantPosContent() {
   const [newTableLabel, setNewTableLabel] = useState("");
   const [newTableZone, setNewTableZone] = useState("Гол заал");
   const [newTableSeats, setNewTableSeats] = useState("4");
-  const [deliveryQrOpen, setDeliveryQrOpen] = useState(false);
-  const [qrModalOpen, setQrModalOpen] = useState(false);
-  const [qrSelectedTableId, setQrSelectedTableId] = useState("");
-  const [qrTokensByTableId, setQrTokensByTableId] = useState<
-    Record<string, string>
-  >({});
-  const [qrLoadingTableId, setQrLoadingTableId] = useState("");
-  const [qrError, setQrError] = useState("");
-  const qrPrintRef = useRef<HTMLDivElement>(null);
+  const [printQrKind, setPrintQrKind] = useState<"TABLE" | "DELIVERY" | null>(null);
   const ebarimtQrRef = useRef<HTMLDivElement>(null);
   const companyLookupRequestRef = useRef(0);
   const customerDisplayChannelRef = useRef<BroadcastChannel | null>(null);
@@ -1170,7 +1163,6 @@ function RestaurantPosContent() {
 
   const selectedDiningTable =
     diningTables.find((table) => table.id === selectedTableId) ??
-    diningTables[0] ??
     EMPTY_DINING_TABLE;
   const selectedTable = {
     ...selectedDiningTable,
@@ -1187,14 +1179,18 @@ function RestaurantPosContent() {
     ).length,
     0,
   );
-  const qrSelectedTable =
-    diningTables.find((table) => table.id === qrSelectedTableId) ??
-    selectedTable;
-  const qrSelectedToken =
-    (qrSelectedTable.id ? qrTokensByTableId[qrSelectedTable.id] : "") ||
-    qrSelectedTable.qrToken ||
-    "";
-  const qrMenuUrl = restaurantMenuUrl(qrSelectedToken);
+
+  const selectRegister = useCallback((registerId: string) => {
+    if (activeRegisterId.current === registerId) return;
+    activeRegisterId.current = registerId;
+    tablesRequestId.current += 1;
+    setSelectedRegisterId(registerId);
+    setDiningTables([]);
+    setSelectedTableId("");
+    setSelectedTicketId("");
+    setTicketLines([]);
+    setPrintQrKind(null);
+  }, []);
 
   const loadPosSetup = useCallback(async () => {
     setSetupLoading(true);
@@ -1237,7 +1233,7 @@ function RestaurantPosContent() {
       const nextRegister =
         currentShiftRegister ?? savedRegister ?? nextRegisters[0] ?? null;
 
-      setSelectedRegisterId(nextRegister?.id ?? "");
+      selectRegister(nextRegister?.id ?? "");
       if (nextRegister && typeof window !== "undefined") {
         window.localStorage.setItem(REGISTER_STORAGE_KEY, nextRegister.id);
       }
@@ -1257,7 +1253,7 @@ function RestaurantPosContent() {
     } finally {
       setSetupLoading(false);
     }
-  }, []);
+  }, [selectRegister]);
 
   useEffect(() => {
     void loadPosSetup();
@@ -1493,7 +1489,10 @@ function RestaurantPosContent() {
 
   const loadTables = useCallback(
     async (options?: { silent?: boolean; initialize?: boolean }) => {
+      if (activeRegisterId.current !== (selectedRegister?.id ?? "")) return;
+      const requestId = ++tablesRequestId.current;
       if (!selectedRegister?.branchId) {
+        setTablesLoading(false);
         setDiningTables([]);
         setSelectedTableId("");
         setTicketLines([]);
@@ -1507,42 +1506,46 @@ function RestaurantPosContent() {
       try {
         let tables = await getRestaurantDiningTables(selectedRegister.branchId);
         if (options?.initialize && tables.length === 0) {
+          if (activeRegisterId.current !== selectedRegister.id) return;
           await bootstrapRestaurantDiningTables(selectedRegister.branchId);
           tables = await getRestaurantDiningTables(selectedRegister.branchId);
         }
 
+        if (requestId !== tablesRequestId.current) return;
         const mapped = tables.map(mapDiningTable);
         setDiningTables(mapped);
         setSelectedTableId((current) =>
-          mapped.some((table) => table.id === current)
-            ? current
-            : (mapped[0]?.id ?? ""),
+          mapped.some((table) => table.id === current) ? current : "",
         );
       } catch (error) {
+        if (requestId !== tablesRequestId.current) return;
         setTablesError(
           error instanceof Error
             ? error.message
             : "Рестораны ширээ ачаалахад алдаа гарлаа",
         );
       } finally {
-        if (!options?.silent) {
-          setTablesLoading(false);
-        }
+        if (requestId === tablesRequestId.current) setTablesLoading(false);
       }
     },
-    [selectedRegister?.branchId],
+    [selectedRegister],
   );
 
   useEffect(() => {
-    void loadTables();
-  }, [loadTables]);
-
-  useEffect(() => {
-    if (!selectedRegister?.branchId) return;
-    const refreshTimer = window.setInterval(() => {
-      void loadTables({ silent: true });
-    }, 5_000);
-    return () => window.clearInterval(refreshTimer);
+    let active = true;
+    let timer: number;
+    const refresh = async (silent: boolean) => {
+      await loadTables({ silent });
+      if (active && selectedRegister?.branchId) {
+        timer = window.setTimeout(() => void refresh(true), 5_000);
+      }
+    };
+    void refresh(false);
+    return () => {
+      active = false;
+      tablesRequestId.current += 1;
+      window.clearTimeout(timer);
+    };
   }, [loadTables, selectedRegister?.branchId]);
 
   useEffect(() => {
@@ -2415,58 +2418,6 @@ function RestaurantPosContent() {
     }
   };
 
-  const ensureQrTokenForTable = async (table: DiningTable) => {
-    if (!selectedRegister || !table.id) {
-      throw new Error("QR үүсгэхийн тулд POS register болон ширээ сонгоно уу.");
-    }
-    const existingToken = qrTokensByTableId[table.id] || table.qrToken;
-    if (existingToken) return existingToken;
-
-    setQrLoadingTableId(table.id);
-    setQrError("");
-    try {
-      const result = await ensureRestaurantTableQrToken({
-        branchId: selectedRegister.branchId,
-        tableId: table.id,
-      });
-      setQrTokensByTableId((current) => ({
-        ...current,
-        [table.id]: result.qrToken,
-      }));
-      setDiningTables((current) =>
-        current.map((item) =>
-          item.id === table.id ? { ...item, qrToken: result.qrToken } : item,
-        ),
-      );
-      return result.qrToken;
-    } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : "Ширээний QR үүсгэхэд алдаа гарлаа";
-      setQrError(message);
-      throw error;
-    } finally {
-      setQrLoadingTableId("");
-    }
-  };
-
-  const handleOpenQrModal = async () => {
-    const table = selectedTable.id ? selectedTable : diningTables[0];
-    setQrModalOpen(true);
-    setQrSelectedTableId(table?.id ?? "");
-    setQrError("");
-    if (!table?.id) {
-      setQrError("QR үүсгэх ширээ олдсонгүй.");
-      return;
-    }
-    try {
-      await ensureQrTokenForTable(table);
-    } catch {
-      // qrError is set by ensureQrTokenForTable.
-    }
-  };
-
   const openProductManager = () => {
     if (cashierOnly) return;
     setProductManagerOpen(true);
@@ -2598,16 +2549,9 @@ function RestaurantPosContent() {
         zone,
         seats,
       });
+      if (activeRegisterId.current !== selectedRegister.id) return;
       const mapped = mapDiningTable(created);
       setDiningTables((current) => [...current, mapped]);
-      setSelectedTableId(mapped.id);
-      const qrToken = mapped.qrToken;
-      if (qrToken) {
-        setQrTokensByTableId((current) => ({
-          ...current,
-          [mapped.id]: qrToken,
-        }));
-      }
       setNewTableLabel("");
       setNewTableSeats("4");
       setTableManagerNotice(`Ширээ ${mapped.label} нэмэгдлээ.`);
@@ -2637,14 +2581,6 @@ function RestaurantPosContent() {
       setSelectedTableId((current) =>
         current === tableToRemove.id ? "" : current,
       );
-      setQrSelectedTableId((current) =>
-        current === tableToRemove.id ? "" : current,
-      );
-      setQrTokensByTableId((current) => {
-        const next = { ...current };
-        delete next[tableToRemove.id];
-        return next;
-      });
       setTableManagerNotice(`Ширээ ${tableToRemove.label} хасагдлаа.`);
       setNotice(`Ширээ ${tableToRemove.label} хасагдлаа.`);
       setTableToRemove(null);
@@ -2658,32 +2594,6 @@ function RestaurantPosContent() {
     }
   };
 
-  const copyQrMenuUrl = async () => {
-    if (!qrMenuUrl) return;
-    try {
-      await navigator.clipboard.writeText(qrMenuUrl);
-      setNotice(`Ширээ ${qrSelectedTable.label} QR menu link хуулагдлаа.`);
-    } catch {
-      setQrError("Link хуулах боломжгүй байна. Доорх URL-г гараар хуулна уу.");
-    }
-  };
-
-  const printQrMenu = () => {
-    if (!qrMenuUrl) return;
-    const svg = qrPrintRef.current?.querySelector("svg")?.outerHTML;
-    if (!svg) {
-      setQrError("QR бүрэн үүсээгүй байна. Дахин оролдоно уу.");
-      return;
-    }
-    printRestaurantMenuQr({
-      title: `Ширээ ${qrSelectedTable.label}`,
-      heading: qrSelectedTable.label,
-      instruction: "QR уншуулан захиалгаа өгнө үү",
-      url: qrMenuUrl,
-      svg,
-    });
-  };
-
   const handleRegisterChange = (registerId: string) => {
     if (qpayPaymentActive) {
       setCheckoutError("Minu төлбөрийн цонх нээлттэй байна. Эхлээд хаана уу.");
@@ -2695,11 +2605,7 @@ function RestaurantPosContent() {
       );
       return;
     }
-    setDeliveryQrOpen(false);
-    setSelectedRegisterId(registerId);
-    setDiningTables([]);
-    setSelectedTableId("");
-    setTicketLines([]);
+    selectRegister(registerId);
     setCheckoutError("");
     setNotice("");
     setCustomerDisplaySuccess(null);
@@ -2708,9 +2614,6 @@ function RestaurantPosContent() {
     setSelectedCreditBorrowerId("");
     setCreditSearch("");
     setCreditBorrowersError("");
-    setQrSelectedTableId("");
-    setQrTokensByTableId({});
-    setQrError("");
     if (typeof window !== "undefined") {
       window.localStorage.setItem(REGISTER_STORAGE_KEY, registerId);
     }
@@ -4034,23 +3937,24 @@ function RestaurantPosContent() {
                   )}
                 </div>
 
-              <button type="button" disabled={!selectedRegister} onClick={() => setDeliveryQrOpen(true)}
+              <button type="button" disabled={!selectedRegister} onClick={() => setPrintQrKind("DELIVERY")}
                 className="flex min-h-10 items-center gap-2 rounded-lg border border-[#3d484f] bg-[#122131] px-3 py-2 text-xs font-bold text-[#d4e4fa] hover:border-sky-300/60 focus-visible:outline-sky-300 disabled:opacity-40">
                 <QrCode aria-hidden="true" className="h-4 w-4" />Хүргэлтийн QR
               </button>
               {features.restaurantPos && <button
                 type="button"
-                onClick={() => void handleOpenQrModal()}
-                disabled={!selectedRegister || diningTables.length === 0}
+                onClick={() => setPrintQrKind("TABLE")}
+                aria-haspopup="dialog"
+                disabled={!selectedRegister}
                 className="flex min-h-10 items-center gap-2 rounded-lg border border-[#3d484f] bg-[#122131] px-3 py-2 text-xs font-bold text-[#d4e4fa] hover:border-sky-300/60 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300 disabled:opacity-40"
               ><QrCode aria-hidden="true" className="h-4 w-4" />Ширээний QR меню</button>}
               <RestaurantManagementMenu
                 cashierOnly={cashierOnly}
                 shiftOpen={shiftMatchesRegister}
-                qrDisabled={!selectedRegister || diningTables.length === 0}
+                qrDisabled={!selectedRegister}
                 deliveryQrDisabled={!selectedRegister}
-                onDeliveryQr={() => setDeliveryQrOpen(true)}
-                onQr={() => void handleOpenQrModal()}
+                onDeliveryQr={() => setPrintQrKind("DELIVERY")}
+                onQr={() => setPrintQrKind("TABLE")}
                 onCustomerDisplay={openCustomerDisplay}
                 onShiftHistory={() => { setShowShiftHistory(true); setShiftHistoryError(""); }}
                 onSalesHistory={() => { setSalesHistoryOpen(true); setSalesHistoryError(""); }}
@@ -4159,7 +4063,7 @@ function RestaurantPosContent() {
                 <div>
                   <p className="text-xs font-black text-slate-100">Ширээ</p>
                   <p className="text-[10px] font-semibold text-slate-400">
-                    {selectedTable.id ? `Сонгосон: ${selectedTable.label}` : "Шинэ ширээ нэмнэ үү"}
+                    {selectedTable.id ? `Сонгосон: ${selectedTable.label}` : diningTables.length ? "Ширээ сонгоно уу" : "Ширээ сонгоогүй"}
                   </p>
                 </div>
               </div>
@@ -4214,6 +4118,7 @@ function RestaurantPosContent() {
                       key={table.id}
                       type="button"
                       onClick={() => handleTableSelect(table)}
+                      aria-pressed={isSelected}
                       disabled={
                         ticketSaving ||
                         kitchenSubmitting ||
@@ -6239,186 +6144,26 @@ function RestaurantPosContent() {
         </RestaurantDialog>
       ) : null}
 
-      {deliveryQrOpen && selectedRegister && (
+      {printQrKind === "DELIVERY" && selectedRegister && (
         <RestaurantDeliveryQrDialog
           key={selectedRegister.branchId}
           branchId={selectedRegister.branchId}
           branchName={selectedRegister.branch.name}
           organizationName={user.organizations?.find((org) => org.id === selectedRegister.organizationId)?.name || user.organizationName || ""}
-          onClose={() => setDeliveryQrOpen(false)}
+          onClose={() => setPrintQrKind(null)}
         />
       )}
-      {qrModalOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">
-          <div className="grid max-h-[92vh] w-full max-w-5xl grid-cols-[320px_minmax(0,1fr)] overflow-hidden rounded-2xl border border-white/10 bg-[#242735] shadow-2xl max-lg:grid-cols-1">
-            <div className="min-h-0 border-r border-white/10 p-5 max-lg:border-b max-lg:border-r-0">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <p className="text-xs font-black uppercase tracking-wider text-emerald-300">
-                    QR menu
-                  </p>
-                  <h3 className="mt-1 text-2xl font-black text-white">
-                    Сонгосон ширээний QR
-                  </h3>
-                  <p className="mt-2 text-sm font-semibold text-slate-400">
-                    Энэ ширээний нэг QR-г хэвлээд бодит ширээн дээр байрлуулна.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setQrModalOpen(false)}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 text-slate-400 hover:text-white"
-                  aria-label="Хаах"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-
-              <div className="mt-5 max-h-[58vh] space-y-2 overflow-y-auto pr-1 max-lg:max-h-52">
-                {diningTables.map((table) => {
-                  const isActive = table.id === qrSelectedTable.id;
-                  const loadingQr = qrLoadingTableId === table.id;
-                  const hasQr = Boolean(
-                    qrTokensByTableId[table.id] || table.qrToken,
-                  );
-
-                  return (
-                    <button
-                      key={table.id}
-                      type="button"
-                      onClick={() => {
-                        setQrSelectedTableId(table.id);
-                        setQrError("");
-                        void ensureQrTokenForTable(table);
-                      }}
-                      className={`flex w-full items-center justify-between gap-3 rounded-xl border px-3 py-3 text-left transition ${
-                        isActive
-                          ? "border-emerald-300 bg-emerald-300/10 text-white"
-                          : "border-white/10 bg-white/[0.03] text-slate-200 hover:border-emerald-300/50"
-                      }`}
-                    >
-                      <span>
-                        <span className="block text-sm font-black">
-                          Ширээ {table.label}
-                        </span>
-                        <span className="mt-0.5 block text-xs font-semibold text-slate-500">
-                          {table.zone} · {table.seats} суудал
-                        </span>
-                      </span>
-                      {loadingQr ? (
-                        <Loader2 className="h-4 w-4 animate-spin text-emerald-300" />
-                      ) : hasQr ? (
-                        <QrCode className="h-4 w-4 text-emerald-300" />
-                      ) : (
-                        <Plus className="h-4 w-4 text-slate-500" />
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="min-h-0 overflow-y-auto p-6">
-              <div className="rounded-2xl border border-white/10 bg-[#1b1d2b] p-5">
-                <div className="flex items-start justify-between gap-4">
-                  <div>
-                    <p className="text-sm font-semibold text-slate-400">
-                      QR дээрх ширээ
-                    </p>
-                    <h4 className="mt-1 text-3xl font-black text-white">
-                      {qrSelectedTable.id
-                        ? `Ширээ ${qrSelectedTable.label}`
-                        : "Ширээ сонгоно уу"}
-                    </h4>
-                    <p className="mt-2 text-sm font-semibold text-slate-400">
-                      Scan хийхэд энэ ширээний web menu нээгдэнэ.
-                    </p>
-                  </div>
-                  <span className="rounded-xl bg-emerald-300/10 px-3 py-1 text-xs font-black text-emerald-200">
-                    /menu/token
-                  </span>
-                </div>
-
-                <div className="mt-6 grid grid-cols-[260px_minmax(0,1fr)] gap-5 max-md:grid-cols-1">
-                  <div
-                    ref={qrPrintRef}
-                    className="flex min-h-72 flex-col items-center justify-center rounded-2xl bg-white p-5 text-slate-950"
-                  >
-                    {qrMenuUrl ? (
-                      <p className="qr-note mb-4 text-center text-lg font-bold leading-6 text-slate-950">
-                        QR уншуулан захиалгаа өгнө үү
-                      </p>
-                    ) : null}
-                    {qrSelectedTable.id &&
-                    qrLoadingTableId === qrSelectedTable.id ? (
-                      <Loader2 className="h-10 w-10 animate-spin text-slate-400" />
-                    ) : qrMenuUrl ? (
-                      <QrGenerator value={qrMenuUrl} size={220} />
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void ensureQrTokenForTable(qrSelectedTable)
-                        }
-                        disabled={!qrSelectedTable.id}
-                        className="rounded-xl bg-slate-950 px-4 py-3 text-sm font-black text-white disabled:opacity-50"
-                      >
-                        QR үүсгэх
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="min-w-0">
-                    <label className="block">
-                      <span className="text-sm font-bold text-slate-300">
-                        QR menu URL
-                      </span>
-                      <input
-                        value={qrMenuUrl}
-                        readOnly
-                        placeholder="QR token үүсээгүй байна"
-                        className="mt-2 h-12 w-full rounded-lg border border-white/10 bg-[#11131d] px-4 text-sm font-semibold text-slate-100 outline-none"
-                      />
-                    </label>
-
-                    {qrError ? (
-                      <p className="mt-3 rounded-lg border border-rose-300/30 bg-rose-300/10 px-3 py-2 text-xs font-bold leading-5 text-rose-200">
-                        {qrError}
-                      </p>
-                    ) : null}
-
-                    <div className="mt-4 grid grid-cols-2 gap-3">
-                      <button
-                        type="button"
-                        onClick={() => void copyQrMenuUrl()}
-                        disabled={!qrMenuUrl}
-                        className="flex h-12 items-center justify-center gap-2 rounded-lg border border-white/10 text-sm font-black text-slate-100 transition hover:bg-white/5 disabled:cursor-not-allowed disabled:text-slate-600"
-                      >
-                        <QrCode className="h-4 w-4" />
-                        Link хуулах
-                      </button>
-                      <button
-                        type="button"
-                        onClick={printQrMenu}
-                        disabled={!qrMenuUrl}
-                        className="flex h-12 items-center justify-center gap-2 rounded-lg bg-emerald-300 text-sm font-black text-slate-950 transition hover:bg-emerald-200 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
-                      >
-                        <Printer className="h-4 w-4" />
-                        Хэвлэх
-                      </button>
-                    </div>
-
-                    <div className="mt-5 rounded-xl border border-sky-300/20 bg-sky-300/10 p-4 text-sm font-semibold leading-6 text-sky-100">
-                      QR захиалга шууд гал тогооны дэлгэц рүү илгээгдэж, касс
-                      дээр тухайн ширээний active order болж харагдана.
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      {printQrKind === "TABLE" && selectedRegister && (
+        <RestaurantTableQrDialog
+          key={selectedRegister.id}
+          branchId={selectedRegister.branchId}
+          tables={diningTables}
+          loading={tablesLoading}
+          error={tablesError}
+          onDeliveryQr={() => setPrintQrKind("DELIVERY")}
+          onClose={() => setPrintQrKind(null)}
+        />
+      )}
 
       {qpayCheckout ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm">

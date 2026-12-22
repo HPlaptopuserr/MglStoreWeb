@@ -1462,11 +1462,12 @@ export async function removeRestaurantDiningTable(input: {
 export async function ensureRestaurantTableQrToken(input: {
   branchId: string;
   tableId: string;
-}) {
+}, signal?: AbortSignal) {
   const response = await authFetch(
     `${API}/restaurant/pos/tables/${encodeURIComponent(input.tableId)}/qr-token`,
     {
       method: "POST",
+      signal,
       body: JSON.stringify({ branchId: input.branchId }),
     },
   );
