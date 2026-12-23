@@ -45,3 +45,10 @@ test("viewer has no workforce report access by default", () => {
   assert.equal(canViewWorkforceAttendance(context), false);
   assert.equal(canExportWorkforceReports(context), false);
 });
+
+test("general director can read team attendance without management or export grants", () => {
+  const context = { orgRole: "GENERAL_DIRECTOR", capabilities: [] };
+  assert.equal(canViewWorkforceAttendance(context), true);
+  assert.equal(canManageAttendance(context), false);
+  assert.equal(canExportWorkforceReports(context), false);
+});

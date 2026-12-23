@@ -1,4 +1,9 @@
-import { Router, type Router as ExpressRouter } from "express";
+import {
+  Router,
+  type Request,
+  type RequestHandler,
+  type Router as ExpressRouter,
+} from "express";
 import { prisma, Capability, PlatformRole } from "@mgl/database";
 import type { Prisma } from "@mgl/database";
 import bcrypt from "bcryptjs";
@@ -7,7 +12,7 @@ import {
   normalizePhoneNumber,
 } from "../../utils/phone-number";
 import storeEmployeeRoutes from "./store-employees.routes";
-import { Permission } from "@mgl/types";
+import { isFullAdmin, Permission } from "@mgl/types";
 import { requireAuth, type AuthPayload } from "../../middleware/auth";
 import {
   requireOrgPermission,
@@ -150,12 +155,141 @@ async function getCallerOrgRole(
   return membership?.role as OrgRole | null;
 }
 
+/** Read-only staff directory; does not grant VIEW_ORG_DASHBOARD elsewhere. */
+const readBasicStaffDirectory: RequestHandler = async (req, res, next) => {
+  const user = (req as Request & { user: AuthPayload }).user;
+  const organizationId = req.query.organizationId;
+  if (
+    isFullAdmin(user.role) ||
+    typeof organizationId !== "string" ||
+    !organizationId
+  ) {
+    next();
+    return;
+  }
+  try {
+    if (user.organizationId && user.organizationId !== organizationId) {
+      const selected = await prisma.organizationMember.findFirst({
+        where: { userId: user.userId, organizationId: user.organizationId },
+        select: { role: true, capabilities: true },
+      });
+      const selectedReadOnly =
+        selected &&
+        (selected.role === "GENERAL_DIRECTOR" ||
+          (!["OWNER", "ADMIN"].includes(selected.role) &&
+            selected.capabilities.includes("WORKFORCE_ATTENDANCE_VIEW")));
+      if (selectedReadOnly) {
+        res.status(403).json({ message: "Идэвхтэй байгууллагаа сонгоно уу" });
+        return;
+      }
+    }
+    const caller = await prisma.organizationMember.findFirst({
+      where: { userId: user.userId, organizationId },
+      select: {
+        role: true,
+        capabilities: true,
+        isActive: true,
+        deletedAt: true,
+        user: { select: { isActive: true, deletedAt: true } },
+        organization: {
+          select: {
+            status: true,
+            deletedAt: true,
+            businessAttendanceEnabled: true,
+          },
+        },
+      },
+    });
+    if (!caller || caller.role === "OWNER" || caller.role === "ADMIN") {
+      next();
+      return;
+    }
+    const director = caller.role === "GENERAL_DIRECTOR";
+    const attendanceReader = caller.capabilities.includes(
+      "WORKFORCE_ATTENDANCE_VIEW",
+    );
+    if (!director && !attendanceReader) {
+      next();
+      return;
+    }
+    res.set("Cache-Control", "private, no-store");
+    if (
+      user.organizationId !== organizationId ||
+      !caller.isActive ||
+      caller.deletedAt ||
+      !caller.user.isActive ||
+      caller.user.deletedAt ||
+      caller.organization.deletedAt ||
+      caller.organization.status !== "ACTIVE" ||
+      (!director && !caller.organization.businessAttendanceEnabled)
+    ) {
+      res
+        .status(403)
+        .json({ message: "Байгууллагын идэвхтэй харах эрх шаардлагатай" });
+      return;
+    }
+    const members = await prisma.organizationMember.findMany({
+      where: { organizationId, deletedAt: null, user: { deletedAt: null } },
+      orderBy: { createdAt: "asc" },
+      select: {
+        id: true,
+        userId: true,
+        role: true,
+        department: true,
+        isActive: true,
+        createdAt: true,
+        workforceDisplayName: true,
+        workforceProfile: {
+          select: { fullName: true, email: true, phone: true, jobTitle: true },
+        },
+        user: {
+          select: {
+            email: true,
+            profile: {
+              select: { fullName: true, phoneNumber: true, avatarUrl: true },
+            },
+          },
+        },
+      },
+    });
+    res.json(
+      members.map((member) => ({
+        id: member.id,
+        userId: member.userId,
+        fullName:
+          member.workforceDisplayName ||
+          member.workforceProfile?.fullName ||
+          member.user.profile?.fullName ||
+          "",
+        email: member.workforceProfile?.email || member.user.email,
+        phone:
+          member.workforceProfile?.phone ||
+          member.user.profile?.phoneNumber ||
+          null,
+        avatarUrl: member.user.profile?.avatarUrl || null,
+        role: member.role,
+        roleLabel: ROLE_LABEL[member.role] ?? member.role,
+        department: member.department,
+        jobTitle: member.workforceProfile?.jobTitle ?? null,
+        isActive: member.isActive,
+        createdAt: member.createdAt,
+      })),
+    );
+  } catch (error: unknown) {
+    console.error("read basic staff directory error", error);
+    res
+      .status(500)
+      .json({ message: "Ажилтнуудын мэдээллийг ачаалж чадсангүй" });
+  }
+};
+
 // ───────────────────────────────────────────────────────────────────────────
 // GET /org/members?organizationId=xxx — list members of own organization
 // ───────────────────────────────────────────────────────────────────────────
 router.get(
   "/org/members",
   requireAuth,
+  readBasicStaffDirectory,
   requireOrgPermission({ from: "query" }, Permission.VIEW_ORG_DASHBOARD),
   async (req, res) => {
     const organizationId = req.query.organizationId as string;

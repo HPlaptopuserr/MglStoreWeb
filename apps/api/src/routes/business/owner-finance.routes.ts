@@ -38,8 +38,8 @@ async function allowed(
       userId: user.userId,
       isActive: true,
       deletedAt: null,
-      user: { isActive: true },
-      organization: { deletedAt: null },
+      user: { isActive: true, deletedAt: null },
+      organization: { status: "ACTIVE", deletedAt: null },
     },
     select: { role: true },
   });

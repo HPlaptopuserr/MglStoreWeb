@@ -235,6 +235,73 @@ export function ownerFinanceDayRange(date: string) {
   };
   return { from: midnight(0), to: midnight(1) };
 }
+/** Contractual monthly salary basis only; never a posted or annualized cost. */
+async function readContractSalaryFund(
+  tx: Client,
+  organizationId: string,
+  date: string,
+) {
+  const asOf = new Date(`${date}T00:00:00Z`);
+  const members = await tx.organizationMember.findMany({
+    where: {
+      organizationId,
+      isActive: true,
+      deletedAt: null,
+      user: { isActive: true, deletedAt: null },
+      organization: { status: "ACTIVE", deletedAt: null },
+      OR: [{ employmentEndedAt: null }, { employmentEndedAt: { gte: asOf } }],
+    },
+    select: { userId: true },
+  });
+  const contracts = members.length
+    ? await tx.employmentContract.findMany({
+        where: {
+          organizationId,
+          employeeUserId: { in: members.map((member) => member.userId) },
+          state: "ACCEPTED",
+          startsOn: { lte: asOf },
+        },
+        orderBy: [
+          { startsOn: "desc" },
+          { employeeSignedAt: { sort: "desc", nulls: "last" } },
+          { id: "desc" },
+        ],
+        // Pick the latest started contract before checking its end date. An
+        // expired replacement must not revive an older, overlapping contract.
+        distinct: ["employeeUserId"],
+        select: {
+          employeeUserId: true,
+          employeeName: true,
+          endsOn: true,
+          monthlySalary: true,
+        },
+      })
+    : [];
+  const employees = contracts
+    .filter((contract) => !contract.endsOn || contract.endsOn >= asOf)
+    .map((contract) => ({
+      userId: contract.employeeUserId,
+      name: contract.employeeName.trim() || "Ажилтан",
+      monthlySalary: contract.monthlySalary.toFixed(2),
+    }))
+    .sort(
+      (left, right) =>
+        left.name.localeCompare(right.name) ||
+        left.userId.localeCompare(right.userId),
+    );
+  return {
+    asOf: date,
+    employeeCount: employees.length,
+    monthlyBaseSalary: employees
+      .reduce(
+        (sum, employee) => sum.plus(employee.monthlySalary),
+        new Prisma.Decimal(0),
+      )
+      .toFixed(2),
+    employees,
+  };
+}
+
 export async function readOwnerFinance(
   tx: Client,
   organizationId: string,
@@ -243,7 +310,7 @@ export async function readOwnerFinance(
 ) {
   const { from, to } = ownerFinanceDayRange(date);
   // A bounded twelve-month snapshot reuses the existing accounting definitions.
-  const [months, daily, saved] = await Promise.all([
+  const [months, daily, saved, contractSalaryFund] = await Promise.all([
     Promise.all(
       Array.from({ length: 12 }, (_, i) =>
         readOrganizationFinance(
@@ -255,6 +322,7 @@ export async function readOwnerFinance(
     ),
     readFinanceSalesRange(tx, organizationId, { from, to }),
     plan(tx, organizationId, year),
+    readContractSalaryFund(tx, organizationId, date),
   ]);
   const annual = summarizeOwnerYear(months.map((m) => m.report));
   const income = new Prisma.Decimal(daily.pos._sum.grandTotal ?? 0)
@@ -265,6 +333,7 @@ export async function readOwnerFinance(
     organizationId,
     year,
     date,
+    contractSalaryFund,
     version: saved.version,
     plan: saved.data,
     annual: {

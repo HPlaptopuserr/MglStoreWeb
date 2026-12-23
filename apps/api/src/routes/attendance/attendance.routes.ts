@@ -1,4 +1,9 @@
-import { Router, type Response, type Router as ExpressRouter } from "express";
+import {
+  Router,
+  type Request,
+  type Response,
+  type Router as ExpressRouter,
+} from "express";
 import { prisma, type Prisma } from "@mgl/database";
 import { requireAuth, type AuthPayload } from "../../middleware/auth";
 import {
@@ -47,6 +52,7 @@ export async function resolveAttendanceContext(
     userId: user.userId,
     isActive: true,
     deletedAt: null,
+    user: { isActive: true, deletedAt: null },
     organization: { status: "ACTIVE" as const, deletedAt: null },
   };
 
@@ -75,6 +81,31 @@ export async function resolveAttendanceContext(
     capabilities: membership.capabilities,
     enabled: membership.organization.businessAttendanceEnabled,
   };
+}
+
+function validAttendanceReadScope(
+  req: Request,
+  user: AuthPayload,
+  context: AttendanceContext,
+): boolean {
+  if (
+    context.orgRole === "GENERAL_DIRECTOR" &&
+    user.organizationId !== context.organizationId
+  )
+    return false;
+  const requested = req.query.organizationId;
+  return (
+    requested === undefined ||
+    (typeof requested === "string" && requested === context.organizationId)
+  );
+}
+
+function rejectDisabledTeamAttendance(res: Response) {
+  setPosServiceFailureCode(res, "ATTENDANCE_DISABLED");
+  return res.status(403).json({
+    code: "ATTENDANCE_DISABLED",
+    message: "Байгууллагын цаг бүртгэл идэвхгүй байна",
+  });
 }
 
 function rejectAttendanceManagement(res: Response) {
@@ -125,6 +156,7 @@ async function listAttendanceTeamMembers(
         organizationId,
         isActive: true,
         deletedAt: null,
+        user: { deletedAt: null },
       },
       orderBy: [{ department: "asc" }, { createdAt: "asc" }],
       select: {
@@ -150,6 +182,7 @@ async function listAttendanceTeamMembers(
         organizationId,
         isActive: true,
         deletedAt: null,
+        user: { deletedAt: null },
       },
       orderBy: { createdAt: "asc" },
       select: {
@@ -524,22 +557,51 @@ router.get("/attendance/today", requireAuth, async (req, res) => {
 
 // ── GET /attendance/history ──────────────────────────────────────────────────
 router.get("/attendance/history", requireAuth, async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   try {
-    const user = (req as any).user as AuthPayload;
+    const user = (req as Request & { user: AuthPayload }).user;
     const context = await resolveAttendanceContext(user, res);
     if (!context) {
       return res
-        .status(400)
-        .json({ message: "Байгууллага холбогдоогүй байна" });
+        .status(user.organizationId ? 403 : 400)
+        .json({ message: "Байгууллагын идэвхтэй гишүүнчлэл шаардлагатай" });
     }
 
+    if (!validAttendanceReadScope(req, user, context)) {
+      return res
+        .status(403)
+        .json({ message: "Идэвхтэй байгууллагаа сонгоно уу" });
+    }
     const { userId, from, to, limit } = req.query;
-
-    // Managers can view any user; staff can only view their own
-    const targetUserId =
-      userId && canViewWorkforceAttendance(context)
-        ? String(userId)
-        : context.userId;
+    if (userId !== undefined && typeof userId !== "string") {
+      return res.status(400).json({ message: "Ажилтны ID буруу байна" });
+    }
+    const targetUserId = userId || context.userId;
+    if (targetUserId !== context.userId) {
+      if (!canViewWorkforceAttendance(context)) {
+        return res
+          .status(403)
+          .json({ message: "Багийн ирц харах эрх хүрэлцэхгүй" });
+      }
+      if (!context.enabled) return rejectDisabledTeamAttendance(res);
+      // Inactive, non-deleted memberships remain readable for historical records.
+      const target = await prisma.organizationMember.findFirst({
+        where: {
+          organizationId: context.organizationId,
+          userId: targetUserId,
+          deletedAt: null,
+          user: { deletedAt: null },
+        },
+        select: { id: true },
+      });
+      if (!target) {
+        return res
+          .status(403)
+          .json({
+            message: "Ажилтан сонгосон байгууллагад харьяалагдахгүй байна",
+          });
+      }
+    }
 
     const where: Prisma.AttendanceRecordWhereInput = {
       userId: targetUserId,
@@ -577,19 +639,27 @@ router.get("/attendance/history", requireAuth, async (req, res) => {
 
 // ── GET /attendance/team/today ──────────────────────────────────────────────
 router.get("/attendance/team/today", requireAuth, async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   try {
-    const user = (req as any).user as AuthPayload;
+    const user = (req as Request & { user: AuthPayload }).user;
     const context = await resolveAttendanceContext(user, res);
     if (!context) {
       return res
-        .status(400)
-        .json({ message: "Байгууллага холбогдоогүй байна" });
+        .status(user.organizationId ? 403 : 400)
+        .json({ message: "Байгууллагын идэвхтэй гишүүнчлэл шаардлагатай" });
     }
     if (!canViewWorkforceAttendance(context)) {
       return res
         .status(403)
         .json({ message: "Ирцийн самбар харах эрх хүрэлцэхгүй" });
     }
+
+    if (!validAttendanceReadScope(req, user, context)) {
+      return res
+        .status(403)
+        .json({ message: "Идэвхтэй байгууллагаа сонгоно уу" });
+    }
+    if (!context.enabled) return rejectDisabledTeamAttendance(res);
 
     const requestedDate = parseClientDate(req.query.date);
     const today = startOfDay(requestedDate ?? attendanceWallNow());
@@ -676,12 +746,13 @@ router.get("/attendance/team/today", requireAuth, async (req, res) => {
 
 // ── GET /attendance/team/report ─────────────────────────────────────────────
 router.get("/attendance/team/report", requireAuth, async (req, res) => {
+  res.set("Cache-Control", "private, no-store");
   try {
-    const user = (req as any).user as AuthPayload;
+    const user = (req as Request & { user: AuthPayload }).user;
     const context = await resolveAttendanceContext(user, res);
     if (!context) {
       return sendAttendanceError(res, {
-        status: 400,
+        status: user.organizationId ? 403 : 400,
         code: "ATTENDANCE_ORGANIZATION_REQUIRED",
         message: "Ирцийн тайлан гаргах байгууллага тодорхойгүй байна.",
         action: "Байгууллагаа дахин сонгоод тайланг нээнэ үү.",
@@ -696,6 +767,16 @@ router.get("/attendance/team/report", requireAuth, async (req, res) => {
           "Байгууллагын эзэмшигч эсвэл админаас WORKFORCE_ATTENDANCE_VIEW эрх авна уу.",
       });
     }
+
+    if (!validAttendanceReadScope(req, user, context)) {
+      return sendAttendanceError(res, {
+        status: 403,
+        code: "ATTENDANCE_REPORT_FORBIDDEN",
+        message: "Идэвхтэй байгууллагаа сонгоно уу.",
+        action: "Байгууллагаа сонгоод тайланг дахин нээнэ үү.",
+      });
+    }
+    if (!context.enabled) return rejectDisabledTeamAttendance(res);
 
     const page = Math.max(
       1,
@@ -730,6 +811,7 @@ router.get("/attendance/team/report", requireAuth, async (req, res) => {
       organizationId: context.organizationId,
       isActive: true,
       deletedAt: null,
+      user: { deletedAt: null },
       ...(department ? { department } : {}),
       ...(search
         ? {

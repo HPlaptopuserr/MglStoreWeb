@@ -19,6 +19,7 @@ export function canViewWorkforceAttendance(
 ): boolean {
   return (
     canManageAttendance(context) ||
+    context.orgRole === "GENERAL_DIRECTOR" ||
     context.capabilities.includes(WORKFORCE_ATTENDANCE_VIEW)
   );
 }
