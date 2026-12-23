@@ -114,6 +114,90 @@ test(
       const initial = await call();
       assert.equal(initial.status, 200);
       assert.equal(((await initial.json()) as Report).version, 0);
+      // Match the existing monthly-finance read policy without granting edits.
+      await prisma.organizationMember.updateMany({
+        where: { organizationId: org, userId: staff },
+        data: { role: "GENERAL_DIRECTOR" },
+      });
+      const directorRead = await call("GET", undefined, staff);
+      assert.equal(directorRead.status, 200);
+      assert.equal(
+        directorRead.headers.get("Cache-Control"),
+        "private, no-store",
+      );
+      assert.equal(((await directorRead.json()) as Report).organizationId, org);
+      assert.equal(
+        (await call("PATCH", { version: 0, annualTarget: "9000" }, staff))
+          .status,
+        403,
+      );
+      assert.equal(
+        (
+          await call(
+            "PUT",
+            { version: 0, amounts: emptyFinanceAmounts() },
+            staff,
+            org,
+            base + "/months/2026-12",
+          )
+        ).status,
+        403,
+      );
+      assert.equal((await call("GET", undefined, staff, other)).status, 403);
+      assert.equal(
+        (
+          await call(
+            "GET",
+            undefined,
+            staff,
+            other,
+            `http://127.0.0.1:${addr.port}/business/organizations/${other}/owner-finance/2026?date=2026-12-23`,
+          )
+        ).status,
+        403,
+      );
+      const directorToken = jwt.sign(
+        {
+          userId: staff,
+          role: "USER",
+          orgRole: "GENERAL_DIRECTOR",
+          organizationId: org,
+        },
+        process.env.JWT_SECRET || "dev-secret-change-me",
+      );
+      const staleDirectorRead = () =>
+        fetch(base + "?date=2026-12-23", {
+          headers: { Authorization: `Bearer ${directorToken}` },
+        });
+      assert.equal((await staleDirectorRead()).status, 200);
+      await prisma.organizationMember.updateMany({
+        where: { organizationId: org, userId: staff },
+        data: { isActive: false },
+      });
+      assert.equal((await staleDirectorRead()).status, 403);
+      await prisma.organizationMember.updateMany({
+        where: { organizationId: org, userId: staff },
+        data: { isActive: true, role: "ADMIN" },
+      });
+      assert.equal((await staleDirectorRead()).status, 403);
+      await prisma.organizationMember.updateMany({
+        where: { organizationId: org, userId: staff },
+        data: { role: "STAFF" },
+      });
+      assert.equal((await staleDirectorRead()).status, 403);
+      // Rejected director writes did not create a plan or a cost snapshot.
+      assert.equal(
+        await prisma.organizationFinancePlan.count({
+          where: { organizationId: org },
+        }),
+        0,
+      );
+      assert.equal(
+        await prisma.organizationFinanceMonth.count({
+          where: { organizationId: org },
+        }),
+        0,
+      );
       const concurrent = await Promise.all(
         ["100000", "200000"].map((annualTarget) =>
           call("PATCH", { version: 0, annualTarget }),
