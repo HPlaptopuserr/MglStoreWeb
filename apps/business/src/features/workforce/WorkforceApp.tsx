@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { sections, type WorkforceSection } from "./model/navigation";
 import { useWorkforce } from "./hooks/useWorkforce";
+import { ReportRangeControl } from "./reports/ReportRangeControl";
 import { Loading, Empty } from "./components/shared";
 import { OverviewView } from "./views/OverviewView";
 import { WorkReportsView } from "./views/WorkReportsView";
@@ -210,31 +211,13 @@ export function WorkforceApp({ section }: { section: WorkforceSection }) {
             </div>
             {section !== "reports" && (
               <div className="wf-range">
-                <label>
-                  Эхлэх огноо
-                  <input
-                    type="date"
-                    value={range.from}
-                    max={range.to}
-                    onChange={(e) => {
-                      if (e.target.value)
-                        setRange((v) => ({ ...v, from: e.target.value }));
-                    }}
-                  />
-                </label>
-                <span>→</span>
-                <label>
-                  Дуусах огноо
-                  <input
-                    type="date"
-                    value={range.to}
-                    min={range.from}
-                    onChange={(e) => {
-                      if (e.target.value)
-                        setRange((v) => ({ ...v, to: e.target.value }));
-                    }}
-                  />
-                </label>
+                <ReportRangeControl
+                  key={`${range.from}:${range.to}`}
+                  range={range}
+                  today={data?.today ?? range.to}
+                  onChange={setRange}
+                  showPresets={false}
+                />
                 <button
                   onClick={refresh}
                   disabled={loading}

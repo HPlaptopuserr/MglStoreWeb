@@ -89,7 +89,7 @@ export function attendanceDayValue(
         ? text.slice(11)
         : `${text.slice(5, 10).replace("-", "/")} ${text.slice(11)}`;
     };
-    return `${format(row.clockIn)} - ${format(row.clockOut)}`;
+    return `${format(row.clockIn)} - ${row.status === "MISSING_CLOCK_OUT" ? "Явснаа бүртгээгүй" : format(row.clockOut)}`;
   }
   const labels = {
     ABSENT: "Тасалсан",
@@ -100,6 +100,7 @@ export function attendanceDayValue(
     UNSCHEDULED: "Чөлөөт",
     PRESENT: "Ирсэн",
     CLOCKED_OUT: "Явсан",
+    MISSING_CLOCK_OUT: "Явснаа бүртгээгүй",
     LATE: "Хоцорсон",
   };
   return labels[row.status];

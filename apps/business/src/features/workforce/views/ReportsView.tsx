@@ -16,6 +16,7 @@ import { EmployeeReportHeader } from "../reports/EmployeeReportHeader";
 import { ReportRangeControl } from "../reports/ReportRangeControl";
 import { ReportToolbar, ReportDisplayControls } from "../reports/ReportToolbar";
 import { useReportState } from "../reports/useReportState";
+import { RequestCreateDialog } from "../components/RequestCreateDialog";
 export function ReportsView({
   controller,
 }: {
@@ -25,6 +26,7 @@ export function ReportsView({
     { data, range } = controller;
   const [manual, setManual] = useState<ManualAttendanceSelection | null>(null);
   const [choosing, setChoosing] = useState(false);
+  const [correctionId, setCorrectionId] = useState<string | null>(null);
   if (!data) return null;
   const offset = (state.current - 1) * 25;
   const selectedEmployee = data.employees.find(
@@ -63,6 +65,7 @@ export function ReportsView({
               />
             )}
             <ReportRangeControl
+              key={`${range.from}:${range.to}`}
               range={range}
               today={data.today}
               onChange={controller.setRange}
@@ -117,6 +120,17 @@ export function ReportsView({
               <ReportDetailTable
                 rows={state.rows.slice(offset, offset + 25)}
                 employeeView={state.view === "employee"}
+                onCorrection={
+                  data.policy.requestKinds.includes("CORRECTION")
+                    ? (row) => {
+                        const record = data.records.find(
+                          (item) =>
+                            row.recordIds.includes(item.id) && !item.clockOut,
+                        );
+                        if (record) setCorrectionId(record.id);
+                      }
+                    : undefined
+                }
                 timeZone={data.policy.timeZone}
                 onManual={
                   data.session.canManage
@@ -161,6 +175,13 @@ export function ReportsView({
             state.openEmployee(id);
             setChoosing(false);
           }}
+        />
+      )}
+      {correctionId && (
+        <RequestCreateDialog
+          controller={controller}
+          initialRecordId={correctionId}
+          onClose={() => setCorrectionId(null)}
         />
       )}
       {manual && (

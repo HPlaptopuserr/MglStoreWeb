@@ -97,3 +97,13 @@ test("totals carry employee minutes into hours and retain the sum of employee da
   );
   assert.equal(sheet.getCell("BX6").formula, "MOD(SUM(BX4:BX5),60)");
 });
+
+test("missing checkout is explicit in exported calendar cells", () => {
+  assert.equal(
+    attendanceDayValue(
+      { ...row, status: "MISSING_CLOCK_OUT", clockOut: null },
+      "Asia/Ulaanbaatar",
+    ),
+    "08:30 - Явснаа бүртгээгүй",
+  );
+});

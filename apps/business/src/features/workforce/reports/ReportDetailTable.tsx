@@ -4,12 +4,14 @@ export function ReportDetailTable({
   rows,
   timeZone,
   onManual,
+  onCorrection,
   employeeView,
 }: {
   rows: WorkforceRow[];
   timeZone: string;
   employeeView: boolean;
   onManual?: (row: WorkforceRow) => void;
+  onCorrection?: (row: WorkforceRow) => void;
 }) {
   return (
     <div className="wf-table-wrap">
@@ -27,7 +29,7 @@ export function ReportDetailTable({
               "Ажилласан",
               "Хоцролт",
               "Эрт явалт",
-              ...(onManual ? ["Үйлдэл"] : []),
+              ...(onManual || onCorrection ? ["Үйлдэл"] : []),
             ].map((h) => (
               <th key={h}>{h}</th>
             ))}
@@ -65,15 +67,22 @@ export function ReportDetailTable({
                 {minutes(row.lateMinutes)}
               </td>
               <td>{minutes(row.earlyMinutes)}</td>
-              {onManual && (
+              {(onManual || onCorrection) && (
                 <td>
-                  <button
-                    type="button"
-                    onClick={() => onManual(row)}
-                    aria-label={`${row.employeeName}, ${row.date}: гараар цаг бүртгэх`}
-                  >
-                    Цаг бүртгэх
-                  </button>
+                  {onCorrection && row.status === "MISSING_CLOCK_OUT" && (
+                    <button type="button" onClick={() => onCorrection(row)}>
+                      Явсан цаг нөхөх хүсэлт
+                    </button>
+                  )}
+                  {onManual && (
+                    <button
+                      type="button"
+                      onClick={() => onManual(row)}
+                      aria-label={`${row.employeeName}, ${row.date}: гараар цаг бүртгэх`}
+                    >
+                      Цаг бүртгэх
+                    </button>
+                  )}
                 </td>
               )}
             </tr>

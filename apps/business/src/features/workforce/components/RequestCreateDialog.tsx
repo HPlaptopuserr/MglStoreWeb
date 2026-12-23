@@ -2,20 +2,35 @@
 import { useState } from "react";
 import { workforceRequestLabels, type TimeRequestKind } from "@mgl/types";
 import type { WorkforceController } from "../hooks/useWorkforce";
-import { EmployeeSelect, Field, FormDialog, stamp } from "./shared";
+import { Field, FormDialog, stamp } from "./shared";
 export function RequestCreateDialog({
   controller,
   onClose,
+  initialRecordId = "",
 }: {
   controller: WorkforceController;
   onClose: () => void;
+  initialRecordId?: string;
 }) {
   const { data, run, setToast } = controller;
-  const [kind, setKind] = useState<TimeRequestKind>("LEAVE");
+  const [kind, setKind] = useState<TimeRequestKind>(
+    initialRecordId ? "CORRECTION" : (data?.policy.requestKinds[0] ?? "LEAVE"),
+  );
+  const [direction, setDirection] = useState(initialRecordId ? "OUT" : "IN");
+  const [employeeId, setEmployeeId] = useState(
+    () => data?.records.find((r) => r.id === initialRecordId)?.userId ?? "",
+  );
+  const [recordId, setRecordId] = useState(initialRecordId);
   if (!data) return null;
+  const missedDeparture = kind === "CORRECTION" && direction === "OUT";
+  const records = data.records.filter(
+    (r) => r.userId === employeeId && (!missedDeparture || !r.clockOut),
+  );
+  const selectedRecord = records.find((r) => r.id === recordId);
   return (
     <FormDialog
       title="Цагийн хүсэлт бүртгэх"
+      submitLabel="Хүсэлт илгээх"
       onClose={onClose}
       onSubmit={async (f) => {
         await run("requests", "POST", {
@@ -23,7 +38,9 @@ export function RequestCreateDialog({
           kind: f.get("kind"),
           from: f.get("from"),
           to: f.get("to"),
-          note: f.get("note"),
+          note: missedDeparture
+            ? `[${String(f.get("reason") ?? "")}] ${String(f.get("note") ?? "")}`.trim()
+            : f.get("note"),
           direction: f.get("direction"),
           zoneId: f.get("zoneId"),
           recordId: f.get("recordId"),
@@ -32,7 +49,24 @@ export function RequestCreateDialog({
       }}
     >
       <Field label="Ажилтан">
-        <EmployeeSelect employees={data.employees} />
+        <select
+          name="userId"
+          required
+          value={employeeId}
+          onChange={(event) => {
+            setEmployeeId(event.target.value);
+            setRecordId("");
+          }}
+        >
+          <option value="">Ажилтан сонгох</option>
+          {data.employees
+            .filter((e) => e.active)
+            .map((employee) => (
+              <option key={employee.userId} value={employee.userId}>
+                {employee.name}
+              </option>
+            ))}
+        </select>
       </Field>
       <Field label="Хүсэлтийн төрөл">
         <select
@@ -47,51 +81,89 @@ export function RequestCreateDialog({
           ))}
         </select>
       </Field>
-      <div className="wf-form-grid">
-        <Field label="Эхлэх цаг">
+      {missedDeparture ? (
+        <>
           <input
-            type="datetime-local"
+            type="hidden"
             name="from"
-            required
-            defaultValue={`${data.today}T09:00`}
+            value={selectedRecord?.clockIn ?? ""}
           />
-        </Field>
-        <Field label="Дуусах цаг">
-          <input
-            type="datetime-local"
-            name="to"
-            required
-            defaultValue={`${data.today}T18:00`}
-          />
-        </Field>
-      </div>
+          <Field
+            label="Явсан огноо, цаг"
+            hint="Бодитоор явсан цагаа сонгоно. Зөвшөөрсний дараа бүртгэл засагдана."
+          >
+            <input key={recordId} type="datetime-local" name="to" required />
+          </Field>
+        </>
+      ) : (
+        <div className="wf-form-grid">
+          <Field label="Эхлэх цаг">
+            <input
+              type="datetime-local"
+              name="from"
+              required
+              defaultValue={`${data.today}T09:00`}
+            />
+          </Field>
+          <Field label="Дуусах цаг">
+            <input
+              type="datetime-local"
+              name="to"
+              required
+              defaultValue={`${data.today}T18:00`}
+            />
+          </Field>
+        </div>
+      )}
       {["REMOTE", "CORRECTION"].includes(kind) && (
         <>
           <Field label="Бүртгэх чиглэл">
-            <select name="direction">
+            <select
+              name="direction"
+              value={direction}
+              onChange={(event) => {
+                setDirection(event.target.value);
+                setRecordId("");
+              }}
+            >
               <option value="IN">Ирэх</option>
-              <option value="OUT">Явах</option>
+              <option value="OUT">
+                {kind === "CORRECTION"
+                  ? "Явснаа бүртгээгүй / явсан цаг нөхөх"
+                  : "Явах"}
+              </option>
             </select>
           </Field>
-          <Field label="Бүртгэлийн бүс">
-            <select name="zoneId">
-              <option value="">Бүс сонгох</option>
-              {data.zones
-                .filter((z) => z.isActive)
-                .map((z) => (
-                  <option key={z.id} value={z.id}>
-                    {z.name}
-                  </option>
-                ))}
-            </select>
-          </Field>
+          {!missedDeparture && (
+            <Field label="Бүртгэлийн бүс">
+              <select name="zoneId">
+                <option value="">Бүс сонгох</option>
+                {data.zones
+                  .filter((z) => z.isActive)
+                  .map((z) => (
+                    <option key={z.id} value={z.id}>
+                      {z.name}
+                    </option>
+                  ))}
+              </select>
+            </Field>
+          )}
           <Field
             label="Засах бүртгэл"
             hint="Бүртгэл засах үед ажилтан болон огноотой нь тохируулж сонгоно."
           >
-            <select name="recordId">
-              <option value="">Шинэ эсвэл нээлттэй бүртгэл</option>
-              {data.records.map((r) => (
+            <select
+              name="recordId"
+              required={missedDeparture}
+              value={recordId}
+              onChange={(event) => setRecordId(event.target.value)}
+            >
+              <option value="">
+                {missedDeparture
+                  ? "Явсан цаггүй бүртгэлээ сонгох"
+                  : "Шинэ эсвэл нээлттэй бүртгэл"}
+              </option>
+              {records.map((r) => (
                 <option key={r.id} value={r.id}>
                   {data.employees.find((e) => e.userId === r.userId)?.name} ·{" "}
                   {stamp(r.clockIn, data.policy.timeZone)}
@@ -101,15 +173,27 @@ export function RequestCreateDialog({
           </Field>
         </>
       )}
-      {kind === "CORRECTION" && (
+      {missedDeparture && (
+        <Field label="Бүртгэл дутуу болсон шалтгаан">
+          <select name="reason" required defaultValue="">
+            <option value="" disabled>
+              Шалтгаан сонгох
+            </option>
+            <option>Явснаа бүртгэхээ мартсан</option>
+            <option>Техникийн алдаа гарсан</option>
+            <option>Бусад</option>
+          </select>
+        </Field>
+      )}
+      {kind === "CORRECTION" && !missedDeparture && (
         <p className="wf-muted">
           Тухайн өдрийн ирэх цаг бүртгэлтэй, явах цаг хоосон бол ирэх цагийг
           хэвээр үлдээж, хүсэлтэд оруулсан дуусах цагаар гүйцээнэ. Ижил
           хүсэлтийг давхар илгээхгүй.
         </p>
       )}
-      <Field label="Шалтгаан">
-        <textarea name="note" required maxLength={2000} />
+      <Field label={missedDeparture ? "Нэмэлт тайлбар" : "Шалтгаан"}>
+        <textarea name="note" required={!missedDeparture} maxLength={1900} />
       </Field>
     </FormDialog>
   );

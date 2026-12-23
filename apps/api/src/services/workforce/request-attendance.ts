@@ -44,6 +44,7 @@ export async function applyAttendance(
             userId: request.userId,
             organizationId: request.organizationId,
             clockOut: null,
+            ...(request.direction === "OUT" ? { clockIn: { lte: when } } : {}),
           },
           orderBy: { clockIn: "desc" },
         });
@@ -138,6 +139,21 @@ export async function applyAttendance(
       );
     if (when < record.clockIn)
       throw new WorkforceError(400, "Явах цаг ирсэн цагаас өмнө байна");
+    if (+when > Date.now() + 120000)
+      throw new WorkforceError(400, "Явах цаг ирээдүйд байж болохгүй");
+    const conflict = await tx.attendanceRecord.findFirst({
+      where: {
+        organizationId: request.organizationId,
+        userId: request.userId,
+        id: { not: record.id },
+        clockIn: { lt: when, gte: record.clockIn },
+      },
+    });
+    if (conflict)
+      throw new WorkforceError(
+        409,
+        "Сонгосон явах цаг өөр ирцийн бүртгэлтэй давхцаж байна",
+      );
     const updated = await tx.attendanceRecord.update({
       where: { id: record.id },
       data: {

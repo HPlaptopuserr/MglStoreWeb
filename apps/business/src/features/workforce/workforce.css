@@ -396,6 +396,16 @@
 .wf-range button {
   min-height: 39px;
 }
+.wf-range > .wf-report-range {
+  flex: 1;
+}
+.wf .wf-range-error {
+  flex-basis: 100%;
+  margin: 0;
+  color: #fda4af;
+  font-size: 12px;
+  line-height: 1.6;
+}
 .wf-primary {
   background: var(--wf-blue) !important;
   border-color: var(--wf-blue) !important;
@@ -631,6 +641,7 @@
   color: #6be2b9;
 }
 .wf-status-late,
+.wf-status-missing_clock_out,
 .wf-request-pending {
   background: #453723;
   color: #f3c779;

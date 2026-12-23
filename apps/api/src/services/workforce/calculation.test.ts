@@ -270,3 +270,96 @@ test("future shifts remain scheduled instead of missing attendance", () => {
   })[0];
   assert.equal(futureDay.status, "SCHEDULED");
 });
+
+test("unfinished attendance stops at local midnight and stays missing on later days", () => {
+  const records = [record("open", "2026-10-16T09:00Z", null)];
+  const before = calculate({ records, now: "2026-10-16T23:59Z" })[0];
+  assert.equal(before.status, "PRESENT");
+  assert.equal(before.workedMinutes, 839);
+  for (const now of [
+    "2026-10-17T00:00Z",
+    "2026-10-17T15:00Z",
+    "2026-11-01T10:00Z",
+  ]) {
+    const row = calculate({ records, now })[0];
+    assert.equal(row.status, "MISSING_CLOCK_OUT");
+    assert.equal(row.workedMinutes, 840);
+    assert.equal(row.clockOut, null);
+  }
+});
+
+test("missing checkout takes precedence over late status without losing late minutes", () => {
+  const row = calculate({
+    records: [record("late", "2026-10-16T09:20Z", null)],
+    now: "2026-10-17T00:00Z",
+  })[0];
+  assert.equal(row.status, "MISSING_CLOCK_OUT");
+  assert.equal(row.lateMinutes, 15);
+  assert.equal(row.workedMinutes, 820);
+});
+
+test("pending or rejected corrections cannot change missing attendance; approved checkout can", () => {
+  for (const state of ["PENDING", "REJECTED"] as const) {
+    const row = calculate({
+      records: [record("open", "2026-10-16T09:00Z", null)],
+      now: "2026-10-18T00:00Z",
+      requests: [
+        {
+          ...leave("2026-10-16T09:00Z", "2026-10-16T18:00Z"),
+          kind: "CORRECTION",
+          state,
+        },
+      ],
+    })[0];
+    assert.equal(row.status, "MISSING_CLOCK_OUT");
+    assert.equal(row.workedMinutes, 840);
+  }
+  const corrected = calculate({
+    records: [record("open", "2026-10-16T09:00Z", "2026-10-16T18:00Z")],
+    now: "2026-10-18T00:00Z",
+  })[0];
+  assert.equal(corrected.status, "CLOCKED_OUT");
+  assert.equal(corrected.workedMinutes, 480);
+});
+
+test("open overnight shifts stop at midnight but actual overnight departures remain valid", () => {
+  const selectedShift = { ...shift, startMinute: 1200, endMinute: 480 };
+  const row = calculate({
+    selectedShift,
+    records: [record("open", "2026-10-16T20:00Z", null)],
+    now: "2026-10-17T10:00Z",
+  })[0];
+  assert.equal(row.workedMinutes, 240);
+  assert.equal(row.status, "MISSING_CLOCK_OUT");
+});
+
+test("missing checkout cutoff follows Hovd midnight instead of UTC or Ulaanbaatar", () => {
+  const base = {
+    days: ["2026-10-16"],
+    employees: [employee],
+    shifts: [],
+    assignments: [],
+    requests: [],
+    records: [
+      {
+        id: "hovd",
+        userId: employee.userId,
+        clockIn: "2026-10-16T02:00:00Z",
+        clockOut: null,
+      },
+    ],
+    policy: { timeZone: "Asia/Hovd", lateGraceMinutes: 0 },
+  };
+  const before = calculateWorkforce({
+    ...base,
+    now: new Date("2026-10-16T16:59:00Z"),
+  })[0];
+  assert.equal(before.status, "PRESENT");
+  assert.equal(before.workedMinutes, 899);
+  const after = calculateWorkforce({
+    ...base,
+    now: new Date("2026-10-16T17:00:00Z"),
+  })[0];
+  assert.equal(after.status, "MISSING_CLOCK_OUT");
+  assert.equal(after.workedMinutes, 900);
+});

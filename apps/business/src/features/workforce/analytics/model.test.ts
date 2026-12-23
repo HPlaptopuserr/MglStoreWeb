@@ -89,3 +89,12 @@ test("future scheduled days do not inflate missing attendance in weekday charts"
   assert.equal(category(future), "scheduled");
   assert.equal(weekdayDistribution([future])[0]?.total, 0);
 });
+
+test("missing checkout is incomplete attendance rather than a regular working day", () => {
+  assert.equal(
+    category(
+      row({ status: "MISSING_CLOCK_OUT", clockOut: null, workedMinutes: 840 }),
+    ),
+    "pending",
+  );
+});

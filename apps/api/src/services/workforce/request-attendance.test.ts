@@ -192,16 +192,19 @@ test("single-timestamp correction and remote clock-ins remain open", async () =>
 });
 
 test("directional clock-out closes the open record using the requested end time", async () => {
-  stub(
+  const find = stub(
     prisma.attendanceRecord,
     "findFirst",
-    async (_args?: Prisma.AttendanceRecordFindFirstArgs) => record,
+    async (
+      _args?: Prisma.AttendanceRecordFindFirstArgs,
+    ): Promise<typeof record | null> => record,
   );
   const update = stub(
     prisma.attendanceRecord,
     "update",
     async (_args: Prisma.AttendanceRecordUpdateArgs) => record,
   );
+  find.mock.mockImplementationOnce(async () => null, 1);
   await applyAttendance(prisma, { ...request, direction: "OUT" });
   const data = update.mock.calls[0].arguments[0]?.data;
   assert.equal(data?.clockOut, request.to);
@@ -320,6 +323,62 @@ test("an unrelated older open record is never silently closed or shifted to anot
   await assert.rejects(
     applyAttendance(prisma, request),
     (error: unknown) => error instanceof WorkforceError && error.status === 409,
+  );
+  assert.equal(update.mock.callCount(), 0);
+});
+
+test("historical departure approval targets the chosen record and preserves its arrival", async () => {
+  const older = {
+    ...record,
+    id: "older",
+    clockIn: new Date("2026-12-10T01:00:00Z"),
+  };
+  const find = stub(
+    prisma.attendanceRecord,
+    "findFirst",
+    async (_args?: Prisma.AttendanceRecordFindFirstArgs) =>
+      null as typeof record | null,
+  );
+  find.mock.mockImplementationOnce(async () => older, 0);
+  const update = stub(
+    prisma.attendanceRecord,
+    "update",
+    async (_args: Prisma.AttendanceRecordUpdateArgs) => older,
+  );
+  const to = new Date("2026-12-10T10:00:00Z");
+  const result = await applyAttendance(prisma, {
+    ...request,
+    direction: "OUT",
+    recordId: older.id,
+    from: older.clockIn,
+    to,
+  });
+  assert.equal(update.mock.calls[0].arguments[0].where.id, older.id);
+  assert.equal(update.mock.calls[0].arguments[0].data.clockOut, to);
+  assert.equal(update.mock.calls[0].arguments[0].data.clockIn, undefined);
+  assert.equal(update.mock.calls[0].arguments[0].data.totalMinutes, 540);
+  assert.equal(result?.before?.id, older.id);
+});
+
+test("departure approval rejects a time that crosses a later attendance record", async () => {
+  const find = stub(
+    prisma.attendanceRecord,
+    "findFirst",
+    async (_args?: Prisma.AttendanceRecordFindFirstArgs) => record,
+  );
+  find.mock.mockImplementationOnce(async () => ({ ...record, id: "later" }), 1);
+  const update = stub(
+    prisma.attendanceRecord,
+    "update",
+    async (_args: Prisma.AttendanceRecordUpdateArgs) => record,
+  );
+  await assert.rejects(
+    applyAttendance(prisma, {
+      ...request,
+      direction: "OUT",
+      recordId: record.id,
+    }),
+    /давхцаж/,
   );
   assert.equal(update.mock.callCount(), 0);
 });

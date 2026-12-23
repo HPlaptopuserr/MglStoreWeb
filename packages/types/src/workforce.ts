@@ -40,6 +40,7 @@ export type TimeRequestState =
 export type WorkforceStatus =
   | "PRESENT"
   | "CLOCKED_OUT"
+  | "MISSING_CLOCK_OUT"
   | "LATE"
   | "ABSENT"
   | "SCHEDULED"
@@ -273,6 +274,7 @@ export const workforceRequestLabels: Record<TimeRequestKind, string> = {
 export const workforceStatusLabels: Record<WorkforceStatus, string> = {
   PRESENT: "Ирсэн",
   CLOCKED_OUT: "Явсан",
+  MISSING_CLOCK_OUT: "Явснаа бүртгээгүй",
   LATE: "Хоцорсон",
   ABSENT: "Тасалсан",
   UNRECORDED: "Бүртгэлгүй",

@@ -16,7 +16,8 @@ export function category(row: WorkforceRow): AttendanceCategory {
   if (row.status === "ABSENT") return "absent";
   if (row.status === "DAY_OFF" || row.status === "UNSCHEDULED") return "off";
   if (row.status === "SCHEDULED") return "scheduled";
-  if (row.status === "UNRECORDED") return "pending";
+  if (row.status === "UNRECORDED" || row.status === "MISSING_CLOCK_OUT")
+    return "pending";
   if (
     row.clockOut &&
     row.plannedMinutes > 0 &&

@@ -28,6 +28,36 @@ export function useWorkforce() {
     [revision, setRevision] = useState(0),
     [toast, setToast] = useState("");
   const refresh = useCallback(() => setRevision((v) => v + 1), []);
+  const timeZone = data?.policy.timeZone ?? "Asia/Ulaanbaatar";
+  useEffect(() => {
+    const formatter = new Intl.DateTimeFormat("en-CA", {
+      timeZone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    });
+    let day = formatter.format(new Date());
+    let timer: ReturnType<typeof setTimeout>;
+    const checkDay = () => {
+      const next = formatter.format(new Date());
+      if (next !== day) {
+        day = next;
+        refresh();
+      }
+    };
+    const tick = () => {
+      checkDay();
+      timer = setTimeout(tick, 60_000 - (Date.now() % 60_000) + 10);
+    };
+    timer = setTimeout(tick, 60_000 - (Date.now() % 60_000) + 10);
+    window.addEventListener("focus", checkDay);
+    document.addEventListener("visibilitychange", checkDay);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("focus", checkDay);
+      document.removeEventListener("visibilitychange", checkDay);
+    };
+  }, [timeZone, refresh]);
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);

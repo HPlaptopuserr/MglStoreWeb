@@ -43,12 +43,14 @@ export async function couponScope(
       403,
       "Идэвхтэй байгууллагын гишүүн байх шаардлагатай.",
     );
-  const canManage = member.role === "OWNER" || member.role === "ADMIN";
+  const canManage = ["OWNER", "GENERAL_DIRECTOR", "ADMIN"].includes(
+    member.role,
+  );
   const canRedeem = member.role !== "VIEWER";
   if (access === "manage" && !canManage)
     throw new CouponError(
       403,
-      "Купон үүсгэх, олгох эрх эзэн болон менежерт байна.",
+      "Купон үүсгэх, олгох эрх менежер болон түүнээс дээш албан тушаалтай хэрэглэгчид байна.",
     );
   if (access === "redeem" && !canRedeem)
     throw new CouponError(403, "Купон баталгаажуулах эрхгүй байна.");

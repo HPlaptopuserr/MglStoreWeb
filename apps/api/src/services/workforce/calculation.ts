@@ -218,6 +218,16 @@ export function calculateWorkforce(input: {
             : localRecordDays.get(r.id) === date),
       );
       records.forEach((r) => consumed.add(r.id));
+      // An unfinished record stops accruing at midnight in the organization's
+      // timezone. Keep clockOut null: only an actual checkout or approved
+      // correction can establish when the employee left.
+      const cutoff = (recordId: string) =>
+        instant(
+          +new Date(`${localRecordDays.get(recordId)}T00:00:00Z`) + 86_400_000,
+        );
+      const missingClockOut = records.some(
+        (r) => !r.clockOut && +input.now >= cutoff(r.id),
+      );
       const intervals = records.map(
         (r) =>
           [
@@ -225,7 +235,7 @@ export function calculateWorkforce(input: {
             Math.max(
               +new Date(r.clockIn),
               Math.min(
-                r.clockOut ? +new Date(r.clockOut) : +input.now,
+                r.clockOut ? +new Date(r.clockOut) : cutoff(r.id),
                 +input.now,
               ),
             ),
@@ -356,11 +366,13 @@ export function calculateWorkforce(input: {
             : calendarAssignment
               ? "DAY_OFF"
               : "UNSCHEDULED"
-        : lateMinutes > 0
-          ? "LATE"
-          : allClosed
-            ? "CLOCKED_OUT"
-            : "PRESENT";
+        : missingClockOut
+          ? "MISSING_CLOCK_OUT"
+          : lateMinutes > 0
+            ? "LATE"
+            : allClosed
+              ? "CLOCKED_OUT"
+              : "PRESENT";
       rows.push({
         id: `${employee.userId}:${date}`,
         date,
