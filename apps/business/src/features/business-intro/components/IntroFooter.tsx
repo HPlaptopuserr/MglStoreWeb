@@ -14,6 +14,8 @@ export function IntroFooter() {
         </div>
         <nav aria-label="Үйлчилгээний холбоос">
           <strong>ҮЙЛЧИЛГЭЭНҮҮД</strong>
+          <Link href="/office">Ажлын орчин ↗</Link>
+          <a href="https://mglbusiness.mn/officemail">OfficeMail ↗</a>
           <Link href="/attendance">Цаг удирдлага ↗</Link>
           <a href="#services">Бүх үйлчилгээ</a>
           <Link href="/building">Барилгын төслүүд ↗</Link>
@@ -31,9 +33,7 @@ export function IntroFooter() {
         </div>
       </div>
       <div className="footer-bottom">
-        <span>
-          © 2026 MGL BMBCH DIGITAL LLC. Зохиогчийн эрх хамгаалагдсан.
-        </span>
+        <span>© 2026 MGL BMBCH DIGITAL LLC. Зохиогчийн эрх хамгаалагдсан.</span>
         <span>Бизнесийн өдөр тутмын ажил. Нэг апп дотор.</span>
       </div>
     </footer>

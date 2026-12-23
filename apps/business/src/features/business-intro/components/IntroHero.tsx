@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ArrowDown, ArrowUpRight } from "lucide-react";
+import { ArrowUpRight, Clock3, Mail } from "lucide-react";
 import { WorkspacePreview } from "./WorkspacePreview";
 
 export function IntroHero() {
@@ -22,11 +22,19 @@ export function IntroHero() {
         </p>
         <div className="intro-actions">
           <Link href="/attendance" className="intro-button">
-            Цаг удирдлага руу <ArrowUpRight size={17} aria-hidden="true" />
+            <Clock3 size={18} aria-hidden="true" /> Цаг бүртгэл
+            <ArrowUpRight size={17} aria-hidden="true" />
           </Link>
-          <a href="#services" className="intro-text-link">
-            Үйлчилгээнүүд <ArrowDown size={16} aria-hidden="true" />
+          <a
+            href="https://mglbusiness.mn/officemail"
+            className="intro-button intro-button-secondary"
+          >
+            <Mail size={18} aria-hidden="true" /> Office Mail
+            <ArrowUpRight size={17} aria-hidden="true" />
           </a>
+          <Link href="/office" className="intro-button intro-button-secondary">
+            Ажлын орчин <ArrowUpRight size={17} aria-hidden="true" />
+          </Link>
         </div>
         <ul className="hero-highlights">
           <li>

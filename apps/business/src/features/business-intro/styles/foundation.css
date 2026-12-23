@@ -76,6 +76,20 @@
   color: #c5c5d7;
   font-weight: 600;
 }
+.intro-header-actions {
+  display: flex;
+  gap: 10px;
+  flex-shrink: 0;
+}
+@media (max-width: 760px) {
+  .intro-header-actions {
+    width: 100%;
+  }
+  .intro-header-actions .intro-button {
+    flex: 1;
+    margin-left: 0;
+  }
+}
 .intro-header nav a:hover,
 .intro-footer a:hover {
   color: var(--accent);
