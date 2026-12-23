@@ -2,8 +2,10 @@ import type { RegisterConfig } from "@mgl/types";
 import { Download, Usb } from "lucide-react";
 import { effectiveCardProvider } from "../utils/card-register-provider";
 
-// This Windows release passed packaging, runtime and checksum verification.
+// Versioned local update: preserve installed pairing and payment evidence.
 export const USB_BRIDGE_INSTALLER_URL: string | null =
+  "/downloads/mgl-pos-bridge-update-20261223.zip";
+const FIRST_INSTALL_URL =
   "https://github.com/HPlaptopuserr/MglStoreWeb/releases/download/pax-a35-bridge-20261129-recovery/MGL-POS-Bridge-android-pgw-Installer.exe";
 
 type UsbBridgeDownloadSectionProps = {
@@ -59,20 +61,21 @@ export function UsbBridgeDownloadSection({
             Касс: {register.label || register.name}
           </p>
           <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm text-slate-600">
-            <li>Кассын Windows компьютер дээр суулгагчийг татаж ажиллуулна.</li>
-            <li>
-              Анх суулгаж байгаа бол админаас өгсөн холбох линкийг оруулна.
-            </li>
-            <li>Картын төхөөрөмжөө USB кабелиар холбоод POS дээр төлөвийг шалгана.</li>
+            <li>Кассын Windows компьютер дээр ZIP-ээ татаж, бүх файлыг задлана.</li>
+            <li><strong>apply-fix.cmd</strong> файлыг ажиллуулж Bridge-ээ шинэчилнэ.</li>
+            <li>Картын төхөөрөмжөө USB кабелиар холбоод кассын хуудсаа шинэчилнэ.</li>
           </ol>
+          <p className="mt-3 text-xs font-semibold text-blue-800">Шинэчлэлт: 2026.12.23 · Хуучин төлбөрийн бүртгэл хадгалагдана.</p>
+          <p className="mt-2 text-xs text-slate-600">Bridge огт суугаагүй бол <a href={FIRST_INSTALL_URL} className="font-semibold text-blue-700 underline">анхны суулгагчийг</a> ажиллуулаад дээрх шинэчлэлтийг суулгана.</p>
         </div>
         <a
           href={installerUrl}
+          download
           className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
         >
           <Download aria-hidden="true" className="h-4 w-4" />
           Bridge татах
-          <span className="sr-only"> — Windows суулгагч</span>
+          <span className="sr-only"> — Windows Bridge шинэчлэлт ZIP</span>
         </a>
       </div>
     </section>

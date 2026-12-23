@@ -48,12 +48,15 @@ function render(
   );
 }
 
-test("an enabled USB till renders the Windows installer and installation steps without device credentials", () => {
+test("an enabled USB till downloads the current local update with clear extraction steps", () => {
   assert.ok(installerUrl);
   const html = render([usbRegister]);
   assert.match(html, /Bridge татах/);
   assert.match(html, /Касс 1/);
   assert.match(html, /Windows компьютер/);
+  assert.match(html, /apply-fix.cmd/);
+  assert.match(html, /2026.12.23/);
+  assert.equal(installerUrl, "/downloads/mgl-pos-bridge-update-20261223.zip");
   assert.match(html, /USB кабелиар/);
   assert.ok(html.includes(`href="${installerUrl}"`));
   assert.doesNotMatch(
