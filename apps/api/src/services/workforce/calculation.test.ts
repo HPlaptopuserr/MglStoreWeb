@@ -363,3 +363,71 @@ test("missing checkout cutoff follows Hovd midnight instead of UTC or Ulaanbaata
   assert.equal(after.status, "MISSING_CLOCK_OUT");
   assert.equal(after.workedMinutes, 900);
 });
+
+test("22:15 checkout is preserved and only approved closed outside-shift time is overtime", () => {
+  const result = calculate({
+    records: [record("late-out", "2026-10-16T09:00Z", "2026-10-16T22:15Z")],
+    requests: [
+      { ...leave("2026-10-16T18:00Z", "2026-10-16T20:00Z"), kind: "OVERTIME" },
+    ],
+    now: "2026-10-17T10:00Z",
+  })[0];
+  assert.equal(result.overtimeMinutes, 255);
+  assert.equal(result.approvedOvertimeMinutes, 120);
+  assert.equal(
+    result.clockOut,
+    record("out", "2026-10-16T09:00Z", "2026-10-16T22:15Z").clockOut,
+  );
+});
+
+test("late arrivals and approved leave cannot hide or fabricate overtime", () => {
+  assert.equal(
+    calculate({
+      records: [record("late", "2026-10-16T10:00Z", "2026-10-16T19:00Z")],
+    })[0].overtimeMinutes,
+    60,
+  );
+  assert.equal(
+    calculate({
+      records: [record("day", "2026-10-16T09:00Z", "2026-10-16T18:00Z")],
+      requests: [leave("2026-10-16T09:00Z", "2026-10-16T12:00Z")],
+    })[0].overtimeMinutes,
+    0,
+  );
+});
+
+test("open records never earn approved overtime even after midnight", () => {
+  for (const now of ["2026-10-16T21:00Z", "2026-10-17T10:00Z"]) {
+    const row = calculate({
+      records: [record("open", "2026-10-16T09:00Z", null)],
+      requests: [
+        {
+          ...leave("2026-10-16T18:00Z", "2026-10-16T22:00Z"),
+          kind: "OVERTIME",
+        },
+      ],
+      now,
+    })[0];
+    assert.equal(row.approvedOvertimeMinutes, 0);
+    assert.equal(row.overtimeMinutes, 0);
+  }
+});
+
+test("a separate post-shift record is attributed once and overlapping approvals never double count", () => {
+  const result = calculate({
+    days: ["2026-10-16", "2026-10-17"],
+    now: "2026-10-18T10:00Z",
+    records: [
+      record("regular", "2026-10-16T09:00Z", "2026-10-16T18:00Z"),
+      record("extra", "2026-10-16T19:00Z", "2026-10-16T22:00Z"),
+    ],
+    requests: [
+      { ...leave("2026-10-16T19:00Z", "2026-10-16T21:00Z"), kind: "OVERTIME" },
+      { ...leave("2026-10-16T20:00Z", "2026-10-16T22:00Z"), kind: "OVERTIME" },
+    ],
+  });
+  assert.deepEqual(result[0].recordIds, ["regular", "extra"]);
+  assert.equal(result[0].overtimeMinutes, 180);
+  assert.equal(result[0].approvedOvertimeMinutes, 180);
+  assert.equal(result[1].recordIds.length, 0);
+});

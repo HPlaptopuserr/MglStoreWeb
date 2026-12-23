@@ -7,18 +7,27 @@ export function RequestCreateDialog({
   controller,
   onClose,
   initialRecordId = "",
+  initialOvertime,
 }: {
   controller: WorkforceController;
   onClose: () => void;
   initialRecordId?: string;
+  initialOvertime?: { userId: string; from: string; to: string };
 }) {
   const { data, run, setToast } = controller;
   const [kind, setKind] = useState<TimeRequestKind>(
-    initialRecordId ? "CORRECTION" : (data?.policy.requestKinds[0] ?? "LEAVE"),
+    initialOvertime
+      ? "OVERTIME"
+      : initialRecordId
+        ? "CORRECTION"
+        : (data?.policy.requestKinds[0] ?? "LEAVE"),
   );
   const [direction, setDirection] = useState(initialRecordId ? "OUT" : "IN");
   const [employeeId, setEmployeeId] = useState(
-    () => data?.records.find((r) => r.id === initialRecordId)?.userId ?? "",
+    () =>
+      initialOvertime?.userId ??
+      data?.records.find((r) => r.id === initialRecordId)?.userId ??
+      "",
   );
   const [recordId, setRecordId] = useState(initialRecordId);
   if (!data) return null;
@@ -102,7 +111,14 @@ export function RequestCreateDialog({
               type="datetime-local"
               name="from"
               required
-              defaultValue={`${data.today}T09:00`}
+              defaultValue={
+                initialOvertime
+                  ? stamp(initialOvertime.from, data.policy.timeZone).replace(
+                      " ",
+                      "T",
+                    )
+                  : `${data.today}T09:00`
+              }
             />
           </Field>
           <Field label="Дуусах цаг">
@@ -110,7 +126,14 @@ export function RequestCreateDialog({
               type="datetime-local"
               name="to"
               required
-              defaultValue={`${data.today}T18:00`}
+              defaultValue={
+                initialOvertime
+                  ? stamp(initialOvertime.to, data.policy.timeZone).replace(
+                      " ",
+                      "T",
+                    )
+                  : `${data.today}T18:00`
+              }
             />
           </Field>
         </div>
@@ -184,6 +207,13 @@ export function RequestCreateDialog({
             <option>Бусад</option>
           </select>
         </Field>
+      )}
+      {kind === "OVERTIME" && (
+        <p className="wf-muted">
+          Үндсэн ирцийн явсан цагаа бүртгэнэ. Удирдлагын зөвшөөрөл болон
+          бодитоор ажиллаж дууссан бүртгэл давхцсан хугацааг илүү цагт тооцно.
+          Явснаа бүртгэхээ мартсан бол эхлээд цаг засварын хүсэлт илгээнэ үү.
+        </p>
       )}
       {kind === "CORRECTION" && !missedDeparture && (
         <p className="wf-muted">

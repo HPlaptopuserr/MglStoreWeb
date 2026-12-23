@@ -105,12 +105,12 @@ export function requestPeers(
         if (!groups.has(link.organizationId))
           groups.set(link.organizationId, link.groupId);
       const match = { contains: search, mode: "insensitive" } as const;
-      const rows = await db.organizationMember.findMany({
+      const people = await db.organizationMember.findMany({
         where: {
           ...activeMember,
           userId: { not: actorId },
           organizationId: { in: [own, ...groups.keys()] },
-          ...(cursor ? { id: { gt: cursor } } : {}),
+          ...(cursor ? { userId: { not: actorId, gt: cursor } } : {}),
           ...(search
             ? {
                 OR: [
@@ -122,8 +122,20 @@ export function requestPeers(
               }
             : {}),
         },
+        select: { userId: true },
+        distinct: ["userId"],
+        orderBy: { userId: "asc" },
+        take: 31,
+      });
+      // Page people, then retain every authorized company context for each
+      // person. A membership boundary must never split one person across pages.
+      const rows = await db.organizationMember.findMany({
+        where: {
+          ...activeMember,
+          userId: { in: people.slice(0, 30).map((p) => p.userId) },
+          organizationId: { in: [own, ...groups.keys()] },
+        },
         select: {
-          id: true,
           userId: true,
           organizationId: true,
           workforceDisplayName: true,
@@ -131,11 +143,10 @@ export function requestPeers(
           workforceProfile: { select: { fullName: true, jobTitle: true } },
           user: { select: { profile: { select: { fullName: true } } } },
         },
-        orderBy: { id: "asc" },
-        take: 31,
+        orderBy: [{ userId: "asc" }, { organizationId: "asc" }],
       });
       return {
-        items: rows.slice(0, 30).map((p) => ({
+        items: rows.map((p) => ({
           userId: p.userId,
           organizationId: p.organizationId,
           groupId: groups.get(p.organizationId) ?? null,
@@ -147,7 +158,7 @@ export function requestPeers(
             p.user.profile?.fullName ||
             "Ажилтан",
         })),
-        nextCursor: rows.length > 30 ? rows[29].id : null,
+        nextCursor: people.length > 30 ? people[29].userId : null,
       };
     },
     { isolationLevel: "RepeatableRead" },

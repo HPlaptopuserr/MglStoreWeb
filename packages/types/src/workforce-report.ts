@@ -35,6 +35,7 @@ export const workforceReportMinuteKeys = [
   "lateMinutes",
   "earlyMinutes",
   "absentMinutes",
+  "overtimeMinutes",
   "approvedOvertimeMinutes",
 ] as const;
 export type WorkforceReportTotals = Record<
@@ -50,6 +51,7 @@ export function workforceReportTotals(
     lateMinutes: 0,
     earlyMinutes: 0,
     absentMinutes: 0,
+    overtimeMinutes: 0,
     approvedOvertimeMinutes: 0,
   };
   for (const row of rows)

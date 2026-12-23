@@ -5733,9 +5733,9 @@ model ScheduleRequest {
   title String
   description String
   materialUrls String[] @default([])
-  requestedDueAt DateTime
+  requestedDueAt DateTime?
   agreedDueAt DateTime?
-  proposedDueAt DateTime
+  proposedDueAt DateTime?
   proposedSlots Json
   proposedById String
   status String @default("PENDING")

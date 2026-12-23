@@ -63,6 +63,16 @@ export function ReportStats({
                 value: minutes(total.approvedOvertimeMinutes),
                 tone: "green",
               },
+              {
+                label: "Батлагдаагүй хэтэрсэн цаг",
+                value: minutes(
+                  Math.max(
+                    0,
+                    total.overtimeMinutes - total.approvedOvertimeMinutes,
+                  ),
+                ),
+                tone: "amber",
+              },
             ]
       }
     />

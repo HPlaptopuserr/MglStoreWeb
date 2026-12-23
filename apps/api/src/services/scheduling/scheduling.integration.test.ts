@@ -624,6 +624,72 @@ test(
         },
       );
       await t.test(
+        "recipient schedules an untimed request only when accepting",
+        async () => {
+          const {
+            requestedDueAt: _due,
+            slots: _slots,
+            ...input
+          } = requestInput(4);
+          input.title = "Recipient scheduled request";
+          const first = await call("/org/schedule/requests", a, "POST", input);
+          assert.equal(first.status, 201);
+          const id = String(obj(first.data).id);
+          assert.equal(obj(first.data).requestedDueAt, null);
+          assert.equal(obj(first.data).proposedDueAt, null);
+          assert.deepEqual(obj(first.data).proposedSlots, []);
+          assert.equal(
+            (await call("/org/schedule/requests", a, "POST", input)).status,
+            200,
+          );
+          const accept = (
+            actor: string,
+            organizationId: string,
+            extra: Json = {},
+          ) =>
+            call(`/org/schedule/requests/${id}`, actor, "PATCH", {
+              organizationId,
+              version: 0,
+              action: "ACCEPT",
+              ...extra,
+            });
+          assert.equal(
+            (await accept(a, orgA, { slots: interval(4), dueAt: time(5) }))
+              .status,
+            409,
+          );
+          assert.equal((await accept(b, orgB)).status, 400);
+          const unchanged = await prisma.scheduleRequest.findUniqueOrThrow({
+            where: { id },
+          });
+          assert.equal(unchanged.status, "PENDING");
+          assert.equal(unchanged.taskId, null);
+          assert.equal(unchanged.version, 0);
+          const accepted = await accept(b, orgB, {
+            slots: interval(4),
+            dueAt: time(5),
+          });
+          assert.equal(accepted.status, 200);
+          const row = await prisma.scheduleRequest.findUniqueOrThrow({
+            where: { id },
+          });
+          assert.equal(row.requestedDueAt, null);
+          assert.equal(row.status, "CONFIRMED");
+          assert.equal(row.agreedDueAt?.toISOString(), time(5));
+          assert.equal(row.proposedById, b);
+          const working = await prisma.taskWorkingSlot.findMany({
+            where: { taskId: row.taskId! },
+          });
+          assert.equal(working.length, 1);
+          assert.equal(working[0].userId, b);
+          assert.equal(working[0].startAt.toISOString(), time(4));
+          assert.equal(working[0].endAt.toISOString(), time(5));
+          // Keep this scenario from affecting the later calendar/conflict assertions.
+          await prisma.scheduleRequest.delete({ where: { id } });
+          await prisma.organizationTask.delete({ where: { id: row.taskId! } });
+        },
+      );
+      await t.test(
         "pending requests do not create tasks or busy time; retries are idempotent",
         async () => {
           const input = requestInput(12),
@@ -710,7 +776,7 @@ test(
           const row = await prisma.scheduleRequest.findUniqueOrThrow({
             where: { id: requestId },
           });
-          assert.equal(row.requestedDueAt.toISOString(), time(22));
+          assert.equal(row.requestedDueAt?.toISOString(), time(22));
           assert.equal(row.agreedDueAt?.toISOString(), time(21));
         },
       );

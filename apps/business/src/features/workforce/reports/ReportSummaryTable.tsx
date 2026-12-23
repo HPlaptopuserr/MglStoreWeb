@@ -23,6 +23,7 @@ export function ReportSummaryTable({
               "Эрт явалт",
               "Тасалсан цаг",
               "Батлагдсан илүү цаг",
+              "Батлагдаагүй хэтэрсэн цаг",
             ].map((h) => (
               <th key={h}>{h}</th>
             ))}
@@ -52,6 +53,14 @@ export function ReportSummaryTable({
               <td>{minutes(row.earlyMinutes)}</td>
               <td>{minutes(row.absentMinutes)}</td>
               <td>{minutes(row.approvedOvertimeMinutes)}</td>
+              <td>
+                {minutes(
+                  Math.max(
+                    0,
+                    row.overtimeMinutes - row.approvedOvertimeMinutes,
+                  ),
+                )}
+              </td>
             </tr>
           ))}
         </tbody>

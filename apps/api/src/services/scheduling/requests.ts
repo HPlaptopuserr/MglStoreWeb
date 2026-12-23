@@ -49,7 +49,12 @@ export async function createRequest(actorId: string, value: unknown) {
   const clientRequestId = text(b.clientRequestId, 100);
   if (!/^[a-zA-Z0-9_-]{16,100}$/.test(clientRequestId))
     throw new GroupError(400, "Хүсэлтийн давтагдашгүй дугаар буруу байна.");
-  const { dueAt, working } = schedule(b.slots, b.requestedDueAt);
+  // New requests leave scheduling to the recipient. Retain validated timed
+  // requests for compatibility with previously installed clients.
+  const { dueAt, working } =
+    b.requestedDueAt != null || b.slots != null
+      ? schedule(b.slots, b.requestedDueAt)
+      : { dueAt: null, working: [] };
   const input = {
     recipientOrganizationId,
     recipientId,
@@ -158,11 +163,19 @@ export async function changeRequest(
       });
     }
     let taskId = r.taskId;
+    let confirmedSchedule: ReturnType<typeof schedule> | null = null;
     if (status === "CONFIRMED" && action !== "DECLINE_CHANGE") {
-      const { dueAt, working } = schedule(
-        r.proposedSlots,
-        r.proposedDueAt.toISOString(),
-      );
+      const recipientSchedule =
+        action === "ACCEPT" && (b.slots !== undefined || b.dueAt !== undefined);
+      if (!recipientSchedule && !r.proposedDueAt)
+        throw new GroupError(
+          400,
+          "Хүлээн авахдаа ажиллах цаг болон дуусах хугацааг сонгоно уу.",
+        );
+      confirmedSchedule = recipientSchedule
+        ? schedule(b.slots, b.dueAt)
+        : schedule(r.proposedSlots, r.proposedDueAt!.toISOString());
+      const { dueAt, working } = confirmedSchedule;
       await assertNoConflict(db, r.recipientId, working, taskId);
       if (!taskId) {
         const task = await createTask(
@@ -224,8 +237,16 @@ export async function changeRequest(
               proposedById: actorId,
             }
           : {}),
-        ...(status === "CONFIRMED" && action !== "DECLINE_CHANGE"
-          ? { agreedDueAt: r.proposedDueAt }
+        ...(confirmedSchedule
+          ? {
+              agreedDueAt: confirmedSchedule.dueAt,
+              proposedDueAt: confirmedSchedule.dueAt,
+              proposedSlots: slotJson(confirmedSchedule.working),
+              ...(action === "ACCEPT" &&
+              (b.slots !== undefined || b.dueAt !== undefined)
+                ? { proposedById: actorId }
+                : {}),
+            }
           : {}),
         version: { increment: 1 },
       },

@@ -69,18 +69,20 @@ requestsRouter.post(
             organizationId: ctx.organizationId,
             userId,
             kind,
-            direction,
-            from,
-            to,
+            ...(kind === "OVERTIME"
+              ? { from: { lt: to }, to: { gt: from } }
+              : { direction, from, to }),
             state: { in: ["PENDING", "APPROVED"] },
           },
         });
         if (duplicate)
           throw new WorkforceError(
             409,
-            duplicate.state === "PENDING"
-              ? "Энэ ажилтны ижил хугацаатай хүсэлт хүлээгдэж байна. Давхар илгээх шаардлагагүй. Цагийн хүсэлтээс шалгана уу."
-              : "Энэ ажилтны ижил хугацаатай хүсэлт аль хэдийн зөвшөөрөгдсөн. Ирцийн тайлангаас шалгана уу.",
+            kind === "OVERTIME"
+              ? "Илүү цагийн хугацаа хүлээгдэж буй эсвэл зөвшөөрсөн хүсэлттэй давхцаж байна."
+              : duplicate.state === "PENDING"
+                ? "Энэ ажилтны ижил хугацаатай хүсэлт хүлээгдэж байна. Давхар илгээх шаардлагагүй. Цагийн хүсэлтээс шалгана уу."
+                : "Энэ ажилтны ижил хугацаатай хүсэлт аль хэдийн зөвшөөрөгдсөн. Ирцийн тайлангаас шалгана уу.",
           );
         if (
           zoneId &&
@@ -193,12 +195,12 @@ requestsRouter.post(
               );
             if (decision === "APPROVED") {
               if (
-                before.kind === "LEAVE" &&
+                ["LEAVE", "OVERTIME"].includes(before.kind) &&
                 (await tx.workforceRequest.count({
                   where: {
                     organizationId: ctx.organizationId,
                     userId: before.userId,
-                    kind: "LEAVE",
+                    kind: before.kind,
                     state: "APPROVED",
                     id: { not: id },
                     from: { lt: before.to },
@@ -208,7 +210,9 @@ requestsRouter.post(
               )
                 throw new WorkforceError(
                   409,
-                  "Батлагдсан чөлөөтэй давхцаж байна",
+                  before.kind === "OVERTIME"
+                    ? "Батлагдсан илүү цагтай давхцаж байна"
+                    : "Батлагдсан чөлөөтэй давхцаж байна",
                 );
               const change = await applyAttendance(
                 tx,

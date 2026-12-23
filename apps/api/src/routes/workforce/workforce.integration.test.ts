@@ -155,7 +155,12 @@ run(
       },
     });
     await prisma.organizationMember.create({
-      data: { userId: worker.id, organizationId: orgId, role: "STAFF", createdAt: new Date("2025-01-01T00:00:00Z") },
+      data: {
+        userId: worker.id,
+        organizationId: orgId,
+        role: "STAFF",
+        createdAt: new Date("2025-01-01T00:00:00Z"),
+      },
     });
     const body = {
       userId: worker.id,
@@ -1444,5 +1449,72 @@ run(
     await prisma.attendanceZone.deleteMany({
       where: { organizationId: orgId },
     });
+  },
+);
+
+run(
+  "overtime rejects pending overlaps, permits adjacent requests and rechecks legacy overlaps at approval",
+  async () => {
+    const note = "Overtime overlap review";
+    const create = (from: string, to: string) =>
+      request("requests", staffToken, "POST", {
+        kind: "OVERTIME",
+        from,
+        to,
+        note,
+      });
+    try {
+      const first = await create(
+        "2026-10-16T10:00:00Z",
+        "2026-10-16T12:00:00Z",
+      );
+      assert.equal(first.status, 201);
+      assert.equal(
+        (await create("2026-10-16T11:00:00Z", "2026-10-16T13:00:00Z")).status,
+        409,
+      );
+      const adjacent = await create(
+        "2026-10-16T12:00:00Z",
+        "2026-10-16T13:00:00Z",
+      );
+      assert.equal(adjacent.status, 201);
+      const legacy = await prisma.workforceRequest.create({
+        data: {
+          organizationId: orgId,
+          userId: staff,
+          kind: "OVERTIME",
+          from: new Date("2026-10-16T11:00:00Z"),
+          to: new Date("2026-10-16T12:30:00Z"),
+          note,
+        },
+      });
+      const approved = await request("requests/decide", adminToken, "POST", {
+        ids: [first.data.id, adjacent.data.id],
+        decision: "APPROVED",
+      });
+      assert.ok(
+        (approved.data.results as { ok: boolean }[]).every((r) => r.ok),
+      );
+      const conflicting = await request("requests/decide", adminToken, "POST", {
+        ids: [legacy.id],
+        decision: "APPROVED",
+      });
+      assert.equal(
+        (conflicting.data.results as { ok: boolean }[])[0].ok,
+        false,
+      );
+      assert.equal(
+        (
+          await prisma.workforceRequest.findUniqueOrThrow({
+            where: { id: legacy.id },
+          })
+        ).state,
+        "PENDING",
+      );
+    } finally {
+      await prisma.workforceRequest.deleteMany({
+        where: { organizationId: orgId, note },
+      });
+    }
   },
 );

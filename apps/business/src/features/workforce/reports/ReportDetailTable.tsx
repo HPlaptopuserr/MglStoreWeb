@@ -5,6 +5,7 @@ export function ReportDetailTable({
   timeZone,
   onManual,
   onCorrection,
+  onOvertime,
   employeeView,
 }: {
   rows: WorkforceRow[];
@@ -12,6 +13,7 @@ export function ReportDetailTable({
   employeeView: boolean;
   onManual?: (row: WorkforceRow) => void;
   onCorrection?: (row: WorkforceRow) => void;
+  onOvertime?: (row: WorkforceRow) => void;
 }) {
   return (
     <div className="wf-table-wrap">
@@ -29,7 +31,9 @@ export function ReportDetailTable({
               "Ажилласан",
               "Хоцролт",
               "Эрт явалт",
-              ...(onManual || onCorrection ? ["Үйлдэл"] : []),
+              "Батлагдсан илүү цаг",
+              "Батлагдаагүй хэтэрсэн цаг",
+              ...(onManual || onCorrection || onOvertime ? ["Үйлдэл"] : []),
             ].map((h) => (
               <th key={h}>{h}</th>
             ))}
@@ -67,8 +71,25 @@ export function ReportDetailTable({
                 {minutes(row.lateMinutes)}
               </td>
               <td>{minutes(row.earlyMinutes)}</td>
-              {(onManual || onCorrection) && (
+              <td>{minutes(row.approvedOvertimeMinutes)}</td>
+              <td>
+                {minutes(
+                  Math.max(
+                    0,
+                    row.overtimeMinutes - row.approvedOvertimeMinutes,
+                  ),
+                )}
+              </td>
+              {(onManual || onCorrection || onOvertime) && (
                 <td>
+                  {onOvertime &&
+                    row.clockOut &&
+                    row.scheduledEnd &&
+                    row.overtimeMinutes > row.approvedOvertimeMinutes && (
+                      <button type="button" onClick={() => onOvertime(row)}>
+                        Илүү цаг батлуулах
+                      </button>
+                    )}
                   {onCorrection && row.status === "MISSING_CLOCK_OUT" && (
                     <button type="button" onClick={() => onCorrection(row)}>
                       Явсан цаг нөхөх хүсэлт

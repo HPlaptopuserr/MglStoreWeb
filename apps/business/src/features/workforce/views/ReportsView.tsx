@@ -16,6 +16,7 @@ import { EmployeeReportHeader } from "../reports/EmployeeReportHeader";
 import { ReportRangeControl } from "../reports/ReportRangeControl";
 import { ReportToolbar, ReportDisplayControls } from "../reports/ReportToolbar";
 import { useReportState } from "../reports/useReportState";
+import { nextOvertimeRequest } from "../reports/overtime-request";
 import { RequestCreateDialog } from "../components/RequestCreateDialog";
 export function ReportsView({
   controller,
@@ -27,6 +28,11 @@ export function ReportsView({
   const [manual, setManual] = useState<ManualAttendanceSelection | null>(null);
   const [choosing, setChoosing] = useState(false);
   const [correctionId, setCorrectionId] = useState<string | null>(null);
+  const [overtime, setOvertime] = useState<{
+    userId: string;
+    from: string;
+    to: string;
+  } | null>(null);
   if (!data) return null;
   const offset = (state.current - 1) * 25;
   const selectedEmployee = data.employees.find(
@@ -120,6 +126,22 @@ export function ReportsView({
               <ReportDetailTable
                 rows={state.rows.slice(offset, offset + 25)}
                 employeeView={state.view === "employee"}
+                onOvertime={
+                  data.policy.requestKinds.includes("OVERTIME")
+                    ? (row) => {
+                        const next = nextOvertimeRequest(
+                          row,
+                          data.requests,
+                          data.records,
+                        );
+                        if (next) setOvertime(next);
+                        else
+                          controller.setToast(
+                            "Энэ хугацааны илүү цагийн хүсэлт хүлээгдэж байгаа эсвэл зөвшөөрөгдсөн байна.",
+                          );
+                      }
+                    : undefined
+                }
                 onCorrection={
                   data.policy.requestKinds.includes("CORRECTION")
                     ? (row) => {
@@ -182,6 +204,13 @@ export function ReportsView({
           controller={controller}
           initialRecordId={correctionId}
           onClose={() => setCorrectionId(null)}
+        />
+      )}
+      {overtime && (
+        <RequestCreateDialog
+          controller={controller}
+          initialOvertime={overtime}
+          onClose={() => setOvertime(null)}
         />
       )}
       {manual && (

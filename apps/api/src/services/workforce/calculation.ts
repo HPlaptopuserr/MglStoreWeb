@@ -212,10 +212,11 @@ export function calculateWorkforce(input: {
         (r) =>
           r.userId === employee.userId &&
           !consumed.has(r.id) &&
-          (scheduledStart !== null && scheduledEnd !== null
-            ? +new Date(r.clockIn) >= scheduledStart - 240 * MINUTE &&
-              +new Date(r.clockIn) < scheduledEnd
-            : localRecordDays.get(r.id) === date),
+          (localRecordDays.get(r.id) === date ||
+            (scheduledStart !== null &&
+              scheduledEnd !== null &&
+              +new Date(r.clockIn) >= scheduledStart - 240 * MINUTE &&
+              +new Date(r.clockIn) < scheduledEnd)),
       );
       records.forEach((r) => consumed.add(r.id));
       // An unfinished record stops accruing at midnight in the organization's
@@ -342,8 +343,18 @@ export function calculateWorkforce(input: {
           r.state === "APPROVED",
       );
       const approvedIntervals: [number, number][] = [];
+      const closedIntervals = intervals.filter(
+        (_, index) => records[index].clockOut !== null,
+      );
+      const outsideIntervals: [number, number][] = [];
+      if (scheduledStart !== null && scheduledEnd !== null)
+        for (const [a, b] of closedIntervals)
+          outsideIntervals.push(
+            [a, Math.min(b, scheduledStart)],
+            [Math.max(a, scheduledEnd), b],
+          );
       for (const request of approvedOvertime)
-        for (const [a, b] of intervals) {
+        for (const [a, b] of closedIntervals) {
           const begin = Math.max(a, +new Date(request.from)),
             finish = Math.min(b, +new Date(request.to));
           if (scheduledStart !== null && scheduledEnd !== null) {
@@ -393,9 +404,10 @@ export function calculateWorkforce(input: {
         lateMinutes,
         earlyMinutes,
         absentMinutes,
-        overtimeMinutes: shift
-          ? Math.max(0, workedMinutes - plannedMinutes)
-          : 0,
+        overtimeMinutes: Math.max(
+          approvedOvertimeMinutes,
+          unionMinutes(outsideIntervals),
+        ),
         approvedOvertimeMinutes,
         status,
         recordIds: records.map((r) => r.id),
