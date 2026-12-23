@@ -135,15 +135,17 @@ async function getCallerMembership(userId: string, organizationId: string) {
   });
 }
 
-async function findOrganizationTasks(args: {
+export async function findOrganizationTasks(args: {
   organizationId: string;
   userId: string;
+  taskId?: string;
   scope: TaskListScope;
   status?: OrganizationTaskStatus | null;
 }) {
   return prisma.organizationTask.findMany({
     where: {
       organizationId: args.organizationId,
+      ...(args.taskId ? { id: args.taskId } : {}),
       deletedAt: null,
       AND: [
         { OR: [{ calendarVisibility: { not: "PRIVATE" } }, { createdById: args.userId }] },

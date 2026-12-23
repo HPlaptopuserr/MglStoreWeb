@@ -145,6 +145,10 @@ test(
                 otherIncome: "10000",
                 rent: "2000",
                 food: "500",
+                employerInsurance: "10",
+                bonuses: "20",
+                supplies: "30",
+                cleaning: "40",
               },
             },
             owner,
@@ -156,8 +160,8 @@ test(
       );
       report = (await (await call()).json()) as Report;
       assert.equal(report.annual.income, "10000.00");
-      assert.equal(report.annual.expenses, "2500.00");
-      assert.equal(report.annual.result, "7500.00");
+      assert.equal(report.annual.expenses, "2600.00");
+      assert.equal(report.annual.result, "7400.00");
       assert.equal(report.annual.status, "PROFIT");
       assert.equal(report.day.income, "0.00");
       assert.equal(report.selectedMonth.amounts.food, "500.00");
@@ -202,7 +206,14 @@ test(
         otherIncome: "10000",
         rent: "2100",
       };
-      delete oldClient.food;
+      for (const key of [
+        "food",
+        "employerInsurance",
+        "bonuses",
+        "supplies",
+        "cleaning",
+      ])
+        delete oldClient[key];
       await prisma.$transaction((tx) =>
         saveFinanceMonth(
           tx,
@@ -219,6 +230,10 @@ test(
         readOrganizationFinance(tx, org, "2026-12"),
       );
       assert.equal(preserved.inputs.amounts.food, "500.00");
+      assert.equal(preserved.inputs.amounts.employerInsurance, "10.00");
+      assert.equal(preserved.inputs.amounts.bonuses, "20.00");
+      assert.equal(preserved.inputs.amounts.supplies, "30.00");
+      assert.equal(preserved.inputs.amounts.cleaning, "40.00");
       const branch = await prisma.branch.create({
         data: {
           name: "Owner test branch",

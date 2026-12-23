@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { OrganizationFinanceReport } from "@mgl/types";
+import {
+  emptyFinanceAmounts,
+  optionalFinanceAmountKeys,
+  type OrganizationFinanceReport,
+} from "@mgl/types";
+import { parseFinanceUpdate } from "./organization-finance";
 import {
   ownerFinanceDayRange,
   ownerFinanceYear,
@@ -123,4 +128,27 @@ test("day boundaries follow Ulaanbaatar timezone including historical daylight s
   const summer = ownerFinanceDayRange("2015-07-01");
   assert.equal(summer.from.toISOString(), "2015-06-30T15:00:00.000Z");
   assert.equal(summer.to.toISOString(), "2015-07-01T15:00:00.000Z");
+});
+test("optional expense additions accept decimals and reject non-money without clearing omissions", () => {
+  for (const key of optionalFinanceAmountKeys) {
+    for (const invalid of [null, -1, "-1", "1.001", ""]) {
+      assert.throws(() =>
+        parseFinanceUpdate({
+          version: 0,
+          inputs: {
+            amounts: { ...emptyFinanceAmounts(), [key]: invalid },
+            salaries: [],
+          },
+        }),
+      );
+    }
+  }
+  const amounts: Record<string, string> = { ...emptyFinanceAmounts() };
+  for (const key of optionalFinanceAmountKeys) delete amounts[key];
+  const parsed = parseFinanceUpdate({
+    version: 0,
+    inputs: { amounts, salaries: [] },
+  });
+  assert.deepEqual(parsed.inputs.providedOptionalAmounts, []);
+  assert.equal(parsed.inputs.amounts.employerInsurance, "0.00");
 });

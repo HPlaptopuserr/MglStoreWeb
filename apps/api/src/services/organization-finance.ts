@@ -3,6 +3,7 @@ import {
   emptyFinanceAmounts,
   financeAmountKeys,
   financeAmountLabels,
+  optionalFinanceAmountKeys,
   supplyMonthUtcRange,
   type FinanceAmounts,
   type FinanceEmployee,
@@ -17,7 +18,7 @@ type SalaryInput = Pick<MonthlySalary, "memberId" | "amount">;
 type FinanceDraft = {
   amounts: FinanceAmounts;
   salaries: SalaryInput[];
-  foodProvided: boolean;
+  providedOptionalAmounts: readonly (typeof optionalFinanceAmountKeys)[number][];
 };
 
 export class FinanceInputError extends Error {
@@ -54,7 +55,10 @@ function parseDraft(value: unknown): FinanceDraft {
   const amounts = emptyFinanceAmounts();
   for (const key of financeAmountKeys)
     amounts[key] = money(
-      key === "food" ? (value.amounts[key] ?? "0") : value.amounts[key],
+      optionalFinanceAmountKeys.some((optional) => optional === key) &&
+        value.amounts[key] === undefined
+        ? "0"
+        : value.amounts[key],
     );
   const seen = new Set<string>();
   const salaries = value.salaries.map((row: unknown) => {
@@ -71,7 +75,14 @@ function parseDraft(value: unknown): FinanceDraft {
     seen.add(row.memberId);
     return { memberId: row.memberId, amount: money(row.amount) };
   });
-  return { amounts, salaries, foodProvided: value.amounts.food !== undefined };
+  const rawAmounts = value.amounts;
+  return {
+    amounts,
+    salaries,
+    providedOptionalAmounts: optionalFinanceAmountKeys.filter(
+      (key) => rawAmounts[key] !== undefined,
+    ),
+  };
 }
 
 export function parseFinanceUpdate(value: unknown) {
@@ -169,15 +180,11 @@ export async function saveFinanceMonth(
       );
     return { ...row, name };
   });
-  const data = {
-    amounts: {
-      ...update.inputs.amounts,
-      food: update.inputs.foodProvided
-        ? update.inputs.amounts.food
-        : previous.inputs.amounts.food,
-    },
-    salaries,
-  };
+  const amounts = { ...update.inputs.amounts };
+  for (const key of optionalFinanceAmountKeys)
+    if (!update.inputs.providedOptionalAmounts.includes(key))
+      amounts[key] = previous.inputs.amounts[key];
+  const data = { amounts, salaries };
   if (update.version === 0) {
     const created = await tx.organizationFinanceMonth.createMany({
       data: [{ organizationId, month, updatedById, data }],
