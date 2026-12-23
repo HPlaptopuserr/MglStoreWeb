@@ -536,6 +536,7 @@ model Organization {
   networkCouponCampaigns NetworkCouponCampaign[]
   redeemedNetworkCoupons NetworkCouponVoucher[] @relation("CouponRedeemer")
   financeMonths OrganizationFinanceMonth[]
+  financePlans OrganizationFinancePlan[]
   dailyMealResponses DailyMealResponse[]
   posDeviceEnrollments PosDeviceEnrollment[]
   posSetupSessions PosSetupSession[]
@@ -5246,6 +5247,18 @@ model NetworkCouponVoucher {
 }
 
 /// Monthly supplementary amounts and employee salary snapshots, in MNT.
+model OrganizationFinancePlan {
+  organizationId String
+  year Int
+  data Json
+  version Int @default(1)
+  updatedAt DateTime @updatedAt
+  updatedById String
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@id([organizationId, year])
+}
+
 model OrganizationFinanceMonth {
   organizationId String
   month          String

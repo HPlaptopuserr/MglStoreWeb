@@ -14,7 +14,11 @@ import {
 
 type Client = Prisma.TransactionClient;
 type SalaryInput = Pick<MonthlySalary, "memberId" | "amount">;
-type FinanceDraft = { amounts: FinanceAmounts; salaries: SalaryInput[] };
+type FinanceDraft = {
+  amounts: FinanceAmounts;
+  salaries: SalaryInput[];
+  foodProvided: boolean;
+};
 
 export class FinanceInputError extends Error {
   constructor(
@@ -48,7 +52,10 @@ function parseDraft(value: unknown): FinanceDraft {
       "Сарын орлого, зардал, цалингийн мэдээлэл дутуу байна.",
     );
   const amounts = emptyFinanceAmounts();
-  for (const key of financeAmountKeys) amounts[key] = money(value.amounts[key]);
+  for (const key of financeAmountKeys)
+    amounts[key] = money(
+      key === "food" ? (value.amounts[key] ?? "0") : value.amounts[key],
+    );
   const seen = new Set<string>();
   const salaries = value.salaries.map((row: unknown) => {
     if (
@@ -64,7 +71,7 @@ function parseDraft(value: unknown): FinanceDraft {
     seen.add(row.memberId);
     return { memberId: row.memberId, amount: money(row.amount) };
   });
-  return { amounts, salaries };
+  return { amounts, salaries, foodProvided: value.amounts.food !== undefined };
 }
 
 export function parseFinanceUpdate(value: unknown) {
@@ -91,7 +98,13 @@ async function readFinanceMonth(
   const inputs = row
     ? (row.data as unknown as FinanceInputs)
     : { amounts: emptyFinanceAmounts(), salaries: [] };
-  return { inputs, version: row?.version ?? 0 };
+  return {
+    inputs: {
+      ...inputs,
+      amounts: { ...emptyFinanceAmounts(), ...inputs.amounts },
+    },
+    version: row?.version ?? 0,
+  };
 }
 
 async function monthEmployees(
@@ -156,7 +169,15 @@ export async function saveFinanceMonth(
       );
     return { ...row, name };
   });
-  const data = { amounts: update.inputs.amounts, salaries };
+  const data = {
+    amounts: {
+      ...update.inputs.amounts,
+      food: update.inputs.foodProvided
+        ? update.inputs.amounts.food
+        : previous.inputs.amounts.food,
+    },
+    salaries,
+  };
   if (update.version === 0) {
     const created = await tx.organizationFinanceMonth.createMany({
       data: [{ organizationId, month, updatedById, data }],
@@ -172,8 +193,11 @@ export async function saveFinanceMonth(
   }
 }
 
-async function readSales(tx: Client, organizationId: string, month: string) {
-  const { from, to } = supplyMonthUtcRange(month);
+export async function readFinanceSalesRange(
+  tx: Client,
+  organizationId: string,
+  { from, to }: { from: Date; to: Date },
+) {
   const posWhere = {
     organizationId,
     status: "COMPLETED",
@@ -221,7 +245,7 @@ export async function readOrganizationFinance(
 ) {
   const [{ inputs, version }, { pos, costs, online }] = await Promise.all([
     readFinanceMonth(tx, organizationId, month),
-    readSales(tx, organizationId, month),
+    readFinanceSalesRange(tx, organizationId, supplyMonthUtcRange(month)),
   ]);
   const { amounts, salaries } = inputs;
   const payroll = salaries.reduce(
