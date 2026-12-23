@@ -21,6 +21,7 @@ import { workforceIntegrationRouter } from "./routes/workforce/integration.route
 import { workforceBillingPublicRouter } from "./routes/workforce/billing.routes";
 import { officeRoutes } from "./routes/office";
 import { workforceRoutes, workforceAdminRouter } from "./routes/workforce";
+import { employeeCompensationRoutes } from "./routes/business/employee-compensation.routes";
 import { employmentContractsRoutes } from "./routes/business/employment-contracts.routes";
 import productHistoryRoutes from "./routes/operations/product-history.routes";
 import esimRoutes, {
@@ -196,6 +197,7 @@ app.use("/api/soh", sohRoutes);
 app.use("/api", partnerRoutes);
 app.use("/api", orgJoinRoutes);
 app.use("/api", employmentContractsRoutes);
+app.use("/api", employeeCompensationRoutes);
 app.use("/api", orgMemberRoutes);
 app.use("/api", orgTaskRoutes);
 app.use("/api", orgAccessPinRoutes);

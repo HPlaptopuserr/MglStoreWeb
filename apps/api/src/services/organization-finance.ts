@@ -1,4 +1,5 @@
 import { Prisma } from "@mgl/database";
+import { lockPayrollMonth } from "./payroll-month-lock";
 import {
   emptyFinanceAmounts,
   financeAmountKeys,
@@ -157,6 +158,7 @@ export async function saveFinanceMonth(
   updatedById: string,
   update: ReturnType<typeof parseFinanceUpdate>,
 ) {
+  await lockPayrollMonth(tx, organizationId, month);
   const previous = await readFinanceMonth(tx, organizationId, month);
   const conflict = () =>
     new FinanceInputError(
@@ -184,6 +186,40 @@ export async function saveFinanceMonth(
   for (const key of optionalFinanceAmountKeys)
     if (!update.inputs.providedOptionalAmounts.includes(key))
       amounts[key] = previous.inputs.amounts[key];
+  const posted = await tx.employeePayrollRecord.findMany({
+    where: { organizationId, month },
+    select: { memberId: true, employeeUserId: true },
+  });
+  if (posted.length) {
+    if (
+      new Prisma.Decimal(amounts.bonuses).gt(0) ||
+      new Prisma.Decimal(amounts.employerInsurance).gt(0)
+    )
+      throw new FinanceInputError(
+        409,
+        "Профайлаас бүртгэсэн цалин байгаа тул нийт урамшуулал, НДШ-ийг давхар гараар оруулахгүй. Ажилтны сарын тохиргооноос засна уу.",
+      );
+    const members = await tx.organizationMember.findMany({
+      where: { organizationId, id: { in: salaries.map((s) => s.memberId) } },
+      select: { id: true, userId: true },
+    });
+    const users = new Map(members.map((m) => [m.id, m.userId]));
+    if (
+      salaries.some(
+        (s) =>
+          !users.has(s.memberId) ||
+          posted.some(
+            (p) =>
+              p.memberId === s.memberId ||
+              p.employeeUserId === users.get(s.memberId),
+          ),
+      )
+    )
+      throw new FinanceInputError(
+        409,
+        "Энэ ажилтны сарын цалин профайлаас бүртгэгдсэн эсвэл хуучин ажилтны харьяалал тодорхойгүй байна. Давхар бүртгэхгүй.",
+      );
+  }
   const data = { amounts, salaries };
   if (update.version === 0) {
     const created = await tx.organizationFinanceMonth.createMany({
@@ -250,11 +286,40 @@ export async function readOrganizationFinance(
   organizationId: string,
   month: string,
 ) {
-  const [{ inputs, version }, { pos, costs, online }] = await Promise.all([
-    readFinanceMonth(tx, organizationId, month),
-    readFinanceSalesRange(tx, organizationId, supplyMonthUtcRange(month)),
-  ]);
-  const { amounts, salaries } = inputs;
+  const [{ inputs, version }, { pos, costs, online }, posted] =
+    await Promise.all([
+      readFinanceMonth(tx, organizationId, month),
+      readFinanceSalesRange(tx, organizationId, supplyMonthUtcRange(month)),
+      tx.employeePayrollRecord.findMany({
+        where: { organizationId, month },
+        select: {
+          memberId: true,
+          employeeName: true,
+          salary: true,
+          contractBonus: true,
+          additionalBonus: true,
+          employerInsurance: true,
+        },
+      }),
+    ]);
+  const amounts = { ...inputs.amounts };
+  const salaries = [
+    ...inputs.salaries,
+    ...posted.map((p) => ({
+      memberId: p.memberId,
+      name: p.employeeName,
+      amount: p.salary.toFixed(2),
+    })),
+  ];
+  for (const row of posted) {
+    amounts.bonuses = new Prisma.Decimal(amounts.bonuses)
+      .plus(row.contractBonus)
+      .plus(row.additionalBonus)
+      .toFixed(2);
+    amounts.employerInsurance = new Prisma.Decimal(amounts.employerInsurance)
+      .plus(row.employerInsurance)
+      .toFixed(2);
+  }
   const payroll = salaries.reduce(
     (total, row) => total.plus(row.amount),
     new Prisma.Decimal(0),

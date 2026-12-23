@@ -20,6 +20,7 @@ export const termFields = {
 } as const;
 export type TermFields = Record<keyof typeof termFields, string>;
 export type Stroke = [number, number][];
+export type MonthlyContractBonus = { amountMnt: string; condition: string };
 export interface ContractInput {
   fields: TermFields;
   requestKey: string;
@@ -28,6 +29,7 @@ export interface ContractInput {
   endsOn: Date | null;
   salary: Prisma.Decimal;
   baseShift: BaseShift;
+  monthlyBonus: MonthlyContractBonus;
 }
 
 export function object(value: unknown): Record<string, unknown> {
@@ -71,6 +73,21 @@ function threeMonthsAfter(date: Date): Date {
   );
   last.setUTCDate(Math.min(last.getUTCDate(), date.getUTCDate()));
   return last;
+}
+
+export function parseMonthlyContractBonus(value: unknown): MonthlyContractBonus {
+  if (value === undefined) return { amountMnt: "0.00", condition: "" };
+  const bonus = object(value);
+  if (
+    typeof bonus.amountMnt !== "string" ||
+    !/^\d{1,14}(?:\.\d{1,2})?$/.test(bonus.amountMnt)
+  ) {
+    throw new WorkforceError(400, "Сарын урамшууллын дүнг төгрөгөөр оруулна уу.");
+  }
+  return {
+    amountMnt: new Prisma.Decimal(bonus.amountMnt).toFixed(2),
+    condition: text(bonus.condition, "Урамшуулал олгох нөхцөл", 2000, true),
+  };
 }
 
 export function parseContract(value: unknown): ContractInput {
@@ -124,6 +141,7 @@ export function parseContract(value: unknown): ContractInput {
     endsOn,
     salary,
     baseShift: parseBaseShift(body.baseShift),
+    monthlyBonus: parseMonthlyContractBonus(body.monthlyBonus),
   };
 }
 

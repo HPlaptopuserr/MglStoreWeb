@@ -498,6 +498,7 @@ export function estimatePayroll(input: {
     salaryRates: rates
       .filter((r) => daily.some((d) => forDate(d.date)?.id === r.id))
       .map((r) => ({
+        contractId: r.id,
         monthlySalary: r.monthlySalary.toString(),
         startsOn: dateKey(r.startsOn),
         endsOn: r.endsOn ? dateKey(r.endsOn) : null,

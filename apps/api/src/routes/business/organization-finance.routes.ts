@@ -107,7 +107,7 @@ router
         );
         return readFinanceEditor(tx, organizationId, month);
       },
-      { isolationLevel: "RepeatableRead" },
+      { isolationLevel: "Serializable" },
     );
     res.json(saved);
   });

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { DOMParser, XMLSerializer } from "@xmldom/xmldom";
 import JSZip from "jszip";
+import { Prisma } from "@mgl/database";
 import { shiftDescription } from "./calendar";
 import PDFDocument from "pdfkit";
 import {
@@ -97,11 +98,16 @@ export async function makeDocument(
           .replace(/\s+/g, " ")
           .trim();
         if (line) paragraphs.push(line);
-        if (line.startsWith("8.5.") && input.fields.additionalConditions) {
+        if (line.startsWith("8.5.")) {
           const additions = input.fields.additionalConditions
             .split(/\r?\n/)
             .map((text) => text.trim())
             .filter(Boolean);
+          if (new Prisma.Decimal(input.monthlyBonus.amountMnt).gt(0)) {
+            additions.push(
+              `Сарын урамшууллын тохиролцсон дүн: ${input.monthlyBonus.amountMnt} төгрөг.${input.monthlyBonus.condition ? ` Олгох нөхцөл: ${input.monthlyBonus.condition}` : ""}`,
+            );
+          }
           let anchor = para;
           for (const [index, text] of additions.entries()) {
             const content = `8.5.${index + 1}. ${text}`;

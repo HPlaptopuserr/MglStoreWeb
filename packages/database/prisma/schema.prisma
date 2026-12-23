@@ -537,6 +537,8 @@ model Organization {
   redeemedNetworkCoupons NetworkCouponVoucher[] @relation("CouponRedeemer")
   financeMonths OrganizationFinanceMonth[]
   financePlans OrganizationFinancePlan[]
+  employeePayrollRecords EmployeePayrollRecord[]
+  privatePayrollAudits PrivatePayrollAudit[]
   dailyMealResponses DailyMealResponse[]
   posDeviceEnrollments PosDeviceEnrollment[]
   posSetupSessions PosSetupSession[]
@@ -935,6 +937,7 @@ model EmploymentContract {
 
 model OrganizationMember {
   workforceProfile WorkforceEmployeeProfile?
+  payrollSettings EmployeePayrollSettings?
   workforceDisplayName String?
   employmentEndedAt DateTime? @db.Date
   employmentEndReason String?
@@ -5760,4 +5763,59 @@ model ScheduleRequest {
   @@unique([requesterId, requesterOrganizationId, clientRequestId])
   @@index([recipientOrganizationId, recipientId, createdAt])
   @@index([requesterOrganizationId, requesterId, createdAt])
+}
+
+
+/// Versioned private employer contribution policy and per-month bonus decisions.
+model EmployeePayrollSettings {
+  memberId String @id
+  data Json
+  version Int @default(1)
+  updatedAt DateTime @updatedAt
+  updatedById String
+  member OrganizationMember @relation(fields: [memberId], references: [id], onDelete: Cascade)
+}
+
+/// Explicitly posted actuals. Member/user identifiers are snapshots, not cascading foreign keys.
+model EmployeePayrollRecord {
+  organizationId String
+  employeeUserId String
+  month String
+  memberId String
+  employeeName String
+  salary Decimal @db.Decimal(18, 2)
+  contractBonus Decimal @db.Decimal(18, 2)
+  additionalBonus Decimal @db.Decimal(18, 2)
+  insuranceBase Decimal @db.Decimal(18, 2)
+  ratePercent Decimal @db.Decimal(5, 2)
+  employerInsurance Decimal @db.Decimal(18, 2)
+  totalCost Decimal @db.Decimal(18, 2)
+  sourceKey String
+  sourceSnapshot Json
+  version Int @default(1)
+  createdAt DateTime @default(now())
+  createdById String
+  updatedAt DateTime @updatedAt
+  updatedById String
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@id([organizationId, employeeUserId, month])
+  @@index([organizationId, month])
+}
+
+/// Salary payloads must never enter the generally readable workforce audit feed.
+model PrivatePayrollAudit {
+  id String @id @default(uuid())
+  organizationId String
+  employeeUserId String
+  memberId String
+  month String?
+  action String
+  actorId String
+  before Json?
+  after Json
+  createdAt DateTime @default(now())
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+
+  @@index([organizationId, employeeUserId, createdAt])
 }

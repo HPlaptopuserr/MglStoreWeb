@@ -18,6 +18,7 @@ import {
   contractNumber,
   object,
   parseContract,
+  parseMonthlyContractBonus,
   signature,
   termFields,
   type ContractInput,
@@ -125,6 +126,7 @@ router.get(
         target.workforceProfile?.hiredAt?.toISOString().slice(0, 10) ?? null,
       fields,
       baseShift: saved.baseShift ?? defaultShift,
+      monthlyBonus: { amountMnt: "0.00", condition: "" },
     });
   }),
 );
@@ -139,6 +141,8 @@ function sameDraft(row: Draft, input: ContractInput) {
     row.startsOn.getTime() === input.startsOn.getTime() &&
     row.endsOn?.getTime() === input.endsOn?.getTime() &&
     row.monthlySalary.eq(input.salary) &&
+    JSON.stringify(parseMonthlyContractBonus(oldFields.monthlyBonus)) ===
+      JSON.stringify(input.monthlyBonus) &&
     JSON.stringify(parseBaseShift(oldFields.baseShift)) ===
       JSON.stringify(input.baseShift) &&
     (Object.keys(termFields) as (keyof TermFields)[]).every(
@@ -147,13 +151,14 @@ function sameDraft(row: Draft, input: ContractInput) {
   );
 }
 function details(row: Draft) {
-  const { baseShift, ...fields } = object(row.terms);
+  const { baseShift, monthlyBonus, ...fields } = object(row.terms);
   return {
     ...summary(row),
     contentHash: row.contentHash,
     paragraphs: row.paragraphs,
     fields,
     baseShift,
+    monthlyBonus: parseMonthlyContractBonus(monthlyBonus),
   };
 }
 
@@ -212,7 +217,7 @@ router.post(
           monthlySalary: input.salary,
           startsOn: input.startsOn,
           endsOn: input.endsOn,
-          terms: { ...input.fields, baseShift: input.baseShift },
+          terms: { ...input.fields, baseShift: input.baseShift, monthlyBonus: input.monthlyBonus },
           ...generated,
         },
       });
@@ -310,8 +315,9 @@ router.get(
 router.patch(
   "/:id",
   endpoint(async (req, res) => {
-    const input = parseContract(req.body);
-    const hash = object(req.body).contentHash;
+    const body = object(req.body);
+    const input = parseContract(body);
+    const hash = body.contentHash;
     const row = await prisma.$transaction(async (tx) => {
       const scope = await contractScope(req, tx);
       assertManager(scope);
@@ -327,6 +333,9 @@ router.patch(
           select: detailFields,
         })) ?? notFound();
       if (draft.contentHash !== hash) outdated();
+      if (body.monthlyBonus === undefined) {
+        input.monthlyBonus = parseMonthlyContractBonus(object(draft.terms).monthlyBonus);
+      }
       const generated = await makeDocument(
         input,
         draft.organizationName,
@@ -343,7 +352,7 @@ router.patch(
           monthlySalary: input.salary,
           startsOn: input.startsOn,
           endsOn: input.endsOn,
-          terms: { ...input.fields, baseShift: input.baseShift },
+          terms: { ...input.fields, baseShift: input.baseShift, monthlyBonus: input.monthlyBonus },
           ...generated,
         },
       });

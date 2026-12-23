@@ -124,7 +124,7 @@ router.put(`${root}/months/:month`, requireAuth, async (req, res) => {
         update,
       );
     },
-    { isolationLevel: "RepeatableRead" },
+    { isolationLevel: "Serializable" },
   );
   res.json({ ok: true });
 });

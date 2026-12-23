@@ -27,6 +27,7 @@ type Detail = {
   createdAt: string;
   employerSignedAt: string | null;
   employeeSignedAt: string | null;
+  monthlyBonus: { amountMnt: string; condition: string };
 };
 const fields = {
   employeeName: "Б. Ажилтан",
@@ -102,6 +103,7 @@ test(
       kind: "INDEFINITE",
       startsOn: "2026-05-01",
       monthlySalary: "3000000",
+      monthlyBonus: { amountMnt: "300000", condition: "Сарын үр дүнг хянаж олгоно." },
       fields,
       baseShift: defaultShift,
     };
@@ -227,6 +229,13 @@ test(
           );
         },
       );
+      await t.test("structured monthly bonus survives an older draft editor that omits the new field", async () => {
+        assert.deepEqual(draft.monthlyBonus, { amountMnt: "300000.00", condition: body.monthlyBonus.condition });
+        const legacyBody = Object.fromEntries(Object.entries(body).filter(([key]) => key !== "monthlyBonus"));
+        draft = await detail(await call(owner, "PATCH", "/" + draft.id, { ...legacyBody, contentHash: draft.contentHash }));
+        assert.equal(draft.monthlyBonus.amountMnt, "300000.00");
+        assert.ok(draft.paragraphs.some((line) => line.includes("300000.00 төгрөг") && line.includes(body.monthlyBonus.condition)));
+      });
       await t.test(
         "changing a draft invalidates previous consent, both account holders must read and sign",
         async () => {
@@ -294,6 +303,12 @@ test(
           );
           assert.equal(signed.state, "ACCEPTED");
           assert.ok(signed.employeeSignedAt);
+          assert.equal((await call(owner, "PATCH", "/" + draft.id, {
+            ...body, contentHash: signed.contentHash,
+            monthlyBonus: { amountMnt: "999999", condition: "Шинэ нөхцөл" },
+          })).status, 404);
+          const unchanged = await detail(await call(owner, "GET", "/" + draft.id));
+          assert.deepEqual(unchanged.monthlyBonus, signed.monthlyBonus);
           const repeated = await detail(
             await call(worker, "POST", route, sign(draft, "employeeSign")),
           );

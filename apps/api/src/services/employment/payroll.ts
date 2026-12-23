@@ -20,160 +20,161 @@ export async function monthlyPayroll(
   value: unknown,
   now = new Date(),
 ) {
+  return prisma.$transaction(
+    (tx) => monthlyPayrollFromClient(tx, scope, value, now),
+    { isolationLevel: "RepeatableRead" },
+  );
+}
+
+/** Reuse the same closed-attendance calculation within a financial transaction. */
+export async function monthlyPayrollFromClient(
+  tx: Prisma.TransactionClient,
+  scope: ContractScope,
+  value: unknown,
+  now = new Date(),
+) {
   const { month, first, next, last } = monthBounds(value);
   const org = scope.organizationId,
     userId = scope.employeeId;
   const where = { organizationId: org, userId };
   const low = new Date(+first - 2 * dayMs),
     high = new Date(+next + 2 * dayMs);
-  return prisma.$transaction(
-    async (tx) => {
-      const person = await member(tx, org, userId);
-      if (!person) throw new WorkforceError(404, "Идэвхтэй ажилтан олдсонгүй.");
-      const contracts = {
-        organizationId: org,
-        employeeUserId: userId,
-        state: "ACCEPTED" as const,
-      };
-      const order: Prisma.EmploymentContractOrderByWithRelationInput[] = [
-        { startsOn: "asc" },
-        { employeeSignedAt: "asc" },
-        { id: "asc" },
-      ];
-      const [
-        prior,
-        current,
-        assignments,
-        records,
-        requests,
-        policy,
-        employment,
-      ] = await Promise.all([
-        tx.employmentContract.findFirst({
-          where: { ...contracts, startsOn: { lt: first } },
-          orderBy: [
-            { startsOn: "desc" },
-            { employeeSignedAt: "desc" },
-            { id: "desc" },
-          ],
-          select: rateSelect,
-        }),
-        tx.employmentContract.findMany({
-          where: { ...contracts, startsOn: { gte: first, lte: last } },
-          orderBy: order,
-          select: rateSelect,
-        }),
-        tx.workforceAssignment.findMany({
-          where: { ...where, from: { lte: last }, to: { gte: low } },
-          include: { shift: true },
-          orderBy: [{ from: "asc" }, { id: "asc" }],
-        }),
-        tx.attendanceRecord.findMany({
-          where: { ...where, clockIn: { gte: low, lt: high } },
-          select: { id: true, userId: true, clockIn: true, clockOut: true },
-          orderBy: { clockIn: "asc" },
-        }),
-        tx.workforceRequest.findMany({
-          where: {
-            ...where,
-            kind: { in: ["LEAVE", "OVERTIME"] },
-            state: "APPROVED",
-            from: { lt: high },
-            to: { gt: low },
-          },
-          orderBy: { from: "asc" },
-        }),
-        tx.workforcePolicy.findUnique({
-          where: { organizationId: org },
-          select: { timeZone: true, lateGraceMinutes: true },
-        }),
-        tx.organizationMember.findUniqueOrThrow({
-          where: { id: person.id },
-          select: { createdAt: true, employmentEndedAt: true },
-        }),
-      ]);
-      const rates = (prior ? [prior, ...current] : current).map((r) => ({
-        ...r,
-        baseShift: parseBaseShift(object(r.terms).baseShift),
-      }));
-      const earliest = person.workforceProfile?.hiredAt ?? employment.createdAt;
-      const joinedAt = new Date(
-        Math.min(+earliest, ...rates.map((r) => +r.startsOn)),
-      ).toISOString();
-      const report = estimatePayroll({
-        month,
-        timeZone: policy?.timeZone ?? "Asia/Ulaanbaatar",
-        lateGraceMinutes: policy?.lateGraceMinutes ?? 0,
-        now,
-        employee: {
-          userId,
-          name: person.workforceDisplayName ?? "",
-          department: "",
-          active: true,
-          joinedAt,
-          employmentEndedAt: employment.employmentEndedAt
-            ? dateKey(employment.employmentEndedAt)
-            : null,
+  const person = await member(tx, org, userId);
+  if (!person) throw new WorkforceError(404, "Идэвхтэй ажилтан олдсонгүй.");
+  const contracts = {
+    organizationId: org,
+    employeeUserId: userId,
+    state: "ACCEPTED" as const,
+  };
+  const order: Prisma.EmploymentContractOrderByWithRelationInput[] = [
+    { startsOn: "asc" },
+    { employeeSignedAt: { sort: "asc", nulls: "first" } },
+    { id: "asc" },
+  ];
+  const [prior, current, assignments, records, requests, policy, employment] =
+    await Promise.all([
+      tx.employmentContract.findFirst({
+        where: { ...contracts, startsOn: { lt: first } },
+        orderBy: [
+          { startsOn: "desc" },
+          { employeeSignedAt: { sort: "desc", nulls: "last" } },
+          { id: "desc" },
+        ],
+        select: rateSelect,
+      }),
+      tx.employmentContract.findMany({
+        where: { ...contracts, startsOn: { gte: first, lte: last } },
+        orderBy: order,
+        select: rateSelect,
+      }),
+      tx.workforceAssignment.findMany({
+        where: { ...where, from: { lte: last }, to: { gte: low } },
+        include: { shift: true },
+        orderBy: [{ from: "asc" }, { id: "asc" }],
+      }),
+      tx.attendanceRecord.findMany({
+        where: { ...where, clockIn: { gte: low, lt: high } },
+        select: { id: true, userId: true, clockIn: true, clockOut: true },
+        orderBy: { clockIn: "asc" },
+      }),
+      tx.workforceRequest.findMany({
+        where: {
+          ...where,
+          kind: { in: ["LEAVE", "OVERTIME"] },
+          state: "APPROVED",
+          from: { lt: high },
+          to: { gt: low },
         },
-        rates,
-        shifts: assignments.map((a) => a.shift),
-        assignments: assignments.map((a) => ({
-          ...a,
-          from: dateKey(a.from),
-          to: dateKey(a.to),
-        })),
-        records: records.map((r) => ({
-          ...r,
-          clockIn: r.clockIn.toISOString(),
-          clockOut: r.clockOut?.toISOString() ?? null,
-        })),
-        leaves: requests
-          .filter((r) => r.kind === "LEAVE")
-          .map((r) => ({
-            ...r,
-            note: scope.manage || scope.self ? r.note : "",
-          })),
-        overtime: requests
-          .filter((r) => r.kind === "OVERTIME")
-          .map((r) => ({
-            userId,
-            kind: "OVERTIME",
-            state: "APPROVED",
-            from: r.from.toISOString(),
-            to: r.to.toISOString(),
-          })),
-      });
-      const latest =
-        report.estimate === null
-          ? await tx.employmentContract.findFirst({
-              where: scope.where,
-              orderBy: { createdAt: "desc" },
-              select: { id: true, state: true, startsOn: true, endsOn: true },
-            })
-          : null;
-      const contractMessage =
-        latest?.state === "DRAFT"
-          ? "Гэрээ ноорог байна. Ажил олгогч болон ажилтан баталгаажуулсны дараа цалин бодогдоно."
-          : latest?.state === "AWAITING_EMPLOYEE"
-            ? "Ажилтны баталгаажуулалт хүлээгдэж байна. Гэрээг нээж хянаад баталгаажуулна уу."
-            : latest?.state === "ACCEPTED"
-              ? "Сонгосон сард гэрээ хүчинтэй эсэх болон гэрээний ажлын хуваарийг шалгана уу."
-              : "Хүчинтэй, хоёр тал баталгаажуулсан хөдөлмөрийн гэрээ шаардлагатай.";
-      return {
-        ...report,
-        contractMessage: report.estimate === null ? contractMessage : null,
-        contractId: latest?.id ?? null,
-        employeeName:
-          displayName(person) ||
-          rates[rates.length - 1]?.employeeName ||
-          person.user.email ||
-          "Ажилтан",
-        organizationName: person.organization.name,
-        canClassifyLeave: scope.manage,
-      };
+        orderBy: { from: "asc" },
+      }),
+      tx.workforcePolicy.findUnique({
+        where: { organizationId: org },
+        select: { timeZone: true, lateGraceMinutes: true },
+      }),
+      tx.organizationMember.findUniqueOrThrow({
+        where: { id: person.id },
+        select: { createdAt: true, employmentEndedAt: true },
+      }),
+    ]);
+  const rates = (prior ? [prior, ...current] : current).map((r) => ({
+    ...r,
+    baseShift: parseBaseShift(object(r.terms).baseShift),
+  }));
+  const earliest = person.workforceProfile?.hiredAt ?? employment.createdAt;
+  const joinedAt = new Date(
+    Math.min(+earliest, ...rates.map((r) => +r.startsOn)),
+  ).toISOString();
+  const report = estimatePayroll({
+    month,
+    timeZone: policy?.timeZone ?? "Asia/Ulaanbaatar",
+    lateGraceMinutes: policy?.lateGraceMinutes ?? 0,
+    now,
+    employee: {
+      userId,
+      name: person.workforceDisplayName ?? "",
+      department: "",
+      active: true,
+      joinedAt,
+      employmentEndedAt: employment.employmentEndedAt
+        ? dateKey(employment.employmentEndedAt)
+        : null,
     },
-    { isolationLevel: "RepeatableRead" },
-  );
+    rates,
+    shifts: assignments.map((a) => a.shift),
+    assignments: assignments.map((a) => ({
+      ...a,
+      from: dateKey(a.from),
+      to: dateKey(a.to),
+    })),
+    records: records.map((r) => ({
+      ...r,
+      clockIn: r.clockIn.toISOString(),
+      clockOut: r.clockOut?.toISOString() ?? null,
+    })),
+    leaves: requests
+      .filter((r) => r.kind === "LEAVE")
+      .map((r) => ({
+        ...r,
+        note: scope.manage || scope.self ? r.note : "",
+      })),
+    overtime: requests
+      .filter((r) => r.kind === "OVERTIME")
+      .map((r) => ({
+        userId,
+        kind: "OVERTIME",
+        state: "APPROVED",
+        from: r.from.toISOString(),
+        to: r.to.toISOString(),
+      })),
+  });
+  const latest =
+    report.estimate === null
+      ? await tx.employmentContract.findFirst({
+          where: scope.where,
+          orderBy: { createdAt: "desc" },
+          select: { id: true, state: true, startsOn: true, endsOn: true },
+        })
+      : null;
+  const contractMessage =
+    latest?.state === "DRAFT"
+      ? "Гэрээ ноорог байна. Ажил олгогч болон ажилтан баталгаажуулсны дараа цалин бодогдоно."
+      : latest?.state === "AWAITING_EMPLOYEE"
+        ? "Ажилтны баталгаажуулалт хүлээгдэж байна. Гэрээг нээж хянаад баталгаажуулна уу."
+        : latest?.state === "ACCEPTED"
+          ? "Сонгосон сард гэрээ хүчинтэй эсэх болон гэрээний ажлын хуваарийг шалгана уу."
+          : "Хүчинтэй, хоёр тал баталгаажуулсан хөдөлмөрийн гэрээ шаардлагатай.";
+  return {
+    ...report,
+    contractMessage: report.estimate === null ? contractMessage : null,
+    contractId: latest?.id ?? null,
+    employeeName:
+      displayName(person) ||
+      rates[rates.length - 1]?.employeeName ||
+      person.user.email ||
+      "Ажилтан",
+    organizationName: person.organization.name,
+    canClassifyLeave: scope.manage,
+  };
 }
 
 export async function todayCounter(scope: ContractScope) {
