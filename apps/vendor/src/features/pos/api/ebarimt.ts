@@ -459,37 +459,9 @@ export async function lookupEbarimtTin(
   const bridgeResult = await lookupEbarimtTinFromBridge(normalized, register);
   if (bridgeResult) return bridgeResult;
 
-  const res = await fetch(
-    `/api/ebarimt/tin?regNo=${encodeURIComponent(normalized)}`,
-    {
-      cache: "no-store",
-    },
-  ).catch(() => {
-    throw new EbarimtTinLookupUnavailableError("eBarimt TIN лавлагаа түр боломжгүй байна.");
-  });
-  const payload = await res.json().catch(() => ({}));
-
-  if (!res.ok) {
-    if (res.status >= 500) {
-      throw new EbarimtTinLookupUnavailableError("eBarimt TIN лавлагаа түр боломжгүй байна.");
-    }
-    throw new Error(
-      payload?.message || `eBarimt TIN lookup failed (HTTP ${res.status})`,
-    );
-  }
-
-  const result = payload as Partial<EbarimtTinLookupResult>;
-  const tin = normalizeTin(result.tin);
-  const name = pickText(result.name);
-  if (!isValidTin(tin)) {
-    throw new Error("Байгууллагын TIN мэдээлэл дутуу ирлээ");
-  }
-
-  return {
-    regNo: String(result.regNo || normalized).replace(/\D/g, "") || normalized,
-    tin,
-    name,
-  };
+  throw new EbarimtTinLookupUnavailableError(
+    "Кассын локал bridge-ээр байгууллагын мэдээлэл авч чадсангүй. PAX A35 Connect ажиллаж байгаа эсэхийг шалгана уу.",
+  );
 }
 
 export async function getLocalEbarimtInvalidReceiptSnapshot(

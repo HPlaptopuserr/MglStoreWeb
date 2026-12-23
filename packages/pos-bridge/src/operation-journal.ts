@@ -144,8 +144,14 @@ export class OperationJournal {
     operation: () => Promise<ChargeResult>,
   ): Promise<ChargeResult> {
     const filename = this.filename(id);
-    // One unresolved financial operation blocks this physical terminal, including after restart.
+    // Only a live operation owns the physical terminal. Keep stale reservations
+    // as review evidence while allowing a new, distinct payment identity.
     const lockfile = path.join(this.directory, "terminal.lock");
+    if (fs.existsSync(lockfile)) {
+      const owner = fs.readFileSync(lockfile, "utf8");
+      if (this.inFlight.has(owner)) throw new Error("Terminal operation is still running; try again when it finishes");
+      fs.renameSync(lockfile, `${lockfile}.review.${Date.now()}.${crypto.randomBytes(6).toString("hex")}`);
+    }
     let lock: number;
     try {
       lock = fs.openSync(lockfile, "wx", 0o600);
@@ -183,7 +189,9 @@ export class OperationJournal {
       };
     }
     this.persist(id, { ...entry, result });
-    if (result.status === "APPROVED" || result.status === "DECLINED")
+    // Persist every result first, including uncertainty. Replaying this exact
+    // request returns that evidence and never sends another purchase.
+    if (fs.existsSync(lockfile) && fs.readFileSync(lockfile, "utf8") === id)
       fs.unlinkSync(lockfile);
     return result;
   }

@@ -53,3 +53,13 @@ test("product names use the full receipt width above compact quantity and amount
     receipt.lines.length,
   );
 });
+
+test("organization receipt prints the buyer name separately from its numeric identifiers", () => {
+  const receipt = createSalesHistoryDemo(new Date())[0];
+  receipt.ebarimt = { status: "SUCCESS", receiptType: "B2B", customerName: 'Тест <ХХК>', customerTin: "12345678901", customerRegNo: "1234567" };
+  const html = receiptPrintLayout(receipt);
+  assert.match(html, /Байгууллага/);
+  assert.match(html, /Тест &lt;ХХК&gt;/);
+  assert.match(html, /12345678901/);
+  assert.match(html, /1234567/);
+});

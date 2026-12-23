@@ -62,6 +62,9 @@ export function formatReceipt(receipt: PosReceipt): string {
     receipt.ebarimt?.status === "SUCCESS"
       ? [
           "--------------------------------",
+          receipt.ebarimt.receiptType === "B2B" && receipt.ebarimt.customerName
+            ? `Байгууллага: ${receipt.ebarimt.customerName}`
+            : "",
           receipt.ebarimt.receiptType === "B2B" && receipt.ebarimt.customerRegNo
             ? `Байгууллагын РД: ${receipt.ebarimt.customerRegNo}`
             : "",

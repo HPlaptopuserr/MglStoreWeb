@@ -72,6 +72,8 @@ afterEach(() => {
   while (restores.length) restores.pop()?.();
 });
 beforeEach(() => {
+  stub(prisma.organization, "findUnique", async () => null);
+  stub(prisma.posBridgeBinding, "update", async () => ({ id: "binding" }));
   stub(
     prisma,
     "$transaction",
@@ -492,7 +494,7 @@ for (const guard of [
   { activeCommandId: "another-command", hasUnresolvedOperation: false },
   { activeCommandId: null, hasUnresolvedOperation: true },
 ]) {
-  test(`paired terminal rejects a different unresolved financial command ${JSON.stringify(guard)}`, async () => {
+  test(`paired terminal permits a new command while retaining old unresolved evidence ${JSON.stringify(guard)}`, async () => {
     stub(prisma.posBridgeBinding, "findUnique", async () => ({
       id: "binding",
       registerId: "register",
@@ -506,7 +508,7 @@ for (const guard of [
       operation: "settlement",
       shiftId: "blocked-shift",
     });
-    assert.equal(response.status, 409);
+    assert.equal(response.status, 200);
   });
 }
 

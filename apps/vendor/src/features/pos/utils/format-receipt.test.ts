@@ -53,3 +53,9 @@ test("successful non-VAT fiscal receipts print actual zero tax rather than the s
   assert.match(formatReceipt({ ...fiscalReceipt, ebarimt: { status: "SUCCESS", totalVAT: 100, totalCityTax: 20 } }), /Татвар: ₮120\n/);
   assert.match(formatReceipt({ ...fiscalReceipt, ebarimt: { status: "FAILED", totalVAT: 0 } }), /Татвар: ₮1,409.09/);
 });
+
+test("text receipt preserves the verified organization name and distinct TIN", () => {
+  const text = formatReceipt({ ...receipt, ebarimt: { status: "SUCCESS", receiptType: "B2B", customerName: "Тест ХХК", customerTin: "12345678901", customerRegNo: "1234567" } });
+  assert.match(text, /Байгууллага: Тест ХХК/);
+  assert.match(text, /Байгууллагын TIN: 12345678901/);
+});

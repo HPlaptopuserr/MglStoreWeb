@@ -618,6 +618,7 @@ export default function PosDemoPage() {
   const [ebarimtBuyerMode, setEbarimtBuyerMode] = useState<"B2C" | "B2B">("B2C");
   const [ebarimtCompanyRegNo, setEbarimtCompanyRegNo] = useState("");
   const [ebarimtCompanyTin, setEbarimtCompanyTin] = useState("");
+  const [ebarimtCompanyName, setEbarimtCompanyName] = useState("");
   const [ebarimtCompanyLookupLoading, setEbarimtCompanyLookupLoading] = useState(false);
   const [ebarimtCompanyLookupUnavailable, setEbarimtCompanyLookupUnavailable] = useState(false);
   const [ebarimtBuyerSubmitting, setEbarimtBuyerSubmitting] = useState(false);
@@ -2327,6 +2328,7 @@ export default function PosDemoPage() {
     setEbarimtBuyerMode("B2C");
     setEbarimtCompanyRegNo("");
     setEbarimtCompanyTin("");
+    setEbarimtCompanyName("");
     setEbarimtBuyerError("");
     setEbarimtCompanyLookupLoading(false);
     setEbarimtCompanyLookupUnavailable(false);
@@ -2347,10 +2349,12 @@ export default function PosDemoPage() {
     setEbarimtCompanyLookupUnavailable(false);
     setEbarimtBuyerError("");
     setEbarimtCompanyTin("");
+    setEbarimtCompanyName("");
     try {
       const result = await lookupEbarimtTin(regNo, registerConfig);
       setEbarimtCompanyRegNo(result.regNo);
       setEbarimtCompanyTin(result.tin);
+      setEbarimtCompanyName(result.name ?? "");
       return result;
     } catch (error: unknown) {
       setEbarimtCompanyLookupUnavailable(error instanceof EbarimtTinLookupUnavailableError);
@@ -2381,6 +2385,7 @@ export default function PosDemoPage() {
           type: "B2B",
           tin,
           regNo: normalizedRegNo || undefined,
+          name: ebarimtCompanyName || undefined,
         };
       }
 
@@ -2580,6 +2585,7 @@ export default function PosDemoPage() {
         setEbarimtBuyerMode("B2B");
         setEbarimtCompanyRegNo("");
         setEbarimtCompanyTin("");
+        setEbarimtCompanyName("");
         setEbarimtBuyerError("");
         setView("register");
         setScanStatus("success");
@@ -4210,6 +4216,7 @@ export default function PosDemoPage() {
                       onChange={(event) => {
                         setEbarimtCompanyRegNo(event.target.value.replace(/\D/g, "").slice(0, 7));
                         setEbarimtCompanyTin("");
+                        setEbarimtCompanyName("");
                         setEbarimtCompanyLookupUnavailable(false);
                         setEbarimtBuyerError("");
                       }}
@@ -4254,7 +4261,8 @@ export default function PosDemoPage() {
                     </div>
                   ) : ebarimtCompanyTin && (
                     <div className="mt-3 rounded-xl bg-white px-3 py-2 text-xs font-black text-emerald-700 ring-1 ring-emerald-100">
-                      <p>TIN: {ebarimtCompanyTin}</p>
+                      {ebarimtCompanyName && <p className="mb-1 text-sm">{ebarimtCompanyName}</p>}
+                      <p>Татвар төлөгчийн дугаар (TIN): {ebarimtCompanyTin}</p>
                     </div>
                   )}
                   <p className="mt-2 text-xs font-semibold text-emerald-800">

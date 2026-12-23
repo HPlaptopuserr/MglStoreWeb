@@ -45,7 +45,7 @@ test("concurrent retries and a restarted bridge never send the purchase twice", 
 });
 
 for (const kind of ["exception", "unknown", "interrupted"] as const) {
-  test(`${kind} operation blocks a new purchase across restart`, async () => {
+  test(`${kind} operation preserves its evidence but permits a distinct new purchase after restart`, async () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "pgw-journal-"));
     try {
       const journal = new OperationJournal(directory);
@@ -77,14 +77,13 @@ for (const kind of ["exception", "unknown", "interrupted"] as const) {
       );
       assert.equal(duplicate.status, "FAILED");
       assert.equal(dispatched, false);
-      await assert.rejects(
-        restarted.execute("new", "new", "terminal", async () => {
-          dispatched = true;
-          return { status: "APPROVED" };
-        }),
-        /unresolved/,
-      );
-      assert.equal(dispatched, false);
+      const next = await restarted.execute("new", "new", "terminal", async () => {
+        dispatched = true;
+        return { status: "APPROVED" };
+      });
+      assert.equal(next.status, "APPROVED");
+      assert.equal(dispatched, true);
+      assert.equal(restarted.lookup("original", "original")?.status, "FAILED");
       release?.();
       await pending;
     } finally {
@@ -178,10 +177,12 @@ test("unknown and active operations cannot be released by stored cancellation co
     assert.equal(journal.lookup("charge:active", "exact")?.status, "FAILED");
     assert.equal(normalizations, 0);
     assert.equal(fs.readFileSync(path.join(directory, "terminal.lock"), "utf8"), "charge:active");
+    await assert.rejects(journal.execute("charge:new-active", "new", "terminal", async () => ({ status: "APPROVED" })), /still running/);
     release?.(); await pending;
     assert.equal(journal.lookup("charge:active", "exact")?.status, "FAILED");
     assert.equal(normalizations, 1);
-    await assert.rejects(journal.execute("charge:new", "new", "terminal", async () => ({ status: "APPROVED" })), /unresolved/);
+    assert.equal((await journal.execute("charge:new", "new", "terminal", async () => ({ status: "APPROVED" }))).status, "APPROVED");
+    assert.equal(journal.lookup("charge:active", "exact")?.status, "FAILED");
   } finally { fs.rmSync(directory, { recursive: true, force: true }); }
 });
 

@@ -395,13 +395,8 @@ router.post(["/pos/payments/card/authorize", "/pos/payments/card/authorize-v2"],
       if (await isMissingCardRequestArchived(tx, attemptId)) {
         throw toApiError(409, "Энэ картын хүсэлт серверт үүсээгүй нь шалгагдаж, тусад нь хадгалагдсан байна. Хуучин хүсэлтээр дахин төлбөр эхлүүлэхгүй.");
       }
-      if (bridgeBindingId && registerId) {
-        const binding = await tx.posBridgeBinding.findUnique({ where: { id: bridgeBindingId } });
-        const unresolved = await tx.cardPaymentAttempt.findFirst({ where: { registerId, consumedAt: null,
-          status: { in: [PosPaymentStatus.PENDING, PosPaymentStatus.FAILED] } }, select: { id: true } });
-        if (binding?.activeCommandId || binding?.hasUnresolvedOperation || unresolved)
-          throw toApiError(409, "Терминалын өмнөх төлбөр эсвэл үйлдлийг эхлээд шалгана уу");
-      }
+      // Historical pending/failed attempts remain available for reconciliation.
+      // They must not block a different customer's new payment identity.
       if (manualCardAttempt) {
         const pending = await tx.cardPaymentAttempt.findFirst({ where: {
           registerId, organizationId: effectiveOrganizationId, consumedAt: null,

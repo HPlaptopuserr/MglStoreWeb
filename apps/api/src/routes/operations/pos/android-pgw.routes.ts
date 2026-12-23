@@ -266,16 +266,7 @@ router.post("/pos/payments/android-pgw/command", async (req, res) => {
       }
 
       if (binding && operation !== "cancel") {
-        if (
-          (binding.activeCommandId &&
-            binding.activeCommandId !== command.requestId) ||
-          (binding.hasUnresolvedOperation &&
-            binding.activeCommandId !== command.requestId)
-        )
-          throw new BridgePairingError(
-            409,
-            "Терминалын өмнөх үйлдлийг эхлээд тулгана уу",
-          );
+        // A stale command/heartbeat is evidence for review, not a permanent terminal lock.
         await tx.posBridgeBinding.update({
           where: { id: binding.id },
           data: { activeCommandId: command.requestId },

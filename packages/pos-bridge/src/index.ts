@@ -288,7 +288,7 @@ app.get("/ebarimt/tin", async (req: Request, res: Response) => {
       infoUpstream.statusCode >= 300 ||
       infoPayload.status !== 200 ||
       infoPayload.data?.found === false ||
-      !name
+      !name || !/[A-Za-zА-Яа-яӨөҮүЁё]/.test(name)
     ) {
       res.status(404).json({
         message: infoPayload.msg || `Organization name not found for TIN ${tin}`,

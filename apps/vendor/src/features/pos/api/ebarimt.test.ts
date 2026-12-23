@@ -8,18 +8,34 @@ import {
   parseInvalidReceiptSnapshot,
 } from "./ebarimt";
 
-test("TIN lookup distinguishes a service outage from a missing registration", async (t) => {
-  const request = t.mock.method(globalThis, "fetch", async () =>
-    Response.json({ message: "lookup unavailable" }, { status: 503 }),
-  );
+function localLookupBrowser(t: { after: (fn: () => void) => void }) {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {} });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  });
+}
+
+test("TIN lookup uses the cashier bridge and never a hosted fallback on outage", async (t) => {
+  localLookupBrowser(t);
+  const urls: string[] = [];
+  const request = t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    urls.push(String(input));
+    return Response.json({ message: "lookup unavailable" }, { status: 503 });
+  });
   await assert.rejects(lookupEbarimtTin("1234567"), EbarimtTinLookupUnavailableError);
-  request.mock.mockImplementation(async () =>
-    Response.json({ message: "Байгууллагын мэдээлэл олдсонгүй" }, { status: 404 }),
-  );
+  assert.deepEqual(urls, ["http://127.0.0.1:7420/ebarimt/tin?regNo=1234567"]);
+  request.mock.mockImplementation(async () => Response.json({ message: "Байгууллагын мэдээлэл олдсонгүй" }, { status: 404 }));
   await assert.rejects(lookupEbarimtTin("1234567"), (error: unknown) =>
     error instanceof Error && !(error instanceof EbarimtTinLookupUnavailableError) &&
       error.message === "Байгууллагын мэдээлэл олдсонгүй",
   );
+});
+test("local lookup preserves the organization's name separately from its TIN", async (t) => {
+  localLookupBrowser(t);
+  t.mock.method(globalThis, "fetch", async () => Response.json({ regNo: "1234567", tin: "12345678901", name: "Тест ХХК" }));
+  assert.deepEqual(await lookupEbarimtTin("1234567"), { regNo: "1234567", tin: "12345678901", name: "Тест ХХК" });
 });
 
 const receipt: PosReceipt = {
