@@ -100,50 +100,69 @@ export async function monthlyPayroll(
       const joinedAt = new Date(
         Math.min(+earliest, ...rates.map((r) => +r.startsOn)),
       ).toISOString();
-      return {
-        ...estimatePayroll({
-          month,
-          timeZone: policy?.timeZone ?? "Asia/Ulaanbaatar",
-          lateGraceMinutes: policy?.lateGraceMinutes ?? 0,
-          now,
-          employee: {
-            userId,
-            name: person.workforceDisplayName ?? "",
-            department: "",
-            active: true,
-            joinedAt,
-            employmentEndedAt: employment.employmentEndedAt
-              ? dateKey(employment.employmentEndedAt)
-              : null,
-          },
-          rates,
-          shifts: assignments.map((a) => a.shift),
-          assignments: assignments.map((a) => ({
-            ...a,
-            from: dateKey(a.from),
-            to: dateKey(a.to),
-          })),
-          records: records.map((r) => ({
+      const report = estimatePayroll({
+        month,
+        timeZone: policy?.timeZone ?? "Asia/Ulaanbaatar",
+        lateGraceMinutes: policy?.lateGraceMinutes ?? 0,
+        now,
+        employee: {
+          userId,
+          name: person.workforceDisplayName ?? "",
+          department: "",
+          active: true,
+          joinedAt,
+          employmentEndedAt: employment.employmentEndedAt
+            ? dateKey(employment.employmentEndedAt)
+            : null,
+        },
+        rates,
+        shifts: assignments.map((a) => a.shift),
+        assignments: assignments.map((a) => ({
+          ...a,
+          from: dateKey(a.from),
+          to: dateKey(a.to),
+        })),
+        records: records.map((r) => ({
+          ...r,
+          clockIn: r.clockIn.toISOString(),
+          clockOut: r.clockOut?.toISOString() ?? null,
+        })),
+        leaves: requests
+          .filter((r) => r.kind === "LEAVE")
+          .map((r) => ({
             ...r,
-            clockIn: r.clockIn.toISOString(),
-            clockOut: r.clockOut?.toISOString() ?? null,
+            note: scope.manage || scope.self ? r.note : "",
           })),
-          leaves: requests
-            .filter((r) => r.kind === "LEAVE")
-            .map((r) => ({
-              ...r,
-              note: scope.manage || scope.self ? r.note : "",
-            })),
-          overtime: requests
-            .filter((r) => r.kind === "OVERTIME")
-            .map((r) => ({
-              userId,
-              kind: "OVERTIME",
-              state: "APPROVED",
-              from: r.from.toISOString(),
-              to: r.to.toISOString(),
-            })),
-        }),
+        overtime: requests
+          .filter((r) => r.kind === "OVERTIME")
+          .map((r) => ({
+            userId,
+            kind: "OVERTIME",
+            state: "APPROVED",
+            from: r.from.toISOString(),
+            to: r.to.toISOString(),
+          })),
+      });
+      const latest =
+        report.estimate === null
+          ? await tx.employmentContract.findFirst({
+              where: scope.where,
+              orderBy: { createdAt: "desc" },
+              select: { id: true, state: true, startsOn: true, endsOn: true },
+            })
+          : null;
+      const contractMessage =
+        latest?.state === "DRAFT"
+          ? "Гэрээ ноорог байна. Ажил олгогч болон ажилтан баталгаажуулсны дараа цалин бодогдоно."
+          : latest?.state === "AWAITING_EMPLOYEE"
+            ? "Ажилтны баталгаажуулалт хүлээгдэж байна. Гэрээг нээж хянаад баталгаажуулна уу."
+            : latest?.state === "ACCEPTED"
+              ? "Сонгосон сард гэрээ хүчинтэй эсэх болон гэрээний ажлын хуваарийг шалгана уу."
+              : "Хүчинтэй, хоёр тал баталгаажуулсан хөдөлмөрийн гэрээ шаардлагатай.";
+      return {
+        ...report,
+        contractMessage: report.estimate === null ? contractMessage : null,
+        contractId: latest?.id ?? null,
         employeeName:
           displayName(person) ||
           rates[rates.length - 1]?.employeeName ||

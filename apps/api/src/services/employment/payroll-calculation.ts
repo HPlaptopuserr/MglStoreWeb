@@ -75,7 +75,13 @@ type DayCounter = {
   clockInLocal: string;
   clockOutLocal: string | null;
   open: boolean;
-  phase: "WORKING" | "BREAK" | "WAITING" | "ENDED" | "CLOSED";
+  phase:
+    | "WORKING"
+    | "BREAK"
+    | "WAITING"
+    | "ENDED"
+    | "CLOSED"
+    | "MISSING_CLOCK_OUT";
   monthDays: number;
   plannedMinutes: number;
   monthlySalary: string;
@@ -251,6 +257,19 @@ export function estimatePayroll(input: {
         Math.min(Date.parse(r.clockOut!), +now),
       ]);
     const open = dayRecords.some((r) => !r.clockOut);
+    const cutoff = (clockIn: string) => {
+      const localDay = dateKey(wallNow(input.timeZone, new Date(clockIn)));
+      return +wallToInstant(
+        new Date(Date.parse(`${localDay}T00:00:00Z`) + dayMs),
+        input.timeZone,
+      );
+    };
+    const missingClockOut = dayRecords.some(
+      (r) => !r.clockOut && +now >= cutoff(r.clockIn),
+    );
+    const running = dayRecords.some(
+      (r) => !r.clockOut && +now < cutoff(r.clockIn),
+    );
     const breakMs = (shift?.breakMinutes ?? 0) * 60_000;
     const mid = start + (end - start - breakMs) / 2;
     const regular: Interval[] = row?.scheduledStart
@@ -300,15 +319,20 @@ export function estimatePayroll(input: {
     ) {
       const punches: Interval[] = dayRecords.map((r) => [
         Date.parse(r.clockIn),
-        r.clockOut ? Math.min(Date.parse(r.clockOut), +now) : +now,
+        r.clockOut
+          ? Math.min(Date.parse(r.clockOut), +now)
+          : Math.min(+now, cutoff(r.clockIn)),
       ]);
       const active = regular.some(([a, b]) => a <= +now && +now < b);
-      const remaining = open
+      const lastCutoff = Math.max(
+        ...dayRecords.filter((r) => !r.clockOut).map((r) => cutoff(r.clockIn)),
+      );
+      const remaining = running
         ? regular
-            .filter(([, b]) => b > +now)
+            .filter(([, b]) => Math.min(b, lastCutoff) > +now)
             .map(([a, b]) => ({
               start: new Date(Math.max(a, +now)).toISOString(),
-              end: new Date(b).toISOString(),
+              end: new Date(Math.min(b, lastCutoff)).toISOString(),
             }))
         : [];
       counter = {
@@ -317,16 +341,19 @@ export function estimatePayroll(input: {
         timeZone: input.timeZone,
         clockInLocal: clockLabel(firstIn)!,
         clockOutLocal: clockLabel(lastOut),
-        open,
-        phase: !open
-          ? "CLOSED"
-          : +now < start
-            ? "WAITING"
-            : +now >= end
-              ? "ENDED"
-              : active
-                ? "WORKING"
-                : "BREAK",
+        open: running,
+        phase:
+          missingClockOut && !running
+            ? "MISSING_CLOCK_OUT"
+            : !open
+              ? "CLOSED"
+              : +now < start
+                ? "WAITING"
+                : +now >= end
+                  ? "ENDED"
+                  : active
+                    ? "WORKING"
+                    : "BREAK",
         monthDays: denom,
         plannedMinutes: plan,
         monthlySalary: rate.monthlySalary.toString(),
@@ -399,21 +426,23 @@ export function estimatePayroll(input: {
         else overtime.push([s, e]);
       }
     totals.approvedOvertimeMinutes += unionMinutes(overtime);
-    const status = open
-      ? "OPEN"
-      : present
-        ? absent
-          ? "OUTSIDE_SHIFT"
-          : "PRESENT"
-        : !row
-          ? "OUTSIDE"
-          : absent
-            ? "ABSENT"
-            : future
-              ? "FUTURE"
-              : activeLeaves.length && row.scheduledStart
-                ? "LEAVE"
-                : row.status;
+    const status = missingClockOut
+      ? "MISSING_CLOCK_OUT"
+      : open
+        ? "OPEN"
+        : present
+          ? absent
+            ? "OUTSIDE_SHIFT"
+            : "PRESENT"
+          : !row
+            ? "OUTSIDE"
+            : absent
+              ? "ABSENT"
+              : future
+                ? "FUTURE"
+                : activeLeaves.length && row.scheduledStart
+                  ? "LEAVE"
+                  : row.status;
     return {
       date,
       status,

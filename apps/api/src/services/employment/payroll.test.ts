@@ -202,9 +202,12 @@ test("date and month boundaries, open shifts and breaks stop the live counter co
   const overnight = estimatePayroll(input).counter;
   assert.ok(overnight);
   assert.equal(overnight.date, "2026-05-31");
-  assert.equal(overnight.workedMs, 3 * 3600_000);
+  assert.equal(overnight.workedMs, 2 * 3600_000);
+  assert.equal(overnight.phase, "MISSING_CLOCK_OUT");
+  assert.equal(overnight.open, false);
+  assert.deepEqual(overnight.windows, []);
   input.now = time("2026-06-01", "06:05");
-  assert.equal(estimatePayroll(input).counter?.phase, "ENDED");
+  assert.equal(estimatePayroll(input).counter?.phase, "MISSING_CLOCK_OUT");
   input.records[0].clockOut = time("2026-06-01", "06:00").toISOString();
   assert.equal(estimatePayroll(input).counter?.phase, "CLOSED");
 });

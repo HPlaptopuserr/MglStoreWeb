@@ -105,6 +105,7 @@ router.get(
       jobTitle: target.workforceProfile?.jobTitle ?? "",
       duties: "",
       conditions: "",
+      additionalConditions: "",
       schedule: "",
       paySchedule: "",
     };
@@ -141,7 +142,7 @@ function sameDraft(row: Draft, input: ContractInput) {
     JSON.stringify(parseBaseShift(oldFields.baseShift)) ===
       JSON.stringify(input.baseShift) &&
     (Object.keys(termFields) as (keyof TermFields)[]).every(
-      (key) => oldFields[key] === input.fields[key],
+      (key) => (oldFields[key] ?? "") === input.fields[key],
     )
   );
 }

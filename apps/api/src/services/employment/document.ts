@@ -97,6 +97,29 @@ export async function makeDocument(
           .replace(/\s+/g, " ")
           .trim();
         if (line) paragraphs.push(line);
+        if (line.startsWith("8.5.") && input.fields.additionalConditions) {
+          const additions = input.fields.additionalConditions
+            .split(/\r?\n/)
+            .map((text) => text.trim())
+            .filter(Boolean);
+          let anchor = para;
+          for (const [index, text] of additions.entries()) {
+            const content = `8.5.${index + 1}. ${text}`;
+            const extra = doc.createElementNS(wordNamespace, "w:p");
+            const style = Array.from(para.childNodes).find(
+              (node) => node.nodeName === "w:pPr",
+            );
+            if (style) extra.appendChild(style.cloneNode(true));
+            const run = doc.createElementNS(wordNamespace, "w:r");
+            const value = doc.createElementNS(wordNamespace, "w:t");
+            value.appendChild(doc.createTextNode(content));
+            run.appendChild(value);
+            extra.appendChild(run);
+            anchor.parentNode?.insertBefore(extra, anchor.nextSibling);
+            anchor = extra;
+            paragraphs.push(content);
+          }
+        }
       }
     }
     zip.file(file, new XMLSerializer().serializeToString(doc));
@@ -164,13 +187,11 @@ export async function acceptedPdf(
       index === 0 ||
       (text.length < 90 && text === text.toLocaleUpperCase("mn-MN"));
     if (heading && pdf.y > pdf.page.height - 100) pdf.addPage();
-    pdf
-      .fontSize(index === 0 ? 16 : heading ? 11 : 10)
-      .text(text, {
-        paragraphGap: heading ? 6 : 3,
-        lineGap: 1,
-        align: index === 0 ? "center" : "left",
-      });
+    pdf.fontSize(index === 0 ? 16 : heading ? 11 : 10).text(text, {
+      paragraphGap: heading ? 6 : 3,
+      lineGap: 1,
+      align: index === 0 ? "center" : "left",
+    });
   }
   if (pdf.y > pdf.page.height - 330) pdf.addPage();
   pdf.moveDown().fontSize(13).text("Гэрээний цахим баталгаажуулалт");

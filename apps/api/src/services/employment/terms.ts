@@ -14,6 +14,7 @@ export const termFields = {
   jobTitle: ["Албан тушаал", 150],
   duties: ["Гүйцэтгэх ажил үүрэг", 3000],
   conditions: ["Хөдөлмөрийн нөхцөл", 2000],
+  additionalConditions: ["Нэмэлт нөхцөл", 5000],
   schedule: ["Ажлын цаг, амралт", 1500],
   paySchedule: ["Цалин олгох хуваарь", 500],
 } as const;
@@ -103,7 +104,12 @@ export function parseContract(value: unknown): ContractInput {
   const fields = {} as TermFields;
   for (const key of Object.keys(termFields) as (keyof TermFields)[]) {
     const [label, max] = termFields[key];
-    fields[key] = text(source[key], label, max, key === "employeePhone");
+    fields[key] = text(
+      source[key],
+      label,
+      max,
+      key === "employeePhone" || key === "additionalConditions",
+    );
   }
   if (
     typeof body.requestKey !== "string" ||
