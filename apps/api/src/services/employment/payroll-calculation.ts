@@ -196,6 +196,7 @@ export function estimatePayroll(input: {
       extraByDate.set(date, others);
     }
   let accrued = new Prisma.Decimal(0);
+  let accruing = new Prisma.Decimal(0);
   const totals = {
     scheduledDays: 0,
     scheduledMinutes: 0,
@@ -361,7 +362,21 @@ export function estimatePayroll(input: {
         windows: remaining,
       };
     }
+    // Preview only still-running punches. Closed payroll remains unchanged;
+    // stale missing checkouts require an approved correction before payment.
+    const livePunches: Interval[] = dayRecords
+      .filter((r) => !r.clockOut && +now < cutoff(r.clockIn))
+      .map((r) => [Date.parse(r.clockIn), +now]);
+    const accruingPayableMs = normalMs(
+      [...closed, ...livePunches, ...paid],
+      windows,
+    );
+    const accruingAmount =
+      dayRate && plan && row?.scheduledStart
+        ? dayRate.mul(accruingPayableMs).div(plan * 60000)
+        : null;
     if (amount) accrued = accrued.plus(amount);
+    if (accruingAmount) accruing = accruing.plus(accruingAmount);
     const future = date > today;
     const present = !future && dayRecords.length > 0;
     const absent =
@@ -460,6 +475,7 @@ export function estimatePayroll(input: {
       extraMinutes,
       payableMinutes: rate ? payableMinutes : 0,
       amount: amount?.toFixed(0) ?? null,
+      accruingAmount: accruingAmount?.toFixed(0) ?? null,
       dayRate: dayRate?.toFixed(2) ?? null,
       monthlySalary: rate?.monthlySalary.toString() ?? null,
       leaves: activeLeaves.map((l) => ({
@@ -477,6 +493,8 @@ export function estimatePayroll(input: {
     counter: counter as DayCounter | null,
     estimate:
       covered && totals.scheduledMinutes > 0 ? accrued.toFixed(0) : null,
+    accruingEstimate:
+      covered && totals.scheduledMinutes > 0 ? accruing.toFixed(0) : null,
     salaryRates: rates
       .filter((r) => daily.some((d) => forDate(d.date)?.id === r.id))
       .map((r) => ({

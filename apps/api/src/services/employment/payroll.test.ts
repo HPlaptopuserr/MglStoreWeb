@@ -313,3 +313,54 @@ test("an actual full rostered shift pays one daily rate across seasonal clock ch
     assert.equal(result.counter?.workedMs, plan * 60000);
   }
 });
+
+test("running work accrues a separate preview without settling open payroll", () => {
+  const input = calendar();
+  input.now = time("2026-05-01", "10:00");
+  input.records = [punch("2026-05-01", "09:00", null)];
+  let report = estimatePayroll(input);
+  assert.equal(report.estimate, "0");
+  assert.equal(report.accruingEstimate, "17857");
+  assert.equal(report.days[0].accruingAmount, "17857");
+  input.now = time("2026-05-01", "13:30");
+  report = estimatePayroll(input);
+  assert.equal(report.accruingEstimate, "71429");
+  input.now = time("2026-05-01", "14:00");
+  assert.equal(estimatePayroll(input).accruingEstimate, "71429");
+  input.now = time("2026-05-01", "23:59");
+  assert.equal(estimatePayroll(input).accruingEstimate, "142857");
+  input.now = time("2026-05-02", "00:00");
+  report = estimatePayroll(input);
+  assert.equal(report.accruingEstimate, "0");
+  assert.equal(report.days[0].status, "MISSING_CLOCK_OUT");
+  input.records[0] = punch("2026-05-01", "09:00", "18:00");
+  report = estimatePayroll(input);
+  assert.equal(report.estimate, "142857");
+  assert.equal(report.accruingEstimate, report.estimate);
+});
+
+test("preview unions closed work, repeated open punches and paid leave without duplication", () => {
+  const input = calendar();
+  input.now = time("2026-05-01", "12:00");
+  input.records = [
+    punch("2026-05-01", "09:00", "10:00"),
+    punch("2026-05-01", "10:00", null),
+    punch("2026-05-01", "10:30", null),
+  ];
+  let report = estimatePayroll(input);
+  assert.equal(report.estimate, "17857");
+  assert.equal(report.accruingEstimate, "53571");
+  input.leaves = [
+    {
+      id: "paid",
+      from: time("2026-05-01", "11:00"),
+      to: time("2026-05-01", "12:00"),
+      leaveCategory: "PERSONAL",
+      leavePay: "PAID",
+      note: "",
+    },
+  ];
+  report = estimatePayroll(input);
+  assert.equal(report.estimate, "35714");
+  assert.equal(report.accruingEstimate, "53571");
+});
