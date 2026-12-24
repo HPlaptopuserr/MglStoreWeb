@@ -62,3 +62,22 @@ and appends a private audit record; it does not append duplicate annual costs.
 
 Migration: `20261223120000_employee_payroll_posting` adds only the three new tables
 and their indexes/foreign keys. It does not backfill actual payroll or policy rates.
+
+## Contractual annual estimate
+
+Owner finance additionally exposes `contractSalaryBudget`, independently of
+`contractSalaryFund` (the selected day's monthly basis) and recorded expenses.
+`CALENDAR_DAYS` means each effective monthly rate is weighted by covered civil
+days divided by that month's calendar days, then rounded half-up to cents per
+employee/month before summing. For example, a 3,000,000 MNT contract starting
+2026-12-03 estimates 2,806,451.61 MNT for 2026, and 36,000,000 MNT for a full 2027.
+This is a contractual estimate, not earned attendance payroll, a posted cost or a
+payment. It does not include bonuses or employer insurance.
+
+`CURRENT_ROSTER` includes active, nondeleted members/users of the active
+organization. It is not a reconstruction of former/deleted staff history.
+Employment end is an inclusive upper bound. Each civil day selects the latest
+started accepted agreement (signature and ID break ties) before testing expiry;
+an expired replacement never revives an older overlapping contract. Future
+accepted agreements within the selected year are included. No financial record
+is created, and recorded expense/profit/completeness calculations are unchanged.

@@ -30,9 +30,19 @@ type Fund = {
   monthlyBaseSalary: string;
   employees: Array<{ userId: string; name: string; monthlySalary: string }>;
 };
+type Budget = {
+  year: number;
+  basis: "CALENDAR_DAYS";
+  basisScope: "CURRENT_ROSTER";
+  annualBaseSalary: string;
+  employeeCount: number;
+  months: Array<{ month: string; baseSalary: string }>;
+  employees: Array<{ userId: string; name: string; annualBaseSalary: string }>;
+};
 type Report = {
   organizationId: string;
   contractSalaryFund: Fund;
+  contractSalaryBudget: Budget;
   annual: {
     expenses: string;
     result: string | null;
@@ -219,6 +229,36 @@ test(
               },
             ],
           });
+          assert.deepEqual(report.contractSalaryBudget, {
+            year: 2026,
+            basis: "CALENDAR_DAYS",
+            basisScope: "CURRENT_ROSTER",
+            annualBaseSalary: "3000000.00",
+            employeeCount: 1,
+            months: Array.from({ length: 12 }, (_, month) => ({
+              month: `2026-${String(month + 1).padStart(2, "0")}`,
+              baseSalary: month === 11 ? "3000000.00" : "0.00",
+            })),
+            employees: [
+              {
+                userId: people.worker,
+                name: "Саруул",
+                annualBaseSalary: "3000000.00",
+              },
+            ],
+          });
+          // The annual contractual estimate is independent of the selected day;
+          // it does not pretend to be closed attendance or a posted expense.
+          assert.deepEqual(
+            (await read("2026-11-30")).contractSalaryBudget,
+            report.contractSalaryBudget,
+          );
+          assert.equal(
+            await prisma.employeePayrollRecord.count({
+              where: { organizationId: org },
+            }),
+            0,
+          );
           assert.equal(report.selectedMonth.payroll, "0.00");
           assert.equal(report.annual.expenses, "0.00");
           assert.equal(report.annual.result, null);
@@ -278,6 +318,10 @@ test(
           const report = await read();
           assert.equal(
             report.contractSalaryFund.monthlyBaseSalary,
+            "3000000.00",
+          );
+          assert.equal(
+            report.contractSalaryBudget.annualBaseSalary,
             "3000000.00",
           );
           assert.equal(report.selectedMonth.payroll, "1000000.00");
@@ -410,6 +454,32 @@ test(
           fund = (await read("2026-12-24")).contractSalaryFund;
           assert.equal(fund.employeeCount, 1);
           assert.equal(fund.monthlyBaseSalary, "6300000.00");
+          const budget = (await read()).contractSalaryBudget;
+          assert.equal(budget.employeeCount, 4);
+          assert.deepEqual(
+            new Set(budget.employees.map((employee) => employee.userId)),
+            new Set([
+              people.worker,
+              people.expired,
+              people.ended,
+              people.endDay,
+            ]),
+          );
+          assert.equal(
+            budget.employees.find(
+              (employee) => employee.userId === people.ended,
+            )?.annualBaseSalary,
+            "6387096.77",
+          );
+          assert.equal(JSON.stringify(budget).includes("PRIVATE"), false);
+          assert.equal(
+            JSON.stringify(budget).includes("FOREIGN COMPANY"),
+            false,
+          );
+          assert.deepEqual(
+            Object.keys(budget.employees[0]).sort(),
+            ["userId", "name", "annualBaseSalary"].sort(),
+          );
           const endDayReport = await read("2026-12-22");
           assert.equal(
             endDayReport.contractSalaryFund.employees.some(
@@ -443,6 +513,11 @@ test(
       await t.test(
         "general directors can read the fund but cannot edit finances, while staff and wrong companies cannot read it",
         async () => {
+          assert.equal(
+            (await read("2026-12-23", people.director)).contractSalaryBudget
+              .employeeCount,
+            6,
+          );
           assert.equal(
             (await read("2026-12-23", people.director)).contractSalaryFund
               .monthlyBaseSalary,

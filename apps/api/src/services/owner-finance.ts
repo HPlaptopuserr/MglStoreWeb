@@ -11,6 +11,8 @@ import {
   readOrganizationFinance,
 } from "./organization-finance";
 
+import { readContractSalaryBudget } from "./contract-salary-budget";
+
 type Client = Prisma.TransactionClient;
 type PlanData = {
   annualTarget: string | null;
@@ -310,20 +312,22 @@ export async function readOwnerFinance(
 ) {
   const { from, to } = ownerFinanceDayRange(date);
   // A bounded twelve-month snapshot reuses the existing accounting definitions.
-  const [months, daily, saved, contractSalaryFund] = await Promise.all([
-    Promise.all(
-      Array.from({ length: 12 }, (_, i) =>
-        readOrganizationFinance(
-          tx,
-          organizationId,
-          `${year}-${String(i + 1).padStart(2, "0")}`,
+  const [months, daily, saved, contractSalaryFund, contractSalaryBudget] =
+    await Promise.all([
+      Promise.all(
+        Array.from({ length: 12 }, (_, i) =>
+          readOrganizationFinance(
+            tx,
+            organizationId,
+            `${year}-${String(i + 1).padStart(2, "0")}`,
+          ),
         ),
       ),
-    ),
-    readFinanceSalesRange(tx, organizationId, { from, to }),
-    plan(tx, organizationId, year),
-    readContractSalaryFund(tx, organizationId, date),
-  ]);
+      readFinanceSalesRange(tx, organizationId, { from, to }),
+      plan(tx, organizationId, year),
+      readContractSalaryFund(tx, organizationId, date),
+      readContractSalaryBudget(tx, organizationId, year),
+    ]);
   const annual = summarizeOwnerYear(months.map((m) => m.report));
   const income = new Prisma.Decimal(daily.pos._sum.grandTotal ?? 0)
     .plus(daily.online.amount)
@@ -334,6 +338,7 @@ export async function readOwnerFinance(
     year,
     date,
     contractSalaryFund,
+    contractSalaryBudget,
     version: saved.version,
     plan: saved.data,
     annual: {
