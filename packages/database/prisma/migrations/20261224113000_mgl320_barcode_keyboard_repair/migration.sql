@@ -329,4 +329,3 @@ $barcode_plan$::jsonb) AS plan(id text, old_barcode text, new_barcode text);
   RAISE NOTICE 'MGL-320 barcode repair updated % products', changed_count;
   DROP TABLE "_mgl320_barcode_repair";
 END $repair$;
-
