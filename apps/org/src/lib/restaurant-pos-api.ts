@@ -1388,6 +1388,7 @@ export type RestaurantDeliveryOrder = {
   ticketNo: string;
   openedAt: string;
   deliveryAddress: string;
+  deliveryPhone: string | null;
   total: number;
   items: Array<{ name: string; qty: number }>;
   kitchenTickets: Array<{ status: KitchenTicketStatus }>;
@@ -1541,6 +1542,7 @@ export async function createPublicRestaurantQPayInvoice(
   input: {
     orderMode?: RestaurantQrOrderMode;
     deliveryAddress?: string;
+    deliveryPhone?: string;
     note?: string;
     lines: Array<{ productId: string; qty: number; note?: string; applyDiscount?: boolean; discountPercent?: number }>;
   },

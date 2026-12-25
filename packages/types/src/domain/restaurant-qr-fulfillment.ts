@@ -6,6 +6,14 @@ export type RestaurantQrFulfillment =
 
 export type RestaurantQrOrderMode = RestaurantQrFulfillment["orderMode"];
 
+export function normalizeRestaurantDeliveryPhone(
+  value: unknown,
+): string | null {
+  if (typeof value !== "string") return null;
+  const phone = value.replace(/[\s()-]/g, "");
+  return /^(?:\+?976)?([0-9]{8})$/.exec(phone)?.[1] ?? null;
+}
+
 /** Invoices created before delivery was introduced are dine-in orders. */
 export function parseRestaurantQrFulfillment(
   mode: unknown,

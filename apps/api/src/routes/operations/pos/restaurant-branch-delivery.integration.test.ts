@@ -271,10 +271,17 @@ test(
       qty: 1,
     }));
     const address = "Туршилтын гудамж 14, 2 тоот";
+    const phone = "99112233";
     for (const invalid of [
-      { deliveryAddress: " " },
-      { deliveryAddress: "a".repeat(501) },
-      { orderMode: "DINE_IN", deliveryAddress: address },
+      { deliveryAddress: " ", deliveryPhone: phone },
+      { deliveryAddress: "a".repeat(501), deliveryPhone: phone },
+      { orderMode: "DINE_IN", deliveryAddress: address, deliveryPhone: phone },
+      { deliveryAddress: address },
+      { deliveryAddress: address, deliveryPhone: " " },
+      { deliveryAddress: address, deliveryPhone: "9911223" },
+      { deliveryAddress: address, deliveryPhone: "991122334" },
+      { deliveryAddress: address, deliveryPhone: "Бат 99112233" },
+      { deliveryAddress: address, deliveryPhone: 99112233 },
     ]) {
       await request(`${menu}/qpay/invoice`, post({ ...invalid, lines }), 400);
     }
@@ -283,7 +290,11 @@ test(
     const invoice = (await (
       await request(
         `${menu}/qpay/invoice`,
-        post({ deliveryAddress: ` ${address} `, lines }),
+        post({
+          deliveryAddress: ` ${address} `,
+          deliveryPhone: "+976 9911-2233",
+          lines,
+        }),
         201,
       )
     ).json()) as {
@@ -294,6 +305,8 @@ test(
     };
     assert.equal(invoice.orderMode, "DELIVERY");
     assert.equal(invoice.amount, 100.3);
+    assert.equal(JSON.stringify(invoice).includes(phone), false);
+    assert.equal(JSON.stringify([...requests.values()]).includes(phone), false);
     assert.equal(
       JSON.stringify([...requests.values()]).includes(address),
       false,
@@ -302,6 +315,10 @@ test(
       where: { id: invoice.invoiceId },
     });
     assert.equal(frozen.registerId, good.id);
+    assert.equal(
+      (frozen.webhookPayload as Prisma.JsonObject).deliveryPhone,
+      phone,
+    );
     assert.equal(
       (frozen.webhookPayload as Prisma.JsonObject).shiftId,
       originalShift.id,
@@ -352,6 +369,7 @@ test(
     assert.equal(ticket.posSale?.registerId, good.id);
     assert.equal(ticket.tableId, null);
     assert.equal(ticket.deliveryAddress, address);
+    assert.equal(ticket.deliveryPhone, phone);
     assert.equal(ticket.orderMode, "DELIVERY");
     assert.deepEqual(
       ticket.items.map((item) => item.productName).sort(),
@@ -364,14 +382,22 @@ test(
       ((await status.clone().json()) as { receiptNo: string }).receiptNo,
       ticket.posSale?.receiptNo,
     );
-    assert.equal((await status.text()).includes(address), false);
+    const publicStatus = await status.text();
+    assert.equal(publicStatus.includes(address), false);
+    assert.equal(publicStatus.includes(phone), false);
     const deliveries = (await (
       await request("/restaurant/pos/delivery-orders?branchId=" + branch.id, {
         headers,
       })
-    ).json()) as { id: string; deliveryAddress: string; total: number }[];
+    ).json()) as {
+      id: string;
+      deliveryAddress: string;
+      deliveryPhone: string | null;
+      total: number;
+    }[];
     assert.equal(deliveries[0].id, ticket.id);
     assert.equal(deliveries[0].deliveryAddress, address);
+    assert.equal(deliveries[0].deliveryPhone, phone);
     assert.equal(deliveries[0].total, invoice.amount);
     assert.deepEqual(
       await (
@@ -391,9 +417,40 @@ test(
       kitchen.includes(ticket.ticketNo) && kitchen.includes("DELIVERY"),
     );
     assert.equal(kitchen.includes(address), false);
+    assert.equal(kitchen.includes(phone), false);
     assert.equal(await prisma.restaurantTicket.count({ where: scope }), 1);
     assert.equal(await prisma.restaurantTable.count({ where: scope }), 0);
     assert.equal(await prisma.posSale.count({ where: scope }), 1);
+
+    await t.test(
+      "a delivery invoice issued before phone collection can still settle",
+      async () => {
+        const payload = { ...(frozen.webhookPayload as Prisma.JsonObject) };
+        delete payload.deliveryPhone;
+        const legacy = await prisma.qPayInvoice.create({
+          data: {
+            ...config,
+            initiatedById: cashier.id,
+            registerId: good.id,
+            amount: invoice.amount,
+            qrText: "legacy-qr",
+            status: "PAID",
+            paidAt: new Date(),
+            expiresAt: new Date(),
+            paymentId: randomUUID(),
+            webhookPayload: payload,
+          },
+        });
+        const result = (await (
+          await request(menu + "/qpay/status/" + legacy.id)
+        ).json()) as { ticket: { id: string } };
+        const legacyTicket = await prisma.restaurantTicket.findUniqueOrThrow({
+          where: { id: result.ticket.id },
+        });
+        assert.equal(legacyTicket.deliveryAddress, address);
+        assert.equal(legacyTicket.deliveryPhone, null);
+      },
+    );
 
     await t.test(
       "standard QPay uses the restaurant's merchant without platform keys",
@@ -425,6 +482,7 @@ test(
             organization.name + " - Хүргэлт",
           );
           assert.equal(JSON.stringify(req.body).includes(address), false);
+          assert.equal(JSON.stringify(req.body).includes(phone), false);
           res.json({
             invoice_id: req.body.invoice_receiver_code,
             qr_text: "test-qr",
@@ -435,6 +493,7 @@ test(
           menu + "/qpay/invoice",
           post({
             deliveryAddress: address,
+            deliveryPhone: phone,
             lines: [{ productId: tea.id, qty: 1 }],
           }),
           201,

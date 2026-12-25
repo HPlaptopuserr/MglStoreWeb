@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Check, Truck, Utensils } from "lucide-react";
 import {
+  normalizeRestaurantDeliveryPhone,
   parseRestaurantQrFulfillment,
   RESTAURANT_DELIVERY_ADDRESS_MAX_LENGTH,
   type RestaurantQrFulfillment,
@@ -12,6 +13,7 @@ import styles from "./QrMenu.module.css";
 export type QrOrderDetails = {
   mode: RestaurantQrOrderMode;
   address: string;
+  phone: string;
   note: string;
 };
 
@@ -37,20 +39,26 @@ export function QrMenuFulfillmentForm({
   children,
 }: FulfillmentFormProps) {
   const addressRef = useRef<HTMLTextAreaElement>(null);
+  const phoneRef = useRef<HTMLInputElement>(null);
   const [attempted, setAttempted] = useState(false);
   const delivery = deliveryOnly || details.mode === "DELIVERY";
   const fulfillment = parseRestaurantQrFulfillment(
     deliveryOnly ? "DELIVERY" : details.mode,
     details.address,
   );
+  const phone = deliveryOnly
+    ? normalizeRestaurantDeliveryPhone(details.phone)
+    : null;
   const addressInvalid = delivery && attempted && !fulfillment;
+  const phoneInvalid = deliveryOnly && attempted && !phone;
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    if (!fulfillment) {
+    if (!fulfillment || (deliveryOnly && !phone)) {
       setAttempted(true);
-      addressRef.current?.focus();
+      if (!fulfillment) addressRef.current?.focus();
+      else phoneRef.current?.focus();
       return;
     }
     onSubmit(fulfillment);
@@ -144,6 +152,39 @@ export function QrMenuFulfillmentForm({
             )}
           </div>
         )}
+        {deliveryOnly && (
+          <div className="mt-4">
+            <label htmlFor={`${id}-phone`} className="text-sm font-bold">
+              Холбогдох утасны дугаар
+            </label>
+            <input
+              id={`${id}-phone`}
+              ref={phoneRef}
+              name="deliveryPhone"
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              required
+              value={details.phone}
+              onChange={(event) =>
+                onDetails({ ...details, phone: event.target.value })
+              }
+              placeholder="9911 2233"
+              aria-invalid={phoneInvalid}
+              aria-describedby={phoneInvalid ? `${id}-phone-error` : undefined}
+              className={`${styles.textField} mt-2`}
+            />
+            {phoneInvalid && (
+              <p
+                id={`${id}-phone-error`}
+                role="alert"
+                className="mt-1.5 text-sm font-semibold text-rose-700"
+              >
+                Утасны дугаараа 8 оронтой оруулна уу.
+              </p>
+            )}
+          </div>
+        )}
       </fieldset>
       {children}
     </form>
@@ -169,7 +210,7 @@ export function QrMenuFulfillmentDialog({
   const [draft, setDraft] = useState(details);
   return (
     <QrMenuDialog
-      title={deliveryOnly ? "Хүргэлтийн хаяг" : "Захиалга авах хэлбэр"}
+      title={deliveryOnly ? "Хүргэлтийн мэдээлэл" : "Захиалга авах хэлбэр"}
       subtitle={branchName}
       onClose={onClose}
       footer={
@@ -188,7 +229,13 @@ export function QrMenuFulfillmentDialog({
         onDetails={setDraft}
         hideLegend
         deliveryOnly={deliveryOnly}
-        onSubmit={() => onSave({ ...draft, address: draft.address.trim() })}
+        onSubmit={() =>
+          onSave({
+            ...draft,
+            address: draft.address.trim(),
+            phone: draft.phone.trim(),
+          })
+        }
       />
     </QrMenuDialog>
   );

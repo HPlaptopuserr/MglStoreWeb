@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { MapPin, Truck } from "lucide-react";
+import { MapPin, Phone, Truck } from "lucide-react";
 import { formatRestaurantOrderNumber } from "@/lib/restaurant-order-number";
 import {
   getRestaurantDeliveryOrders,
@@ -88,11 +88,21 @@ export function RestaurantDeliveryOrders({ branchId }: { branchId: string }) {
               key={order.id}
               className="rounded-md bg-[#0d1c2d] px-3 py-2 text-sm text-slate-100"
             >
-              <div className="flex flex-wrap items-baseline justify-between gap-1">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <strong title={order.ticketNo}>
                   № {formatRestaurantOrderNumber(order.ticketNo, order.id)}
                 </strong>
-                <span className="text-xs font-semibold text-emerald-300">
+                {order.deliveryPhone && (
+                  <a
+                    href={`tel:${order.deliveryPhone}`}
+                    className="inline-flex min-h-11 items-center gap-1.5 rounded font-semibold tabular-nums text-sky-300 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-sky-300"
+                  >
+                    <Phone aria-hidden="true" className="h-4 w-4 shrink-0" />
+                    <span className="sr-only">Залгах </span>
+                    {order.deliveryPhone}
+                  </a>
+                )}
+                <span className="ml-auto text-xs font-semibold text-emerald-300">
                   Төлсөн · {money.format(order.total)} ₮
                 </span>
               </div>

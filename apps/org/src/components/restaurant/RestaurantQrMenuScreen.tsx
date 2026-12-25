@@ -45,6 +45,7 @@ import { useQrMenuPayment } from "./useQrMenuPayment";
 const defaultDetails: QrOrderDetails = {
   mode: "DINE_IN",
   address: "",
+  phone: "",
   note: "",
 };
 const getCategory = (product: RestaurantPublicMenuProduct) =>
@@ -257,6 +258,7 @@ function MenuSession({ token }: { token: string }) {
         ...(fulfillment.orderMode === "DELIVERY" && {
           deliveryAddress: fulfillment.deliveryAddress,
         }),
+        ...(deliveryOnly && { deliveryPhone: details.phone.trim() }),
         note: details.note.trim() || undefined,
         lines: cart.map((line) => ({
           productId: line.id,
@@ -302,7 +304,11 @@ function MenuSession({ token }: { token: string }) {
   const tableLabel = menu?.table ? `Ширээ ${menu.table.label}` : "";
   const locationValue = delivery
     ? details.address.trim() ||
-      (showInvoice ? "Хүргэлтийн захиалга" : "Хаягаа оруулна уу")
+      (showInvoice
+        ? "Хүргэлтийн захиалга"
+        : deliveryOnly
+          ? "Оруулах"
+          : "Хаягаа оруулна уу")
     : tableLabel;
   const invoiceLabel = currentMode
     ? delivery
@@ -356,9 +362,11 @@ function MenuSession({ token }: { token: string }) {
                 <span className={styles.fulfillmentTitle}>
                   {showInvoice && !currentMode
                     ? "Нэхэмжлэл"
-                    : delivery
-                      ? "Хүргэлтийн хаяг"
-                      : "Ширээнд / Хүргэлт"}
+                    : deliveryOnly
+                      ? "Хаяг, утас"
+                      : delivery
+                        ? "Хүргэлтийн хаяг"
+                        : "Ширээнд / Хүргэлт"}
                 </span>
                 <span className={styles.fulfillmentValue}>
                   {showInvoice && !currentMode ? invoiceLabel : locationValue}

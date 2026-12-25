@@ -5,6 +5,7 @@ import {
   isRestaurantLineDiscountPercent,
   calculateRestaurantSelectedUnitDiscount,
   calculatePosLineAmounts,
+  normalizeRestaurantDeliveryPhone,
   parseRestaurantQrFulfillment,
   type RestaurantQrOrderMode,
 } from "@mgl/types";
@@ -122,6 +123,7 @@ type RestaurantQrOrderPayload = {
   tableId: string | null;
   orderMode: RestaurantQrOrderMode;
   deliveryAddress: string | null;
+  deliveryPhone?: string;
   merchantScope?: "ORGANIZATION";
   branchId: string;
   organizationId: string;
@@ -265,6 +267,10 @@ function readRestaurantQrOrderPayload(
   const tableId = String(payload.tableId || "").trim() || null;
   const menuKind = payload.menuKind === "DELIVERY" ? "DELIVERY" : "TABLE";
   const fulfillment = parseRestaurantQrFulfillment(payload.orderMode, payload.deliveryAddress);
+  // Delivery invoices issued before phone collection must still settle.
+  const deliveryPhone = menuKind === "DELIVERY"
+    ? normalizeRestaurantDeliveryPhone(payload.deliveryPhone)
+    : null;
   const branchId = String(payload.branchId || "").trim();
   const organizationId = String(payload.organizationId || "").trim();
   const shiftId = String(payload.shiftId || "").trim();
@@ -290,6 +296,7 @@ function readRestaurantQrOrderPayload(
     menuKind,
     tableId,
     ...fulfillment,
+    ...(deliveryPhone && { deliveryPhone }),
     branchId,
     organizationId,
     shiftId,
@@ -766,6 +773,7 @@ async function finalizePaidRestaurantQrInvoice(
       openedById: shift.cashierId,
       orderMode: payload.orderMode,
       deliveryAddress: payload.deliveryAddress,
+      deliveryPhone: payload.deliveryPhone ?? null,
       note: payload.note ? `QR/Minu: ${payload.note}` : "QR/Minu self-order",
       items: { create: items },
     },
@@ -1195,6 +1203,12 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
     if (!fulfillment || (menu.menuKind === "DELIVERY" && fulfillment.orderMode !== "DELIVERY")) {
       return res.status(400).json({ message: "Хүргэлтийн төрөл болон хаягаа шалгана уу." });
     }
+    const deliveryPhone = menu.menuKind === "DELIVERY"
+      ? normalizeRestaurantDeliveryPhone(req.body?.deliveryPhone)
+      : null;
+    if (menu.menuKind === "DELIVERY" && !deliveryPhone) {
+      return res.status(400).json({ message: "Холбогдох утасны дугаараа 8 оронтой оруулна уу." });
+    }
 
     observePosService(res, { organizationId: menu.organization.id, service: "QR_MENU" });
     if (!(await isPosServiceEnabled(menu.organization.id, "QR_MENU"))) {
@@ -1294,6 +1308,7 @@ router.post("/restaurant/menu/:token/qpay/invoice", async (req, res) => {
       menuKind: menu.menuKind,
       tableId: menu.table?.id ?? null,
       ...fulfillment,
+      ...(deliveryPhone && { deliveryPhone }),
       merchantScope: "ORGANIZATION",
       branchId: menu.branch.id,
       organizationId: menu.organization.id,
@@ -2220,7 +2235,7 @@ router.get("/restaurant/pos/delivery-orders", async (req, res) => {
       return res.status(403).json({ message: "Энэ салбарын хүргэлтийг харах эрхгүй." });
     }
 
-    // Keep the address available for dispatch after the kitchen finishes or the shift changes.
+    // Keep delivery contact details available after the kitchen finishes or the shift changes.
     const orders = await prisma.restaurantTicket.findMany({
       where: {
         organizationId,
@@ -2235,7 +2250,7 @@ router.get("/restaurant/pos/delivery-orders", async (req, res) => {
         ],
       },
       select: {
-        id: true, ticketNo: true, deliveryAddress: true, openedAt: true,
+        id: true, ticketNo: true, deliveryAddress: true, deliveryPhone: true, openedAt: true,
         items: { orderBy: { createdAt: "asc" }, select: { productName: true, qty: true, unitPrice: true } },
         kitchenTickets: { select: { status: true } },
         posSale: { select: { grandTotal: true } },
@@ -2248,6 +2263,7 @@ router.get("/restaurant/pos/delivery-orders", async (req, res) => {
       ticketNo: order.ticketNo,
       openedAt: order.openedAt,
       deliveryAddress: order.deliveryAddress,
+      deliveryPhone: order.deliveryPhone,
       items: order.items.map((item) => ({ name: item.productName, qty: item.qty })),
       total: order.posSale
         ? Number(order.posSale.grandTotal)
