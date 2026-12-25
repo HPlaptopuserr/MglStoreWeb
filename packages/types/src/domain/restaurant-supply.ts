@@ -6,6 +6,17 @@ import {
 } from "./recipe-consumption";
 export const SUPPLY_UNITS = ["kg", "l", "pcs"] as const;
 export type SupplyUnit = (typeof SUPPLY_UNITS)[number];
+export const SUPPLY_MATERIAL_CATEGORIES = [
+  "KITCHEN",
+  "COFFEE_SHOP",
+  "SHARED",
+] as const;
+export type SupplyMaterialCategory =
+  (typeof SUPPLY_MATERIAL_CATEGORIES)[number];
+export const isSupplyMaterialCategory = (
+  value: unknown,
+): value is SupplyMaterialCategory =>
+  SUPPLY_MATERIAL_CATEGORIES.some((category) => category === value);
 export type SupplyReceipt = {
   id: string;
   date: string;
@@ -30,6 +41,7 @@ export type SupplyStockAdjustment = {
 export type SupplyMaterial = {
   adjustments?: SupplyStockAdjustment[];
   openingUnitPrice?: number | null;
+  category?: SupplyMaterialCategory | null;
   id: string;
   name: string;
   unit: SupplyUnit;
@@ -145,6 +157,8 @@ export function parseSupplyMonth(
     )
       return { ok: false, message: prefix + "нэр, нэгжийг зөв оруулна уу" };
     const normalizedName = item.name.trim().replace(/\s+/g, " ");
+    if (item.category != null && !isSupplyMaterialCategory(item.category))
+      return { ok: false, message: prefix + "ангиллаа шалгана уу" };
     if (names.has(normalizedName.toLocaleLowerCase()))
       return {
         ok: false,
@@ -288,6 +302,7 @@ export function parseSupplyMonth(
     }
     materials.push({
       ...(item.adjustments === undefined ? {} : { adjustments }),
+      ...(item.category === undefined ? {} : { category: item.category }),
       id: item.id,
       name: normalizedName,
       unit: item.unit as SupplyUnit,

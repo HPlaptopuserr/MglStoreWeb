@@ -189,7 +189,14 @@ beforeEach(() => {
     }) => {
       assert.equal(input.where.organizationId, "store");
       assert.equal(input.where.restaurantProductType, "PREPARED");
-      return [{ id: "food", name: "Бууз" }];
+      return [
+        {
+          id: "food",
+          name: "Бууз",
+          kitchenStation: "HOT_KITCHEN",
+          menuCategory: "HOT",
+        },
+      ];
     },
   );
   stub(prisma.inventoryLedger, "create", () => {
@@ -604,6 +611,33 @@ test("simultaneous first reads initialize the next month once", async () => {
   assert.deepEqual(payloads[0].data, payloads[1].data);
 });
 
+test("station and category survive carry and older saves, and an explicit reset restores automatic grouping", async () => {
+  const categorized = structuredClone(data);
+  categorized.materials[0].category = "KITCHEN";
+  assert.equal(
+    (await put({ data: categorized, expectedVersion: 0 })).status,
+    200,
+  );
+  assert.equal((await put({ data, expectedVersion: 1 })).status, 200);
+  const next = await (await fetch(url("2026-12"), { headers })).json();
+  assert.equal(next.products[0].kitchenStation, "HOT_KITCHEN");
+  assert.equal(next.products[0].menuCategory, "HOT");
+  assert.equal(next.data.materials[0].category, "KITCHEN");
+  const reset: SupplyMonth = next.data;
+  reset.materials[0].category = null;
+  const response = await put(
+    { data: reset, expectedVersion: next.version },
+    "2026-12",
+  );
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).data.materials[0].category, null);
+  const invalid = { ...data.materials[0], category: "unknown" };
+  assert.equal(
+    (await put({ data: { materials: [invalid] }, expectedVersion: 2 })).status,
+    400,
+  );
+});
+
 test("closing balances include prior-month POS recipe consumption", async () => {
   saved.set("2026-11", { data, version: 1, updatedAt: new Date() });
   const recipe = {
@@ -762,11 +796,15 @@ test("an incomplete intervening month keeps subsequent months accessible with pe
 });
 
 test("pending carry survives saves and finalizes once without replacing new receipts or usages", async () => {
-  saved.set("2026-11", { data, version: 1, updatedAt: new Date() });
+  const previous = structuredClone(data);
+  previous.materials[0].category = "KITCHEN";
+  saved.set("2026-11", { data: previous, version: 1, updatedAt: new Date() });
   let incomplete = true;
   stub(prisma.posSaleLine, "count", async () => (incomplete ? 1 : 0));
   const initial = await (await fetch(url("2026-12"), { headers })).json();
   const draft: SupplyMonth = structuredClone(initial.data);
+  assert.equal(draft.materials[0].category, "KITCHEN");
+  draft.materials[0].category = "SHARED";
   // Older clients omit server carry metadata; saving must preserve it.
   delete draft.pendingCarry;
   draft.materials[0].receipts = [
@@ -807,6 +845,7 @@ test("pending carry survives saves and finalizes once without replacing new rece
   const finalized = await (await fetch(url("2026-12"), { headers })).json();
   assert.equal(finalized.data.pendingCarry, undefined);
   assert.equal(finalized.data.materials[0].openingQuantity, 20);
+  assert.equal(finalized.data.materials[0].category, "SHARED");
   assert.equal(finalized.data.materials[0].openingUnitPrice, 10000);
   assert.deepEqual(
     finalized.data.materials[0].receipts,

@@ -1,6 +1,11 @@
 "use client";
 
 import { SupplyMaterialPicker } from "./SupplyMaterialPicker";
+import { NewSupplyMaterialDialog } from "@/features/monthly-supply/NewSupplyMaterialDialog";
+import { createRecipeMaterial } from "@/features/monthly-supply/supply-api";
+import { productCategory } from "@/features/monthly-supply/supply-categories";
+import type { MaterialDraft } from "@/features/monthly-supply/supply-draft";
+import { useOrg } from "@/components/org/OrgContext";
 
 import {
   useEffect,
@@ -22,6 +27,7 @@ import {
   type RecipeSupplyChoice,
   type RecipeKind,
   type RecipeUnit,
+  type SupplyMonthResponse,
 } from "@mgl/types";
 import { API, authFetch } from "@/lib/api";
 import {
@@ -33,9 +39,17 @@ import {
 } from "./recipe-draft";
 import { RECIPE_TEMPLATES } from "./recipe-templates";
 
-type RecipeProduct = { id: string; name: string; price: number };
+type RecipeProduct = {
+  id: string;
+  name: string;
+  price: number;
+  kitchenStation?: string | null;
+  menuCategory?: string | null;
+};
 type Props = {
   product: RecipeProduct;
+  initialSupplyMonth?: string;
+  onSupplyChanged?: (result: SupplyMonthResponse) => void;
   onClose: () => void;
   onSaved: (costPrice: number | null) => void;
 };
@@ -80,15 +94,48 @@ async function readResponse(
   return data as ProductRecipeResponse;
 }
 
-export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
+function ingredientForMaterial(
+  row: IngredientDraft,
+  material: RecipeSupplyChoice,
+): IngredientDraft {
+  const compatible = compatibleRecipeUnits(row.unit, material.unit);
+  return {
+    ...row,
+    materialId: material.id,
+    name: material.name,
+    unit: compatible
+      ? row.unit
+      : material.unit === "kg"
+        ? "g"
+        : material.unit === "l"
+          ? "ml"
+          : "pcs",
+    quantity: compatible ? row.quantity : "",
+    packageQuantity: "1",
+    packageUnit: material.unit,
+    packagePrice: material.unitPrice === null ? "" : String(material.unitPrice),
+  };
+}
+
+export function ProductRecipeEditor({
+  product,
+  initialSupplyMonth,
+  onSupplyChanged,
+  onClose,
+  onSaved,
+}: Props) {
+  const { user } = useOrg();
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const nextQuantity = useRef<string | null>(null);
   const titleId = useId();
-  const [supplyMonth, setSupplyMonth] = useState(() =>
-    new Intl.DateTimeFormat("sv-SE", {
-      timeZone: "Asia/Ulaanbaatar",
-      year: "numeric",
-      month: "2-digit",
-    }).format(new Date()),
+  const [supplyMonth, setSupplyMonth] = useState(
+    () =>
+      initialSupplyMonth ??
+      new Intl.DateTimeFormat("sv-SE", {
+        timeZone: "Asia/Ulaanbaatar",
+        year: "numeric",
+        month: "2-digit",
+      }).format(new Date()),
   );
   const [supplyMaterials, setSupplyMaterials] = useState<RecipeSupplyChoice[]>(
     [],
@@ -109,6 +156,13 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
   const [notice, setNotice] = useState("");
   const [updateProductCost, setUpdateProductCost] = useState(false);
   const [templateIndex, setTemplateIndex] = useState("");
+  const [addingMaterial, setAddingMaterial] = useState<{
+    name?: string;
+    rowId?: string;
+  } | null>(null);
+  const blankIngredient = draft.ingredients.find(
+    (row) => !row.materialId && !row.name,
+  );
   const parsed = parseRecipeDraft(draft);
   const cost = parsed.ok ? calculateRecipeCost(parsed.value) : null;
   const difference =
@@ -175,6 +229,16 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
     return () => controller.abort();
   }, [product.id, reloadKey, supplyMonth]);
 
+  useEffect(() => {
+    if (addingMaterial || !nextQuantity.current) return;
+    dialogRef.current
+      ?.querySelector<HTMLInputElement>(
+        `[data-ingredient-quantity="${nextQuantity.current}"]`,
+      )
+      ?.focus();
+    nextQuantity.current = null;
+  }, [addingMaterial]);
+
   const close = () => {
     if (saving) return;
     if (
@@ -201,6 +265,33 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
         ? { packageUnit: unit, packageQuantity: "" }
         : {}),
     });
+  };
+  const addMaterial = async (item: MaterialDraft) => {
+    if (!user.organizationId) throw new Error("Байгууллагаа сонгоно уу.");
+    const { material, saved } = await createRecipeMaterial(
+      user.organizationId,
+      supplyMonth,
+      item,
+    );
+    const choice: RecipeSupplyChoice = {
+      id: material.id,
+      name: material.name,
+      unit: material.unit,
+      unitPrice: null,
+    };
+    setSupplyMaterials((current) => [...current, choice]);
+    onSupplyChanged?.(saved);
+    const target =
+      draft.ingredients.find((row) => row.id === addingMaterial?.rowId) ??
+      blankIngredient;
+    const ingredient = ingredientForMaterial(target ?? newIngredient(), choice);
+    nextQuantity.current = ingredient.id;
+    if (target) {
+      changeRow(target.id, ingredient);
+    } else {
+      change({ ingredients: [...draft.ingredients, ingredient] });
+    }
+    setError("");
   };
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -271,16 +362,12 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
       className="fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%_-_2rem)] max-w-6xl overflow-hidden rounded-2xl bg-white p-0 text-slate-950 shadow-2xl backdrop:bg-slate-950/60"
     >
       <div className="flex max-h-[92dvh] flex-col">
-        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 p-5">
+        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 p-3 sm:p-5">
           <div>
             <p className="text-xs font-bold text-indigo-600">{product.name}</p>
             <h2 id={titleId} className="mt-1 text-xl font-black">
               Орц, жор ба өөрийн өртөг
             </h2>
-            <p className="mt-2 text-sm text-slate-500">
-              Орцын нэр, орох хэмжээ, нэгжийг оруулна. Нэг порцын жор бол гарцыг
-              1 гэж тохируулна.
-            </p>
           </div>
           <button
             type="button"
@@ -293,7 +380,7 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
             <X className="size-5" />
           </button>
         </header>
-        <div className="min-h-0 overflow-y-auto p-5">
+        <div className="min-h-0 overflow-y-auto p-3 sm:p-5">
           {error && (
             <div
               role="alert"
@@ -338,25 +425,27 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
             >
               <fieldset
                 disabled={saving}
-                className="space-y-5 disabled:opacity-70"
+                className="min-w-0 space-y-3 disabled:opacity-70 md:space-y-5"
               >
-                <div className="grid gap-4 md:grid-cols-3">
-                  <Label title="Жорын төрөл">
-                    <select
-                      value={draft.kind}
-                      onChange={(event) =>
-                        change({ kind: event.target.value as RecipeKind })
-                      }
-                      className={inputStyle}
-                    >
-                      {Object.entries(kindNames).map(([key, label]) => (
-                        <option key={key} value={key}>
-                          {label}
-                        </option>
-                      ))}
-                    </select>
-                  </Label>
-                  <Label title="Энэ жороос гарах бүтээгдэхүүний тоо">
+                <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
+                  <div className="col-span-2 md:col-span-1">
+                    <Label title="Жорын төрөл">
+                      <select
+                        value={draft.kind}
+                        onChange={(event) =>
+                          change({ kind: event.target.value as RecipeKind })
+                        }
+                        className={inputStyle}
+                      >
+                        {Object.entries(kindNames).map(([key, label]) => (
+                          <option key={key} value={key}>
+                            {label}
+                          </option>
+                        ))}
+                      </select>
+                    </Label>
+                  </div>
+                  <Label title="Гарц (порц, ширхэг)">
                     <input
                       type="number"
                       required
@@ -369,7 +458,7 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
                       className={inputStyle}
                     />
                   </Label>
-                  <Label title="Нэгж бүтээгдэхүүний хэмжээ / порц">
+                  <Label title="Нэг порцын хэмжээ">
                     <input
                       required
                       maxLength={100}
@@ -384,7 +473,7 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
                 </div>
                 <details className="rounded-lg border border-slate-200">
                   <summary className="cursor-pointer px-4 py-3 text-sm font-semibold text-slate-600">
-                    Excel-ийн жишээ жор ашиглах (сонголтоор)
+                    Жишээ жор
                   </summary>
                   <div className="flex flex-wrap items-end gap-3 rounded-xl border border-indigo-100 bg-indigo-50/50 p-4">
                     <Label title="Excel-ийн жишээ жор">
@@ -434,10 +523,12 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
                   </div>
                 </details>
                 <section aria-label="Орцын задаргаа" className="space-y-3">
-                  <h3 className="font-bold">{product.name} — Орцын задаргаа</h3>
-                  <div className="flex flex-wrap items-end gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-                    <Label title="Материал авах хангамжийн сар">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <h3 className="font-bold">Орцын задаргаа</h3>
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
                       <input
+                        aria-label="Материал авах хангамжийн сар"
+                        title="Материал авах хангамжийн сар"
                         type="month"
                         min="2000-01"
                         max="2099-12"
@@ -454,33 +545,37 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
                           )
                             setSupplyMonth(event.target.value);
                         }}
-                        className={inputStyle}
+                        className="min-h-10 w-40 min-w-0 rounded-lg border border-slate-300 bg-white px-2 text-sm md:w-48"
                       />
-                    </Label>
-                    <p className="pb-2 text-xs text-slate-500">
-                      Сонгосон сарын хангамжийн үнээр тооцно. Үнэ бүртгэгдээгүй
-                      орцод өмнөх үнийг хэрэглэж, аль сарынхыг мөрөнд харуулна.
-                    </p>
+                      <button
+                        type="button"
+                        aria-haspopup="dialog"
+                        disabled={
+                          supplyMaterials.length >= 100 ||
+                          (draft.ingredients.length >= 100 && !blankIngredient)
+                        }
+                        onClick={() => setAddingMaterial({})}
+                        className="inline-flex min-h-10 items-center gap-1 rounded-lg border border-indigo-200 px-2 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 disabled:opacity-40"
+                      >
+                        <Plus className="size-4" aria-hidden="true" />
+                        Түүхий эд нэмэх
+                      </button>
+                    </div>
                   </div>
                   {supplyMaterials.length === 0 && (
                     <p
                       role="status"
                       className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900"
                     >
-                      Энэ сард хангамжийн материал алга. «Түүхий эд материал»
-                      хэсэгт материалаа бүртгэж хадгалаад энд дахин ачаална уу.
+                      Энэ сард түүхий эд бүртгээгүй байна.
                     </p>
                   )}
-                  <p className="text-xs text-slate-500">
-                    Орц бүрийг нэг мөрөөр нэмнэ. Доорх хэмжээ нь дээр
-                    тохируулсан гарцад хамаарна.
-                  </p>
                   <div className="overflow-x-auto border border-slate-300">
-                    <table className="w-full min-w-[800px] border-collapse text-sm [&_td]:border [&_td]:border-slate-200 [&_th]:border [&_th]:border-slate-300">
+                    <table className="w-full border-collapse text-sm max-md:block md:min-w-[800px] [&_td]:border [&_td]:border-slate-200 [&_th]:border [&_th]:border-slate-300">
                       <caption className="sr-only">
                         {product.name} орцын задаргаа
                       </caption>
-                      <thead className="bg-slate-100 text-left text-xs text-slate-600">
+                      <thead className="bg-slate-100 text-left text-xs text-slate-600 max-md:hidden">
                         <tr>
                           {[
                             "№",
@@ -497,19 +592,31 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
                           ))}
                         </tr>
                       </thead>
-                      <tbody>
+                      <tbody className="max-md:block">
                         {draft.ingredients.map((row, index) => (
-                          <tr key={row.id}>
-                            <td className="w-10 bg-slate-50 px-3 text-xs text-slate-500">
+                          <tr
+                            key={row.id}
+                            className="max-md:grid max-md:grid-cols-3"
+                          >
+                            <td className="w-10 bg-slate-50 px-3 text-xs text-slate-500 max-md:hidden">
                               {index + 1}
                             </td>
-                            <td className="min-w-52">
+                            <td className="min-w-0 max-md:col-span-2 md:min-w-52">
                               <SupplyMaterialPicker
                                 label={`${index + 1}. Хангамжийн материал`}
                                 materials={supplyMaterials}
                                 value={row.materialId}
                                 fallbackLabel={row.name || undefined}
                                 disabled={saving}
+                                onAdd={
+                                  supplyMaterials.length < 100
+                                    ? (name) =>
+                                        setAddingMaterial({
+                                          name,
+                                          rowId: row.id,
+                                        })
+                                    : undefined
+                                }
                                 onChange={(materialId) => {
                                   const material =
                                     materialsById.get(materialId);
@@ -522,39 +629,21 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
                                     });
                                     return;
                                   }
-                                  const unit = compatibleRecipeUnits(
-                                    row.unit,
-                                    material.unit,
-                                  )
-                                    ? row.unit
-                                    : material.unit === "kg"
-                                      ? "g"
-                                      : material.unit === "l"
-                                        ? "ml"
-                                        : "pcs";
-                                  changeRow(row.id, {
-                                    materialId: material.id,
-                                    name: material.name,
-                                    unit,
-                                    ...(compatibleRecipeUnits(
-                                      row.unit,
-                                      material.unit,
-                                    )
-                                      ? {}
-                                      : { quantity: "" }),
-                                    packageQuantity: "1",
-                                    packageUnit: material.unit,
-                                    packagePrice:
-                                      material.unitPrice === null
-                                        ? ""
-                                        : String(material.unitPrice),
-                                  });
+                                  changeRow(
+                                    row.id,
+                                    ingredientForMaterial(row, material),
+                                  );
                                 }}
                               />
                             </td>
-                            <RecipeCell title={`${index + 1}. Орох хэмжээ`}>
+                            <RecipeCell
+                              title={`${index + 1}. Орох хэмжээ`}
+                              mobileLabel="Хэмжээ"
+                            >
                               <input
                                 type="number"
+                                inputMode="decimal"
+                                data-ingredient-quantity={row.id}
                                 required
                                 min="0.000001"
                                 step="any"
@@ -567,7 +656,10 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
                                 className="min-h-11 w-full border-0 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:bg-indigo-50 focus:ring-2 focus:ring-inset focus:ring-indigo-500"
                               />
                             </RecipeCell>
-                            <RecipeCell title={`${index + 1}. Орцын нэгж`}>
+                            <RecipeCell
+                              title={`${index + 1}. Орцын нэгж`}
+                              mobileLabel="Нэгж"
+                            >
                               <select
                                 value={row.unit}
                                 onChange={(event) =>
@@ -597,11 +689,13 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
                               row={row}
                               material={materialsById.get(row.materialId ?? "")}
                             />
-                            <td className="whitespace-nowrap px-3 py-2 text-right text-sm font-semibold tabular-nums">
+                            <td className="whitespace-nowrap px-3 py-2 text-right text-sm font-semibold tabular-nums max-md:col-span-3">
+                              <span className="mr-2 text-xs font-normal text-slate-500 md:hidden">
+                                Орцын өртөг
+                              </span>
                               {money(cost?.lineCosts[index])}
                             </td>
-                            <td className="w-11">
-                              {" "}
+                            <td className="w-11 max-md:col-start-3 max-md:row-start-1 max-md:w-full max-md:text-right">
                               <button
                                 type="button"
                                 aria-label={`${index + 1}-р орц устгах`}
@@ -637,8 +731,7 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
                   </button>
                   <div className="flex flex-wrap items-center justify-between gap-3 border border-slate-200 bg-slate-50 p-3">
                     <p className="text-xs text-slate-500">
-                      Өртөг гаргахын тулд хангамж дээр материал бүрийн авсан
-                      үнийг оруулж хадгална. Энд дахин нээхэд шинэ үнийг татна.
+                      Өртөг тооцоход орц бүрийн үнэ хэрэгтэй.
                     </p>
                     <p className="text-sm font-bold">
                       Нэг бүтээгдэхүүний өртөг:{" "}
@@ -853,7 +946,7 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
             </p>
           )}
         </div>
-        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-slate-200 bg-white p-5">
+        <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-white p-3 sm:p-5">
           <p className="text-xs text-slate-500">
             {updatedAt
               ? `Сүүлд хадгалсан: ${new Date(updatedAt).toLocaleString("mn-MN")}`
@@ -879,6 +972,18 @@ export function ProductRecipeEditor({ product, onClose, onSaved }: Props) {
           </div>
         </footer>
       </div>
+      {addingMaterial && (
+        <NewSupplyMaterialDialog
+          month={supplyMonth}
+          initialName={addingMaterial.name}
+          initialCategory={productCategory({
+            ...product,
+            recipe: { kind: draft.kind },
+          })}
+          onCreate={addMaterial}
+          onClose={() => setAddingMaterial(null)}
+        />
+      )}
     </dialog>,
     document.body,
   );
@@ -899,7 +1004,7 @@ function IngredientPriceCell({
     Number(row.packageQuantity) === 1 &&
     Number(row.packagePrice) === material.unitPrice;
   return (
-    <td className="whitespace-nowrap px-3 py-2 text-right text-xs tabular-nums text-slate-600">
+    <td className="break-words px-3 py-2 text-right text-xs tabular-nums text-slate-600 md:whitespace-nowrap">
       {hasPrice ? (
         <>
           {money(Number(row.packagePrice))}
@@ -949,14 +1054,24 @@ function Amount({
 function RecipeCell({
   title,
   children,
+  mobileLabel,
 }: {
   title: string;
   children: ReactNode;
+  mobileLabel?: string;
 }) {
   return (
     <td>
       <label className="block">
         <span className="sr-only">{title}</span>
+        {mobileLabel && (
+          <span
+            aria-hidden="true"
+            className="block px-3 pt-2 text-xs text-slate-500 md:hidden"
+          >
+            {mobileLabel}
+          </span>
+        )}
         {children}
       </label>
     </td>

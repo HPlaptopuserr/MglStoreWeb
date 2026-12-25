@@ -12,6 +12,8 @@ export type SupplyProductChoice = {
   price?: number;
   id: string;
   name: string;
+  kitchenStation: string | null;
+  menuCategory: string | null;
   recipe?: ProductRecipe | null;
   recipeVersion?: number;
 };
@@ -72,21 +74,14 @@ export function PosRecipeBindings({
   if (!options.size)
     return (
       <p className="border-t border-slate-200 bg-white p-4 text-xs text-slate-600">
-        Бүтээгдэхүүний «Орц, жор» хэсэгт жороо хадгалсны дараа орцыг хангамжтай
-        холбоно.
+        Жор бүртгэгдээгүй байна.
       </p>
     );
   return (
     <section className="space-y-3 bg-white p-4" aria-label="POS орцын холбоос">
-      <h2 className="text-sm font-bold">Жорын орцыг хангамжтай холбох</h2>
-      <p className="text-xs leading-5 text-slate-500">
-        Хоол зарагдахад орц бүрийг доорх материалаас тооцож хасна. Жишээ: «Мах»
-        орцыг «Хонины мах»-тай холбоно. Холбоосоо сарын хангамжтай хамт
-        хадгална.
-      </p>
       {!materials.length && (
         <p className="text-sm font-semibold text-amber-800">
-          Эхлээд хангамжийн түүхий эдүүдээ нэмнэ үү.
+          Түүхий эдээ бүртгэнэ үү.
         </p>
       )}
       <fieldset disabled={disabled} className="min-w-0 overflow-x-auto">

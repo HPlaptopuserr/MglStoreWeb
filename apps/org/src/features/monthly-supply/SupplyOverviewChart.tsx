@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BarChart3, ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   SUPPLY_UNITS,
   type MaterialSupplySummary,
@@ -14,11 +14,10 @@ const number = (value: number) =>
 const pageSize = 5;
 type Props = {
   rows: Array<MaterialSupplySummary | null>;
-  month: string;
   valid: boolean;
 };
 
-export function SupplyOverviewChart({ rows, month, valid }: Props) {
+export function SupplyOverviewChart({ rows, valid }: Props) {
   const [chosenUnit, setChosenUnit] = useState<SupplyUnit>("kg");
   const [chosenMaterial, setChosenMaterial] = useState("");
   const [page, setPage] = useState(0);
@@ -44,27 +43,10 @@ export function SupplyOverviewChart({ rows, month, valid }: Props) {
     (row) => row.remainingQuantity < 0,
   ).length;
 
-  // Draft validity changes while typing; reserve preview space so the form stays still.
   return (
-    <section
-      aria-label="Хангамжийн хөдөлгөөний график"
-      className="flex h-[440px] flex-col overflow-hidden rounded-lg border border-slate-200 bg-white"
-    >
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-slate-200 px-5 py-4">
-        <div className="flex items-center gap-3">
-          <span className="flex size-9 items-center justify-center rounded-lg bg-indigo-50 text-indigo-600">
-            <BarChart3 className="size-4" aria-hidden="true" />
-          </span>
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">
-              Нөөцийн ашиглалт
-            </h2>
-            <p className="mt-0.5 text-xs text-slate-500">
-              {month} · Орцын зарцуулалт ба үлдэгдэл
-            </p>
-          </div>
-        </div>
-        {valid && matching.length > 0 && (
+    <section aria-label="Хангамжийн хөдөлгөөний график" className="bg-white">
+      {valid && matching.length > 0 && (
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-5 py-3">
           <div className="flex max-w-full flex-wrap items-center gap-3">
             <div
               role="group"
@@ -104,46 +86,43 @@ export function SupplyOverviewChart({ rows, month, valid }: Props) {
               ))}
             </select>
           </div>
-        )}
-      </header>
+          <div className="flex gap-4 text-xs text-slate-500">
+            <span className="flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="size-2 rounded-sm bg-indigo-500"
+              />
+              Зарцуулсан
+            </span>
+            <span className="flex items-center gap-1.5">
+              <span
+                aria-hidden="true"
+                className="size-2 rounded-sm bg-emerald-200"
+              />
+              Үлдэгдэл
+            </span>
+          </div>
+        </header>
+      )}
       {!valid ? (
         <p
           role="status"
-          className="flex flex-1 items-center justify-center px-5 py-10 text-center text-sm text-slate-500"
+          className="px-5 py-10 text-center text-sm text-slate-500"
         >
-          Дутуу хэмжээ, үнийн мэдээллээ бөглөхөд график шинэчлэгдэнэ.
+          Дутуу мөрүүдээ бөглөнө үү.
         </p>
       ) : !visible.length ? (
-        <p className="flex flex-1 items-center justify-center px-5 py-10 text-center text-sm text-slate-500">
-          Түүхий эдээ бүртгэхэд нөөцийн ашиглалт энд харагдана.
+        <p className="px-5 py-10 text-center text-sm text-slate-500">
+          Энэ ангилалд түүхий эд алга.
         </p>
       ) : (
         <>
-          <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-5 py-3 text-[11px] text-slate-500">
-            <p>Материал бүрийн нийт нөөц = 100%</p>
-            <div className="flex gap-4">
-              <span className="flex items-center gap-1.5">
-                <span
-                  aria-hidden="true"
-                  className="size-2 rounded-sm bg-indigo-500"
-                />
-                Зарцуулсан
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span
-                  aria-hidden="true"
-                  className="size-2 rounded-sm bg-emerald-200"
-                />
-                Үлдэгдэл
-              </span>
-            </div>
-          </div>
-          <div className="min-h-0 flex-1 overflow-auto overscroll-contain">
-            <table className="w-full min-w-[680px] table-fixed text-sm">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm sm:table-fixed">
               <caption className="sr-only">
                 Материалын нийт нөөц, зарцуулалт, үлдэгдэл ({units[unit]})
               </caption>
-              <colgroup>
+              <colgroup className="hidden sm:table-column-group">
                 <col className="w-[24%]" />
                 <col className="w-[31%]" />
                 <col className="w-[15%]" />
@@ -152,19 +131,25 @@ export function SupplyOverviewChart({ rows, month, valid }: Props) {
               </colgroup>
               <thead className="border-y border-slate-100 bg-slate-50/80 text-[11px] font-medium text-slate-500">
                 <tr>
-                  <th scope="col" className="px-5 py-2 text-left">
+                  <th scope="col" className="px-3 py-2 text-left sm:px-5">
                     Материал
                   </th>
-                  <th scope="col" className="px-4 py-2 text-left">
+                  <th
+                    scope="col"
+                    className="hidden px-4 py-2 text-left sm:table-cell"
+                  >
                     Ашиглалт
                   </th>
-                  <th scope="col" className="px-4 py-2 text-right">
+                  <th
+                    scope="col"
+                    className="hidden px-4 py-2 text-right sm:table-cell"
+                  >
                     Нийт нөөц, {units[unit]}
                   </th>
-                  <th scope="col" className="px-4 py-2 text-right">
+                  <th scope="col" className="px-2 py-2 text-right sm:px-4">
                     Зарцуулсан
                   </th>
-                  <th scope="col" className="px-5 py-2 text-right">
+                  <th scope="col" className="px-3 py-2 text-right sm:px-5">
                     Үлдэгдэл
                   </th>
                 </tr>
@@ -185,13 +170,25 @@ export function SupplyOverviewChart({ rows, month, valid }: Props) {
                     <tr key={row.id} className="hover:bg-slate-50/50">
                       <th
                         scope="row"
-                        className="break-words px-5 py-2 text-left text-xs font-semibold text-slate-800"
+                        className="break-words px-3 py-2 text-left text-xs font-semibold text-slate-800 sm:px-5"
                       >
-                        <span className="block truncate" title={row.name}>
+                        <span className="block sm:truncate" title={row.name}>
                           {row.name || "Түүхий эд"}
                         </span>
+                        <span className="mt-1 block text-[10px] font-normal text-slate-500 sm:hidden">
+                          Нийт {number(available)} {units[unit]}
+                        </span>
+                        <span
+                          aria-hidden="true"
+                          className="mt-1 block h-1.5 overflow-hidden rounded-full bg-emerald-100 sm:hidden"
+                        >
+                          <span
+                            className={`block h-full ${overdrawn ? "bg-rose-500" : "bg-indigo-500"}`}
+                            style={{ width: `${width}%` }}
+                          />
+                        </span>
                       </th>
-                      <td className="px-4 py-2">
+                      <td className="hidden px-4 py-2 sm:table-cell">
                         <div
                           role="img"
                           aria-label={`${row.name}: нийт ${number(available)} ${units[unit]}, зарцуулсан ${number(row.usedQuantity)}, үлдсэн ${number(row.remainingQuantity)}`}
@@ -215,14 +212,14 @@ export function SupplyOverviewChart({ rows, month, valid }: Props) {
                           </p>
                         </div>
                       </td>
-                      <td className="px-4 py-2 text-right text-xs tabular-nums text-slate-600">
+                      <td className="hidden px-4 py-2 text-right text-xs tabular-nums text-slate-600 sm:table-cell">
                         {number(available)}
                       </td>
-                      <td className="px-4 py-2 text-right text-xs tabular-nums text-indigo-600">
+                      <td className="px-2 py-2 text-right text-xs tabular-nums text-indigo-600 sm:px-4">
                         {number(row.usedQuantity)}
                       </td>
                       <td
-                        className={`px-5 py-2 text-right text-xs font-bold tabular-nums ${overdrawn ? "text-rose-600" : "text-slate-900"}`}
+                        className={`px-3 py-2 text-right text-xs font-bold tabular-nums sm:px-5 ${overdrawn ? "text-rose-600" : "text-slate-900"}`}
                       >
                         {number(row.remainingQuantity)}
                       </td>

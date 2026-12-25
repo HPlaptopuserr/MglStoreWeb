@@ -19,6 +19,7 @@ type Props = {
   label: string;
   disabled?: boolean;
   onChange: (id: string) => void;
+  onAdd?: (name: string) => void;
 };
 const normalize = (value: string) =>
   value.normalize("NFKC").toLocaleLowerCase().trim();
@@ -30,6 +31,7 @@ export function SupplyMaterialPicker({
   label,
   disabled,
   onChange,
+  onAdd,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -115,6 +117,11 @@ export function SupplyMaterialPicker({
     setOpen(false);
     triggerRef.current?.focus({ preventScroll: true });
   };
+  const add = () => {
+    setOpen(false);
+    triggerRef.current?.focus({ preventScroll: true });
+    onAdd?.(query.trim() || fallbackLabel || "");
+  };
   const openPicker = () => {
     scrollActiveRef.current = true;
     setQuery("");
@@ -147,7 +154,9 @@ export function SupplyMaterialPicker({
     } else if (event.key === "Enter") {
       event.preventDefault();
       if (matches[activeIndex]) choose(matches[activeIndex].id);
-    } else if (event.key === "Tab") setOpen(false);
+      else if (onAdd) add();
+    } else if (event.key === "Tab" && (matches.length || !onAdd))
+      setOpen(false);
   };
 
   return (
@@ -183,7 +192,7 @@ export function SupplyMaterialPicker({
             ? `${selected.name} (${units[selected.unit]})`
             : fallbackLabel
               ? `${fallbackLabel} — материал сонгоно уу`
-              : "Хангамжаас материал сонгох"}
+              : "Түүхий эд сонгох"}
         </span>
         <ChevronDown
           aria-hidden="true"
@@ -263,17 +272,27 @@ export function SupplyMaterialPicker({
                 className="px-3 py-6 text-center text-sm text-slate-500"
               >
                 {materials.length
-                  ? "Хайлтад тохирох материал олдсонгүй."
-                  : "Энэ сарын хангамжид материал бүртгээгүй байна."}
+                  ? "Тохирох түүхий эд алга."
+                  : "Энэ сард түүхий эд алга."}
               </p>
             )}
           </div>
-          <div
-            aria-live="polite"
-            className="shrink-0 border-t border-slate-100 px-3 py-2 text-[11px] text-slate-400"
-          >
-            {matches.length} материал · ↑ ↓ сонгох · Enter батлах
-          </div>
+          {!matches.length && onAdd ? (
+            <button
+              type="button"
+              onClick={add}
+              className="min-h-11 shrink-0 border-t border-slate-200 px-3 text-sm font-semibold text-indigo-700 hover:bg-indigo-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600"
+            >
+              Түүхий эд нэмэх
+            </button>
+          ) : (
+            <div
+              aria-live="polite"
+              className="shrink-0 border-t border-slate-100 px-3 py-2 text-[11px] text-slate-400"
+            >
+              {matches.length} материал · ↑ ↓ сонгох · Enter батлах
+            </div>
+          )}
         </div>
       )}
     </div>

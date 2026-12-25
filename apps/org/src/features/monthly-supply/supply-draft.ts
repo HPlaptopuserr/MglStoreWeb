@@ -1,6 +1,7 @@
 import {
   parseSupplyMonth,
   type SupplyMaterial,
+  type SupplyMaterialCategory,
   type SupplyStockAdjustment,
   type SupplyUnit,
   type SupplyPosBinding,
@@ -22,6 +23,7 @@ export type UsageDraft = {
 export type MaterialDraft = {
   adjustments?: SupplyStockAdjustment[];
   openingUnitPrice?: string;
+  category?: SupplyMaterialCategory | null;
   identityLocked?: boolean;
   id: string;
   name: string;
@@ -30,8 +32,11 @@ export type MaterialDraft = {
   receipts: ReceiptDraft[];
   usages: UsageDraft[];
 };
-export const newMaterial = (): MaterialDraft => ({
+export const newMaterial = (
+  category?: SupplyMaterialCategory,
+): MaterialDraft => ({
   id: crypto.randomUUID(),
+  ...(category ? { category } : {}),
   name: "",
   unit: "kg",
   openingQuantity: "0",
@@ -43,6 +48,7 @@ const requiredNumber = (value: string) =>
 export const supplyDraftData = (materials: MaterialDraft[]) => ({
   materials: materials.map((item) => ({
     ...(item.adjustments ? { adjustments: item.adjustments } : {}),
+    ...(item.category === undefined ? {} : { category: item.category }),
     id: item.id,
     name: item.name,
     unit: item.unit,
@@ -77,6 +83,7 @@ export const parseSupplyDraft = (
 export const toSupplyDraft = (materials: SupplyMaterial[]): MaterialDraft[] =>
   materials.map((item) => ({
     ...(item.adjustments ? { adjustments: item.adjustments } : {}),
+    ...(item.category === undefined ? {} : { category: item.category }),
     id: item.id,
     name: item.name,
     unit: item.unit,

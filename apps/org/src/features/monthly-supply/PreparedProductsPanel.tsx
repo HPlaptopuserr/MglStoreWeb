@@ -19,38 +19,26 @@ export function PreparedProductsPanel({
   const missing = products.filter((product) => !product.recipe).length;
   return (
     <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
-      <div>
-        <h2 className="text-lg font-bold">
-          Орцоор бэлтгэдэг бүтээгдэхүүн · {products.length}
-        </h2>
-        <p className="mt-1 text-sm leading-6 text-slate-600">
-          Хоол, кофе, bubble tea, shake, smoothie, цайны жорыг энд хөтөлнө.
-          Борлуулалт хийгдэхэд жорын хэмжээгээр түүхий эдээс зарцуулна. Шууд
-          борлуулах бараа энэ жагсаалтад орохгүй.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <input
+          type="search"
+          aria-label="Орцоор бэлтгэдэг бүтээгдэхүүн хайх"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          placeholder="Хоол, кофе, ундааны нэрээр хайх"
+          className="min-h-10 w-full max-w-md rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+        />
+        {missing > 0 && (
+          <p role="status" className="text-sm text-amber-800">
+            Жоргүй бүтээгдэхүүн {missing}
+          </p>
+        )}
       </div>
-      {missing > 0 && (
-        <p
-          role="status"
-          className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900"
-        >
-          {missing} бүтээгдэхүүний жор оруулаагүй байна. Жоргүй бүтээгдэхүүний
-          орцын зарцуулалтыг автоматаар тооцох боломжгүй.
-        </p>
-      )}
-      <input
-        type="search"
-        aria-label="Орцоор бэлтгэдэг бүтээгдэхүүн хайх"
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-        placeholder="Хоол, кофе, ундааны нэрээр хайх"
-        className="min-h-10 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
-      />
       {!visible.length ? (
         <p className="py-6 text-sm text-slate-500">
           {products.length
             ? "Хайлтад тохирох бүтээгдэхүүн алга."
-            : "Бүтээгдэхүүн хэсэгт «Орцоор бэлтгэдэг бүтээгдэхүүн» төрлийг сонгоно уу."}
+            : "Энэ ангилалд бүтээгдэхүүн алга."}
         </p>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

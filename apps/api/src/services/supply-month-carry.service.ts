@@ -3,6 +3,8 @@ import {
   analyzePosRecipeConsumption,
   parseSupplyMonth,
   summarizeSupplyMonth,
+  type MaterialSupplySummary,
+  type SupplyMaterial,
   type SupplyMonth,
 } from "@mgl/types";
 import { bindPendingRecipeSnapshots } from "./pos-recipe-snapshot.service";
@@ -58,6 +60,29 @@ export function supplyMonthJson(data: SupplyMonth): Prisma.InputJsonObject {
   };
 }
 
+function openingMaterials(
+  materials: SupplyMaterial[],
+  balances: MaterialSupplySummary[] = [],
+): SupplyMaterial[] {
+  const byId = new Map(balances.map((balance) => [balance.id, balance]));
+  return materials.map(({ id, name, unit, category }) => {
+    const balance = byId.get(id);
+    return {
+      id,
+      name,
+      unit,
+      ...(category === undefined ? {} : { category }),
+      openingQuantity: balance?.remainingQuantity ?? 0,
+      openingUnitPrice:
+        balance?.unitCost == null
+          ? null
+          : Math.round(balance.unitCost * 100) / 100,
+      receipts: [],
+      usages: [],
+    };
+  });
+}
+
 async function carryData(
   tx: Prisma.TransactionClient,
   organizationId: string,
@@ -90,18 +115,7 @@ async function carryData(
             message = `${previous.month} сарын сөрөг үлдэгдлийг засна уу.`;
           } else {
             return {
-              materials: summary.map((item) => ({
-                id: item.id,
-                name: item.name,
-                unit: item.unit,
-                openingQuantity: item.remainingQuantity,
-                openingUnitPrice:
-                  item.unitCost === null
-                    ? null
-                    : Math.round(item.unitCost * 100) / 100,
-                receipts: [],
-                usages: [],
-              })),
+              materials: openingMaterials(parsed.value.materials, summary),
               ...(parsed.value.posBindings
                 ? { posBindings: parsed.value.posBindings }
                 : {}),
@@ -117,17 +131,7 @@ async function carryData(
   // Keep material identities available for new receipts and recipe snapshots.
   // Zero is provisional here; pendingCarry prevents it becoming a final opening.
   return {
-    materials: parsed.ok
-      ? parsed.value.materials.map((item) => ({
-          id: item.id,
-          name: item.name,
-          unit: item.unit,
-          openingQuantity: 0,
-          openingUnitPrice: null,
-          receipts: [],
-          usages: [],
-        }))
-      : [],
+    materials: parsed.ok ? openingMaterials(parsed.value.materials) : [],
     ...(parsed.ok && parsed.value.posBindings
       ? { posBindings: parsed.value.posBindings }
       : {}),
@@ -169,6 +173,7 @@ export async function ensureSupplyMonth(
         const item = existing.get(opening.id);
         return item
           ? {
+              ...opening,
               ...item,
               openingQuantity: opening.openingQuantity,
               openingUnitPrice: opening.openingUnitPrice,

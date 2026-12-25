@@ -1,4 +1,4 @@
-import type { SupplyPosBinding } from "@mgl/types";
+import { isSupplyMaterialCategory, type SupplyPosBinding } from "@mgl/types";
 import type { MaterialDraft } from "./supply-draft";
 
 export type SupplyDraftBackup = {
@@ -16,6 +16,7 @@ const material = (value: unknown): value is MaterialDraft =>
   text(value.id) &&
   text(value.name) &&
   unit(value.unit) &&
+  (value.category == null || isSupplyMaterialCategory(value.category)) &&
   text(value.openingQuantity) &&
   (value.openingUnitPrice === undefined || text(value.openingUnitPrice)) &&
   (value.identityLocked === undefined ||

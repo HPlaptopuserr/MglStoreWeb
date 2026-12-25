@@ -92,6 +92,8 @@ router.get(
             id: true,
             name: true,
             price: true,
+            kitchenStation: true,
+            menuCategory: true,
             recipe: { select: { data: true, version: true } },
           },
           orderBy: { name: "asc" },
@@ -119,6 +121,8 @@ router.get(
             id: product.id,
             name: product.name,
             price: Number(product.price),
+            kitchenStation: product.kitchenStation,
+            menuCategory: product.menuCategory,
             recipe: recipe?.ok ? recipe.value : null,
             recipeVersion: product.recipe?.version ?? 0,
           };
@@ -195,6 +199,11 @@ router.put(
               const previous = previousMaterials.get(material.id);
               if (previous?.adjustments)
                 material.adjustments = previous.adjustments;
+              if (
+                material.category === undefined &&
+                previous?.category !== undefined
+              )
+                material.category = previous.category;
               if (
                 old.value.pendingCarry &&
                 (material.openingQuantity !==
