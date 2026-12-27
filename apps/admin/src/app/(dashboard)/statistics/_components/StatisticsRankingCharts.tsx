@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Flame, Store } from "lucide-react";
 import {
   Bar,
@@ -10,6 +10,7 @@ import {
   YAxis,
 } from "recharts";
 import type { StatisticsInsights } from "@/lib/statistics-api";
+import { BranchRevenueDialog } from "./BranchRevenueDialog";
 import { compact, money, windowLabel } from "./statistics-format";
 
 const shorten = (value: string, length = 22) =>
@@ -24,6 +25,7 @@ export function StatisticsRankingCharts({
   products: StatisticsInsights["topProducts"];
   windowDays: StatisticsInsights["windowDays"];
 }) {
+  const [showAllBranches, setShowAllBranches] = useState(false);
   const branchData = branches.slice(0, 6).map((item, index) => ({
     rank: index + 1,
     name: item.name,
@@ -44,6 +46,9 @@ export function StatisticsRankingCharts({
         description="Төлөгдсөн online order болон completed POS борлуулалтын дүнгээр эрэмбэлэв."
         badge={`${windowLabel(windowDays)} · төгрөг`}
         icon={<Store className="h-5 w-5 text-emerald-600" />}
+        onOpen={
+          branches.length > 0 ? () => setShowAllBranches(true) : undefined
+        }
       >
         {branchData.length === 0 ? (
           <EmptyState text="Сонгосон хугацаанд борлуулалттай салбар алга." />
@@ -98,6 +103,14 @@ export function StatisticsRankingCharts({
               №1 {branchData[0].name} · {money(branchData[0].revenue)} ·{" "}
               {branchData[0].orders.toLocaleString("mn-MN")} гүйлгээ
             </SummaryLine>
+            {/* The click bubbles to the card, which opens the dialog. */}
+            <button
+              type="button"
+              aria-haspopup="dialog"
+              className="mt-3 w-full rounded-xl bg-emerald-50 px-3 py-2.5 text-sm font-black text-emerald-700 transition hover:bg-emerald-100 focus-visible:outline-2 focus-visible:outline-emerald-600"
+            >
+              Бүх дэлгүүрийг харах ({branches.length.toLocaleString("mn-MN")})
+            </button>
           </>
         )}
       </RankingCard>
@@ -167,6 +180,14 @@ export function StatisticsRankingCharts({
           </>
         )}
       </RankingCard>
+
+      {showAllBranches && (
+        <BranchRevenueDialog
+          branches={branches}
+          windowDays={windowDays}
+          onDismiss={() => setShowAllBranches(false)}
+        />
+      )}
     </section>
   );
 }
@@ -176,16 +197,25 @@ function RankingCard({
   description,
   badge,
   icon,
+  onOpen,
   children,
 }: {
   title: string;
   description: string;
   badge: string;
   icon: ReactNode;
+  onOpen?: () => void;
   children: ReactNode;
 }) {
   return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div
+      onClick={onOpen}
+      className={`rounded-2xl border border-slate-200 bg-white p-5 shadow-sm ${
+        onOpen
+          ? "cursor-pointer transition hover:border-emerald-300 hover:shadow-md"
+          : ""
+      }`}
+    >
       <div className="mb-3 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h3 className="flex items-center gap-2 text-lg font-black text-slate-950">

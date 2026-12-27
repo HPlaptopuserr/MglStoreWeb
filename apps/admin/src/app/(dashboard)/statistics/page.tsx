@@ -517,7 +517,7 @@ export default function StatisticsPage() {
       />
 
       <StatisticsRankingCharts
-        branches={data?.topBranches ?? []}
+        branches={data?.revenueBranches ?? data?.topBranches ?? []}
         products={data?.topProducts ?? []}
         windowDays={data?.windowDays ?? days}
       />

@@ -27,6 +27,11 @@ export interface StatisticsInsights {
       paidInvoices: { amount: number; transactions: number };
     };
     verifiedQPay: { amount: number; transactions: number };
+    /** Missing while the API is still on an older version. */
+    paymentMethods?: Record<
+      "cash" | "card" | "qr" | "other",
+      { amount: number; transactions: number }
+    >;
     excluded: {
       bankAccountBalances: boolean;
       organizationBreakdown: boolean;
@@ -72,6 +77,8 @@ export interface StatisticsInsights {
     avgTicket: number;
     sharePercent: number;
   }[];
+  /** Every branch with revenue. Missing while the API is on an older version. */
+  revenueBranches?: StatisticsInsights["topBranches"];
   marketingMetrics: {
     id: string;
     label: string;

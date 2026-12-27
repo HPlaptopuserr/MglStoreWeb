@@ -1170,7 +1170,7 @@ router.get(
         .sort((a, b) => b.units - a.units || b.revenue - a.revenue)
         .slice(0, 10);
 
-      const topBranches = Array.from(branchMap.values())
+      const rankedBranches = Array.from(branchMap.values())
         .map((item) => {
           const meta = branchMeta.get(item.branchId);
           return {
@@ -1186,8 +1186,9 @@ router.get(
                 : 0,
           };
         })
-        .sort((a, b) => b.revenue - a.revenue || b.orders - a.orders)
-        .slice(0, 10);
+        .sort((a, b) => b.revenue - a.revenue || b.orders - a.orders);
+      const topBranches = rankedBranches.slice(0, 10);
+      const revenueBranches = rankedBranches.filter((item) => item.revenue > 0);
 
       const rawMarketingMetrics = [
         {
@@ -1529,6 +1530,7 @@ router.get(
         },
         topProducts,
         topBranches,
+        revenueBranches,
         marketingMetrics,
         marketingSegments: {
           paymentMethods: paymentMethods.map((item) => ({
