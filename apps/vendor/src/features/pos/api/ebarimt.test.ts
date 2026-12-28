@@ -20,6 +20,7 @@ function localLookupBrowser(t: { after: (fn: () => void) => void }) {
 
 const bridgeLookup = "http://127.0.0.1:7420/ebarimt/tin?regNo=1234567";
 const tinLookup = "https://api.ebarimt.mn/api/info/check/getTinInfo?regNo=1234567";
+const vendorLookup = "/api/ebarimt/tin?regNo=1234567";
 const nameLookup = "https://api.ebarimt.mn/api/info/check/getInfo?tin=12345678901";
 
 test("a successful cashier bridge lookup is sufficient", async (t) => {
@@ -53,6 +54,19 @@ test("a missing bridge uses the two official HTTPS requests without vendor crede
   assert.deepEqual(urls, [bridgeLookup, tinLookup, nameLookup]);
 });
 
+test("a blocked browser response uses the same eBarimt lookup on the Vendor site", async (t) => {
+  localLookupBrowser(t);
+  const urls: string[] = [];
+  const company = { regNo: "1234567", tin: "12345678901", name: "Тест ХХК" };
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    urls.push(String(input));
+    if (String(input) === vendorLookup) return Response.json(company);
+    throw new TypeError("Failed to fetch");
+  });
+  assert.deepEqual(await lookupEbarimtTin("1234567"), company);
+  assert.deepEqual(urls, [bridgeLookup, tinLookup, vendorLookup]);
+});
+
 test("a disconnected or outdated bridge and a blocked browser lookup allow manual entry", async (t) => {
   localLookupBrowser(t);
   for (const bridgeResponse of [Response.json({}, { status: 503 }), new Response("Not found", { status: 404 })]) {
@@ -63,7 +77,7 @@ test("a disconnected or outdated bridge and a blocked browser lookup allow manua
       throw new TypeError("Failed to fetch");
     });
     await assert.rejects(lookupEbarimtTin("1234567"), EbarimtTinLookupUnavailableError);
-    assert.deepEqual(urls, [bridgeLookup, tinLookup]);
+    assert.deepEqual(urls, [bridgeLookup, tinLookup, vendorLookup]);
     request.mock.restore();
   }
 });
@@ -107,7 +121,7 @@ test("a wrong registration number or a malformed TIN cannot be used as a buyer",
   request.mock.mockImplementationOnce(async () => Response.json({}, { status: 503 }));
   request.mock.mockImplementationOnce(async () => Response.json({ status: 200, data: "bad12345678901" }), 2);
   await assert.rejects(lookupEbarimtTin("1234567"), EbarimtTinLookupUnavailableError);
-  assert.equal(request.mock.callCount(), 3);
+  assert.equal(request.mock.callCount(), 4);
 });
 
 test("manual pasting extracts the TIN alone, never the HTTP status or a truncated number", () => {

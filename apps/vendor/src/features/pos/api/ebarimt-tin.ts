@@ -7,6 +7,7 @@ export type EbarimtTinLookupResult = {
 };
 
 export class EbarimtTinLookupUnavailableError extends Error {}
+export class EbarimtTinNotFoundError extends Error {}
 
 const INFO_API = "https://api.ebarimt.mn/api/info/check";
 const DEFAULT_LOCAL_BRIDGE_URL = "http://127.0.0.1:7420";
@@ -106,12 +107,49 @@ async function fetchInfo(url: string, signal: AbortSignal): Promise<InfoResponse
   }
 
   if (response.status === 404 || (typeof payload?.msg === "string" && payload.msg.includes("олдсонгүй"))) {
-    throw new Error("Байгууллагын мэдээлэл олдсонгүй. Регистрээ шалгана уу.");
+    throw new EbarimtTinNotFoundError("Байгууллагын мэдээлэл олдсонгүй. Регистрээ шалгана уу.");
   }
   if (!response.ok || payload?.status !== 200) {
     throw new EbarimtTinLookupUnavailableError("eBarimt-ийн лавлагаа түр боломжгүй байна.");
   }
   return payload;
+}
+
+export async function fetchEbarimtCompany(regNo: string, signal: AbortSignal): Promise<EbarimtTinLookupResult> {
+  const tin = tinFromResponse(await fetchInfo(ebarimtTinUrl(regNo), signal));
+  if (!tin) throw new EbarimtTinLookupUnavailableError("eBarimt-аас ТТД дутуу ирлээ.");
+
+  const { data } = await fetchInfo(`${INFO_API}/getInfo?tin=${tin}`, signal);
+  if (data && typeof data === "object" && "found" in data && data.found === false) {
+    throw new EbarimtTinNotFoundError("Татвар төлөгчийн мэдээлэл олдсонгүй.");
+  }
+  const name = data && typeof data === "object" && "name" in data && typeof data.name === "string"
+    ? data.name.trim() : "";
+  if (!name) throw new EbarimtTinLookupUnavailableError("eBarimt-аас байгууллагын нэр дутуу ирлээ.");
+  return { regNo, tin, name };
+}
+
+async function lookupViaVendor(regNo: string): Promise<EbarimtTinLookupResult> {
+  let response: Response;
+  let payload: Partial<EbarimtTinLookupResult> & { message?: string };
+  try {
+    response = await fetch(`/api/ebarimt/tin?regNo=${regNo}`, {
+      cache: "no-store",
+      signal: AbortSignal.timeout(11_000),
+    });
+    payload = await response.json();
+  } catch {
+    throw new EbarimtTinLookupUnavailableError("eBarimt-ийн лавлагаа түр боломжгүй байна.");
+  }
+  if (response.status === 404 && payload?.message) {
+    throw new EbarimtTinNotFoundError(payload.message);
+  }
+  const tin = validTin(payload?.tin);
+  const name = typeof payload?.name === "string" ? payload.name.trim() : "";
+  if (!response.ok || !tin || !name || payload.regNo !== regNo) {
+    throw new EbarimtTinLookupUnavailableError("eBarimt-ийн лавлагаа түр боломжгүй байна.");
+  }
+  return { regNo, tin, name };
 }
 
 export async function lookupEbarimtTin(
@@ -127,14 +165,11 @@ export async function lookupEbarimtTin(
   const local = await lookupFromBridge(normalized, register);
   if (local) return local;
 
-  const signal = AbortSignal.timeout(HTTPS_TIMEOUT_MS);
-  const tin = tinFromResponse(await fetchInfo(ebarimtTinUrl(normalized), signal));
-  if (!tin) throw new EbarimtTinLookupUnavailableError("eBarimt-аас ТТД дутуу ирлээ.");
-
-  const { data } = await fetchInfo(`${INFO_API}/getInfo?tin=${tin}`, signal);
-  if (!data || typeof data !== "object" || ("found" in data && data.found === false)) {
-    throw new Error("Татвар төлөгчийн мэдээлэл олдсонгүй.");
+  try {
+    return await fetchEbarimtCompany(normalized, AbortSignal.timeout(HTTPS_TIMEOUT_MS));
+  } catch (error: unknown) {
+    // eBarimt can serve a valid response that the browser cannot read due to CORS.
+    if (!(error instanceof EbarimtTinLookupUnavailableError)) throw error;
+    return lookupViaVendor(normalized);
   }
-  const name = "name" in data && typeof data.name === "string" ? data.name.trim() : "";
-  return { regNo: normalized, tin, name: name || null };
 }
