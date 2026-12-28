@@ -1,7 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import type { SupplyProductChoice } from "./PosRecipeBindings";
+import { Pencil } from "lucide-react";
+import {
+  MenuStatusFilter,
+  type MenuStatus,
+} from "@/components/restaurant/MenuProductControls";
+import type { SupplyProductChoice } from "./supply-recipes";
 
 export function PreparedProductsPanel({
   products,
@@ -11,15 +16,24 @@ export function PreparedProductsPanel({
   onEdit: (product: SupplyProductChoice) => void;
 }) {
   const [search, setSearch] = useState("");
-  const visible = products.filter((product) =>
+  const [status, setStatus] = useState<MenuStatus>("selling");
+  const matchingStatus = products.filter(
+    (product) => product.isActive === (status === "selling"),
+  );
+  const visible = matchingStatus.filter((product) =>
     product.name
       .toLocaleLowerCase()
       .includes(search.trim().toLocaleLowerCase()),
   );
-  const missing = products.filter((product) => !product.recipe).length;
+  const missing = matchingStatus.filter((product) => !product.recipe).length;
   return (
     <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
+        <MenuStatusFilter
+          products={products}
+          value={status}
+          onChange={setStatus}
+        />
         <input
           type="search"
           aria-label="Орцоор бэлтгэдэг бүтээгдэхүүн хайх"
@@ -36,9 +50,11 @@ export function PreparedProductsPanel({
       </div>
       {!visible.length ? (
         <p className="py-6 text-sm text-slate-500">
-          {products.length
+          {matchingStatus.length
             ? "Хайлтад тохирох бүтээгдэхүүн алга."
-            : "Энэ ангилалд бүтээгдэхүүн алга."}
+            : status === "paused"
+              ? "Түр зогсоосон бүтээгдэхүүн алга."
+              : "Энэ ангилалд худалдаанд байгаа бүтээгдэхүүн алга."}
         </p>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
@@ -61,10 +77,12 @@ export function PreparedProductsPanel({
               </div>
               <button
                 type="button"
+                aria-haspopup="dialog"
                 onClick={() => onEdit(product)}
                 aria-label={`${product.name} орц, жор засах`}
-                className="min-h-10 shrink-0 rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
+                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg border border-indigo-200 px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
               >
+                <Pencil className="size-3.5" aria-hidden="true" />
                 Орц, жор
               </button>
             </li>

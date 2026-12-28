@@ -12,9 +12,13 @@ import { SupplyReceipts } from "./SupplyReceipts";
 import { SupplyOverviewChart } from "./SupplyOverviewChart";
 import { SupplyPosReport } from "./SupplyPosReport";
 import { NewSupplyMaterialDialog } from "./NewSupplyMaterialDialog";
-import type { SupplyProductChoice } from "./PosRecipeBindings";
+import {
+  lockedRecipeMaterialIds,
+  type SupplyProductChoice,
+} from "./supply-recipes";
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ReactNode,
@@ -43,6 +47,7 @@ import {
   type SupplyUnit,
 } from "@mgl/types";
 import { useOrg } from "@/components/org/OrgContext";
+import { useMenuProductActions } from "@/components/restaurant/MenuProductControls";
 import { API, authFetch } from "@/lib/api";
 import { readSupplyResponse, supplyMonthEndpoint } from "./supply-api";
 import {
@@ -147,7 +152,12 @@ function MonthlySupplyContent() {
   const saveLatest = useRef<(automatic: boolean) => Promise<boolean>>(
     async () => false,
   );
-  const busy = loading || saving || autoSaving;
+  const menuActions = useMenuProductActions(setProducts, (message) => {
+    setRecipeProduct(null);
+    setNotice(message);
+    setError("");
+  });
+  const busy = loading || saving || autoSaving || menuActions.pending !== null;
   const defaultDate = today.startsWith(month) ? today : `${month}-01`;
   const productCategories = new Map(
     products.map((product) => [product.id, productCategory(product)]),
@@ -189,16 +199,10 @@ function MonthlySupplyContent() {
   );
   const soldCount = new Set(visibleSales.map((source) => source.productId))
     .size;
-  const lockedBindings = [
-    ...products.flatMap(
-      (product) =>
-        product.recipe?.ingredients.flatMap((ingredient) =>
-          ingredient.materialId ? [{ materialId: ingredient.materialId }] : [],
-        ) ?? [],
-    ),
-    ...posBindings,
-    ...posSources.flatMap((source) => source.bindings ?? []),
-  ];
+  const lockedMaterials = useMemo(
+    () => lockedRecipeMaterialIds(products, posSources, posBindings),
+    [products, posSources, posBindings],
+  );
   const parsed = parseSupplyDraft(month, materials, posBindings);
   const analysis = parsed.ok
     ? analyzePosRecipeConsumption(
@@ -342,7 +346,7 @@ function MonthlySupplyContent() {
   }, [endpoint, reload, draftKey]);
 
   useEffect(() => {
-    if (!loaded || loading || saving) return;
+    if (!loaded || loading || saving || menuActions.pending) return;
     const controller = new AbortController();
     let inFlight = false;
     const refresh = async () => {
@@ -385,7 +389,7 @@ function MonthlySupplyContent() {
       controller.abort();
       window.clearInterval(timer);
     };
-  }, [loaded, loading, saving, endpoint]);
+  }, [loaded, loading, saving, endpoint, menuActions.pending]);
 
   const change = (next: MaterialDraft[]) => {
     setMaterials(next);
@@ -506,6 +510,7 @@ function MonthlySupplyContent() {
   const showRecipes = async () => {
     if (dirty && !(await persist(false))) return;
     if (filter === "UNASSIGNED") setFilter("ALL");
+    setPopup(null);
     setView("recipes");
   };
   const save = async (event: FormEvent<HTMLFormElement>) => {
@@ -676,6 +681,7 @@ function MonthlySupplyContent() {
       {loaded && !loading && recipeProduct && (
         <ProductRecipeEditor
           product={{ ...recipeProduct, price: recipeProduct.price ?? 0 }}
+          menuActions={menuActions}
           initialSupplyMonth={month}
           onSupplyChanged={(result) => {
             if (result.month === month) applySavedMonth(result);
@@ -996,10 +1002,7 @@ function MonthlySupplyContent() {
                                       autoSaving ||
                                       item.receipts.length > 0 ||
                                       item.usages.length > 0 ||
-                                      lockedBindings.some(
-                                        (binding) =>
-                                          binding.materialId === item.id,
-                                      )
+                                      lockedMaterials.has(item.id)
                                     }
                                     onChange={(event) =>
                                       edit(item.id, {
@@ -1140,12 +1143,7 @@ function MonthlySupplyContent() {
                                     <Remove
                                       label={`${itemIndex + 1}-р түүхий эд устгах`}
                                       onClick={() => {
-                                        if (
-                                          lockedBindings.some(
-                                            (binding) =>
-                                              binding.materialId === item.id,
-                                          )
-                                        ) {
+                                        if (lockedMaterials.has(item.id)) {
                                           window.alert(
                                             "Энэ материал жорын орцтой холбогдсон эсвэл борлуулалтад зарцуулагдсан байна.",
                                           );
@@ -1155,12 +1153,19 @@ function MonthlySupplyContent() {
                                           window.confirm(
                                             "Энэ түүхий эд болон тухайн сарын орлого, зарцуулалтын мөрүүдийг хасах уу?",
                                           )
-                                        )
+                                        ) {
+                                          setPosBindings((current) =>
+                                            current.filter(
+                                              (binding) =>
+                                                binding.materialId !== item.id,
+                                            ),
+                                          );
                                           change(
                                             materials.filter(
                                               (row) => row.id !== item.id,
                                             ),
                                           );
+                                        }
                                       }}
                                     />
                                   )}
@@ -1536,6 +1541,14 @@ function MonthlySupplyContent() {
                       ? "Хадгалж байна…"
                       : "POS · 15 секунд тутам шинэчилнэ"}
                   </p>
+                  <button
+                    type="button"
+                    className={button}
+                    disabled={busy}
+                    onClick={() => void showRecipes()}
+                  >
+                    Орц, жор удирдах
+                  </button>
                   {dirty && (
                     <button
                       type="submit"

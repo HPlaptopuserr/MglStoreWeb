@@ -91,6 +91,7 @@ router.get(
           select: {
             id: true,
             name: true,
+            isActive: true,
             price: true,
             kitchenStation: true,
             menuCategory: true,
@@ -120,6 +121,7 @@ router.get(
           return {
             id: product.id,
             name: product.name,
+            isActive: product.isActive,
             price: Number(product.price),
             kitchenStation: product.kitchenStation,
             menuCategory: product.menuCategory,
@@ -185,6 +187,11 @@ router.put(
             throw new SupplyConflict(
               "Энэ сарын мэдээллийг өөр хэрэглэгч шинэчилсэн байна. Өөрчлөлтөө тэмдэглээд дахин ачаална уу.",
             );
+          const existingPos = await readSupplyPosSources(
+            tx,
+            organizationId,
+            month,
+          );
           if (current) {
             const old = parseSupplyMonth(month, current.data);
             if (!old.ok)
@@ -245,8 +252,22 @@ router.put(
                 "Үлдэгдлийн тохируулгатай материалыг устгах боломжгүй.",
               );
             if (removedIds.size) {
+              if (
+                existingPos.posSources.some(
+                  (source) =>
+                    source.bindings === null &&
+                    source.recipe.ingredients.some(
+                      (ingredient) =>
+                        ingredient.materialId &&
+                        removedIds.has(ingredient.materialId),
+                    ),
+                )
+              )
+                throw new SupplyConflict(
+                  "Борлуулалтад зарцуулагдсан материалыг устгах боломжгүй.",
+                );
               const recipes = await tx.productRecipe.findMany({
-                where: { product: { organizationId } },
+                where: { product: { organizationId, deletedAt: null } },
                 select: { data: true },
               });
               for (const stored of recipes) {
@@ -298,11 +319,6 @@ router.put(
               );
           }
           const json = supplyMonthJson(data);
-          const existingPos = await readSupplyPosSources(
-            tx,
-            organizationId,
-            month,
-          );
           const materialUnits = new Map(
             data.materials.map((material) => [material.id, material.unit]),
           );

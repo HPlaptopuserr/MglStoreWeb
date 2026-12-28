@@ -185,14 +185,20 @@ beforeEach(() => {
     prisma.product,
     "findMany",
     async (input: {
-      where: { organizationId: string; restaurantProductType: string };
+      where: {
+        organizationId: string;
+        restaurantProductType: string;
+        deletedAt: null;
+      };
     }) => {
       assert.equal(input.where.organizationId, "store");
       assert.equal(input.where.restaurantProductType, "PREPARED");
+      assert.equal(input.where.deletedAt, null);
       return [
         {
           id: "food",
           name: "Бууз",
+          isActive: false,
           kitchenStation: "HOT_KITCHEN",
           menuCategory: "HOT",
         },
@@ -542,36 +548,67 @@ test("saved material names and units are immutable while receipts and new materi
   );
 });
 
-test("materials selected directly in a recipe cannot be removed from its saved supply month", async () => {
+test("a paused dish keeps its recipe link until it is removed from the menu", async () => {
   assert.equal((await put({ data, expectedVersion: 0 })).status, 200);
-  stub(prisma.productRecipe, "findMany", async () => [
-    {
-      data: {
-        kind: "FOOD",
-        yieldQuantity: 1,
-        servingLabel: "1 порц",
-        laborCost: 0,
-        overheadCost: 0,
-        instructions: "",
-        ingredients: [
-          {
-            materialId: "mutton",
-            name: "Хонины мах",
-            quantity: 200,
-            unit: "g",
-            packageQuantity: 1,
-            packageUnit: "kg",
-            packagePrice: null,
-          },
-        ],
+  const response = await fetch(url(), { headers });
+  assert.equal((await response.json()).products[0].isActive, false);
+  const recipe = {
+    kind: "FOOD",
+    yieldQuantity: 1,
+    servingLabel: "1 порц",
+    laborCost: 0,
+    overheadCost: 0,
+    instructions: "",
+    ingredients: [
+      {
+        materialId: "mutton",
+        name: "Хонины мах",
+        quantity: 200,
+        unit: "g",
+        packageQuantity: 1,
+        packageUnit: "kg",
+        packagePrice: null,
       },
+    ],
+  };
+  let archived = false;
+  stub(
+    prisma.productRecipe,
+    "findMany",
+    async (args: Prisma.ProductRecipeFindManyArgs) => {
+      assert.deepEqual(args.where?.product, {
+        organizationId: "store",
+        deletedAt: null,
+      });
+      return archived ? [] : [{ data: recipe }];
     },
-  ]);
+  );
   assert.equal(
     (await put({ data: { materials: [] }, expectedVersion: 1 })).status,
     409,
   );
   assert.equal(saved.get("2026-11")?.version, 1);
+  archived = true;
+  stub(prisma.posSaleRecipeSnapshot, "groupBy", async () => [
+    {
+      productId: "food",
+      productName: "Бууз",
+      recipeVersion: 1,
+      recipe,
+      bindings: null,
+      _sum: { servings: 1 },
+    },
+  ]);
+  assert.equal(
+    (await put({ data: { materials: [] }, expectedVersion: 1 })).status,
+    409,
+    "a sale awaiting its material snapshot still needs the ingredient",
+  );
+  stub(prisma.posSaleRecipeSnapshot, "groupBy", async () => []);
+  assert.equal(
+    (await put({ data: { materials: [] }, expectedVersion: 1 })).status,
+    200,
+  );
 });
 
 test("material unit prices persist and older clients cannot silently erase them", async () => {

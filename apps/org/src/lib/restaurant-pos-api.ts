@@ -1328,6 +1328,25 @@ export async function voidRestaurantSale(saleId: string, reason: string) {
   return readApiResponse<{ ok: boolean; message: string }>(response);
 }
 
+export type MenuProductAction = "pause" | "resume" | "remove";
+
+export async function changeRestaurantMenuProduct(
+  productId: string,
+  action: MenuProductAction,
+) {
+  const url = `${API}/products/${encodeURIComponent(productId)}`;
+  if (action === "remove") {
+    const response = await authFetch(url, { method: "DELETE" });
+    await readApiResponse<{ message: string }>(response);
+    return;
+  }
+  const response = await authFetch(`${url}/availability`, {
+    method: "PATCH",
+    body: JSON.stringify({ isActive: action === "resume" }),
+  });
+  await readApiResponse<{ id: string; isActive: boolean }>(response);
+}
+
 export async function enableRestaurantMenuProduct(input: {
   productId: string;
   menuCategory: NonNullable<RestaurantPosProduct["menuCategory"]>;

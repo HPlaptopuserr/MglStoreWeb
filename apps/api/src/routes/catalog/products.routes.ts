@@ -4388,6 +4388,37 @@ router.post(
   },
 );
 
+// Changing availability must not resubmit product content or run stock/price edits.
+router.patch("/products/:id/availability", requireAuth, async (req, res) => {
+  try {
+    const id = String(req.params.id);
+    const isActive: unknown = req.body?.isActive;
+    if (typeof isActive !== "boolean")
+      return res.status(400).json({ message: "Борлуулалтын төлөв буруу байна" });
+
+    const existing = await prisma.product.findUnique({
+      where: { id, deletedAt: null, managedByWarehouseId: null },
+      select: { id: true, organizationId: true, managedByWarehouseId: true },
+    });
+    if (!existing || !existing.organizationId)
+      return res.status(404).json({ message: "Бүтээгдэхүүн олдсонгүй" });
+    if (!(await assertProductMutationPermission(req, res, existing))) return;
+
+    const product = await prisma.$transaction(async (tx) => {
+      await assertProductInventoryMutation(tx, existing);
+      return tx.product.update({
+        where: { id },
+        data: { isActive },
+        select: { id: true, isActive: true },
+      });
+    });
+    return res.json(product);
+  } catch (error) {
+    const failure = productMutationErrorResponse(error);
+    return res.status(failure.status).json({ message: failure.message });
+  }
+});
+
 /* ─── PATCH /products/:id ───────────────────────────────────────────── */
 router.patch("/products/:id", requireAuth, async (req, res) => {
   try {

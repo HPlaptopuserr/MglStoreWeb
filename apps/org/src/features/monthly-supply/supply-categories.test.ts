@@ -48,6 +48,7 @@ test("a shared ingredient appears in both filters, including when a sale uses a 
     {
       id: "coffee",
       name: "Latte",
+      isActive: true,
       kitchenStation: "BAR",
       menuCategory: null,
       recipe,
@@ -55,6 +56,7 @@ test("a shared ingredient appears in both filters, including when a sale uses a 
     {
       id: "food",
       name: "Зутан",
+      isActive: true,
       kitchenStation: "HOT_KITCHEN",
       menuCategory: null,
     },

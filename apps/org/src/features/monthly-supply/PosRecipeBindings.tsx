@@ -3,24 +3,14 @@
 import {
   compatibleRecipeUnits,
   recipeBindingKey,
-  type ProductRecipe,
-  type RecipeSaleSource,
   type SupplyPosBinding,
 } from "@mgl/types";
 import type { MaterialDraft } from "./supply-draft";
-export type SupplyProductChoice = {
-  price?: number;
-  id: string;
-  name: string;
-  kitchenStation: string | null;
-  menuCategory: string | null;
-  recipe?: ProductRecipe | null;
-  recipeVersion?: number;
-};
+import type { RecipeBindingRow } from "./supply-recipes";
+
 type Props = {
   materials: MaterialDraft[];
-  products: SupplyProductChoice[];
-  sources: RecipeSaleSource[];
+  rows: RecipeBindingRow[];
   bindings: SupplyPosBinding[];
   disabled: boolean;
   onChange: (bindings: SupplyPosBinding[]) => void;
@@ -29,54 +19,28 @@ const unitLabels = { g: "гр", kg: "кг", ml: "мл", l: "л", pcs: "ширх�
 
 export function PosRecipeBindings({
   materials,
-  products,
-  sources,
+  rows,
   bindings,
   disabled,
   onChange,
 }: Props) {
-  const options = new Map<
-    string,
-    {
-      productId: string;
-      productName: string;
-      ingredientIndex: number;
-      ingredient: ProductRecipe["ingredients"][number];
-      yieldQuantity: number;
-    }
-  >();
-  const addRecipe = (
-    productId: string,
-    productName: string,
-    recipe: ProductRecipe,
-  ) => {
-    recipe.ingredients.forEach((ingredient, ingredientIndex) => {
-      const key = recipeBindingKey(
-        productId,
-        ingredientIndex,
-        ingredient.name,
-        ingredient.unit,
-      );
-      if (!options.has(key))
-        options.set(key, {
-          productId,
-          productName,
-          ingredientIndex,
-          ingredient,
-          yieldQuantity: recipe.yieldQuantity,
-        });
-    });
-  };
-  for (const product of products)
-    if (product.recipe) addRecipe(product.id, product.name, product.recipe);
-  for (const source of sources)
-    addRecipe(source.productId, source.productName, source.recipe);
-  if (!options.size)
+  if (!rows.length)
     return (
       <p className="border-t border-slate-200 bg-white p-4 text-xs text-slate-600">
-        Жор бүртгэгдээгүй байна.
+        Худалдаанд байгаа бүтээгдэхүүний жор алга.
       </p>
     );
+  const byKey = new Map(
+    bindings.map((binding) => [
+      recipeBindingKey(
+        binding.productId,
+        binding.ingredientIndex,
+        binding.ingredientName,
+        binding.unit,
+      ),
+      binding,
+    ]),
+  );
   return (
     <section className="space-y-3 bg-white p-4" aria-label="POS орцын холбоос">
       {!materials.length && (
@@ -85,9 +49,9 @@ export function PosRecipeBindings({
         </p>
       )}
       <fieldset disabled={disabled} className="min-w-0 overflow-x-auto">
-        <table className="w-full min-w-[600px] border-collapse text-left text-sm [&_td]:border [&_td]:border-slate-200 [&_th]:border [&_th]:border-slate-300">
+        <table className="w-full border-collapse text-left text-sm max-md:block md:min-w-[600px] [&_td]:border [&_td]:border-slate-200 [&_th]:border [&_th]:border-slate-300">
           <caption className="sr-only">Жорын орцын материалын холбоос</caption>
-          <thead className="bg-slate-100 text-xs text-slate-600">
+          <thead className="bg-slate-100 text-xs text-slate-600 max-md:sr-only">
             <tr>
               {[
                 "Бүтээгдэхүүн",
@@ -101,34 +65,29 @@ export function PosRecipeBindings({
               ))}
             </tr>
           </thead>
-          <tbody>
-            {[...options].map(([key, option]) => {
-              const binding = bindings.find(
-                (entry) =>
-                  recipeBindingKey(
-                    entry.productId,
-                    entry.ingredientIndex,
-                    entry.ingredientName,
-                    entry.unit,
-                  ) === key,
-              );
+          <tbody className="max-md:block max-md:space-y-2">
+            {rows.map((option) => {
+              const { key } = option;
+              const binding = byKey.get(key);
               const available = materials.filter(
                 (material) =>
                   material.name.trim() &&
                   compatibleRecipeUnits(option.ingredient.unit, material.unit),
               );
               return (
-                <tr key={key}>
-                  <td className="px-3 py-2 font-medium">
+                <tr key={key} className="max-md:flex max-md:flex-wrap">
+                  <td className="break-words px-3 py-2 font-medium max-md:w-full max-md:bg-slate-50">
                     {option.productName}
                   </td>
-                  <td className="px-3 py-2">{option.ingredient.name}</td>
+                  <td className="break-words px-3 py-2 max-md:min-w-0 max-md:flex-1">
+                    {option.ingredient.name}
+                  </td>
                   <td className="px-3 py-2 tabular-nums">
                     {option.ingredient.quantity}{" "}
                     {unitLabels[option.ingredient.unit]} /{" "}
                     {option.yieldQuantity}
                   </td>
-                  <td>
+                  <td className="max-md:w-full">
                     <select
                       aria-label={`${option.productName} · ${option.ingredient.name} хангамжийн материал`}
                       value={
@@ -144,13 +103,7 @@ export function PosRecipeBindings({
                       }
                       onChange={(event) => {
                         const other = bindings.filter(
-                          (entry) =>
-                            recipeBindingKey(
-                              entry.productId,
-                              entry.ingredientIndex,
-                              entry.ingredientName,
-                              entry.unit,
-                            ) !== key,
+                          (entry) => entry !== binding,
                         );
                         onChange(
                           event.target.value

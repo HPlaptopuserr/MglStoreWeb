@@ -3,8 +3,23 @@
 import { hasEmployeePricing } from "@mgl/types";
 
 import { ProductRecipeEditor } from "@/features/recipes/ProductRecipeEditor";
+import {
+  MenuProductActions,
+  MenuStatusFilter,
+  type MenuActions,
+  type MenuProduct,
+  type MenuStatus,
+  useMenuProductActions,
+} from "./MenuProductControls";
 import { ProductHistoryTrigger } from "@mgl/ui";
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  type FormEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import Link from "next/link";
 import {
   AlertCircle,
@@ -160,6 +175,9 @@ const stationLabel = (
 const formatMoney = (value: number) =>
   `${new Intl.NumberFormat("mn-MN").format(Number(value) || 0)}₮`;
 
+const productGrid =
+  "grid grid-cols-[minmax(0,1fr)_auto_40px] gap-2 px-3 py-3 sm:px-4 md:grid-cols-[minmax(0,1fr)_120px_56px] lg:grid-cols-[minmax(0,1fr)_135px_120px_56px] xl:grid-cols-[minmax(0,1fr)_150px_150px_130px_64px]";
+
 export function RestaurantProductsScreen() {
   const { user } = useOrg();
   const [productsUnlocked, setProductsUnlocked] = useState(false);
@@ -198,10 +216,7 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [categorySaving, setCategorySaving] = useState(false);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [availabilityUpdatingId, setAvailabilityUpdatingId] = useState<
-    string | null
-  >(null);
+  const [status, setStatus] = useState<MenuStatus>("selling");
   const [formOpen, setFormOpen] = useState(false);
   const [recipeProduct, setRecipeProduct] = useState<RestaurantProduct | null>(
     null,
@@ -226,8 +241,12 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
 
   const showMessage = (tone: "success" | "error", text: string) => {
     setMessage({ tone, text });
-    window.setTimeout(() => setMessage(null), 3500);
   };
+  useEffect(() => {
+    if (!message) return;
+    const timer = window.setTimeout(() => setMessage(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [message]);
 
   const loadProducts = useCallback(async () => {
     if (!user.organizationId) {
@@ -291,9 +310,14 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
     }
   }
 
+  const statusProducts = useMemo(
+    () =>
+      products.filter((product) => product.isActive === (status === "selling")),
+    [products, status],
+  );
   const filteredProducts = useMemo(() => {
     const normalizedQuery = query.trim().toLowerCase();
-    return products.filter((product) => {
+    return statusProducts.filter((product) => {
       const matchesCategory =
         activeCategory === "ALL" || product.menuCategory === activeCategory;
       const matchesQuery =
@@ -309,7 +333,7 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
             : product.restaurantProductType === stockType))
       );
     });
-  }, [activeCategory, products, query, stockType]);
+  }, [activeCategory, statusProducts, query, stockType]);
 
   const changeProductType = async (
     product: RestaurantProduct,
@@ -353,13 +377,10 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
     }
   };
 
-  const activeCount = products.filter((product) => product.isActive).length;
-  const kitchenCount = products.filter(
+  const kitchenCount = statusProducts.filter(
     (product) => product.kitchenStation !== "BAR",
   ).length;
-  const barCount = products.filter(
-    (product) => product.kitchenStation === "BAR",
-  ).length;
+  const barCount = statusProducts.length - kitchenCount;
 
   const categoryLabel = (value?: MenuCategory | null) =>
     menuCategories.find((category) => category.code === value)?.name ??
@@ -413,7 +434,13 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
     setFormOpen(false);
     setEditingId(null);
     setForm(defaultForm);
+    setMessage(null);
   };
+
+  const menuActions = useMenuProductActions(setProducts, (message) => {
+    closeForm();
+    showMessage("success", message);
+  });
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -562,6 +589,7 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
       setFormOpen(false);
       setEditingId(null);
       setForm(defaultForm);
+      if (!editingId) setStatus("selling");
       showMessage(
         "success",
         editingId
@@ -578,69 +606,6 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
       );
     } finally {
       setSaving(false);
-    }
-  };
-
-  const toggleProduct = async (product: RestaurantProduct) => {
-    setAvailabilityUpdatingId(product.id);
-    try {
-      const response = await authFetch(`${API}/products/${product.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ isActive: !product.isActive }),
-      });
-      if (!response.ok) {
-        const payload = await response.json().catch(() => ({}));
-        throw new Error(payload?.message || "Төлөв солиход алдаа гарлаа");
-      }
-      setProducts((current) =>
-        current.map((item) =>
-          item.id === product.id ? { ...item, isActive: !item.isActive } : item,
-        ),
-      );
-      showMessage(
-        "success",
-        product.isActive
-          ? `“${product.name}” өнөөдөр гарахгүй боллоо`
-          : `“${product.name}” өнөөдрийн менюд идэвхжлээ`,
-      );
-    } catch (error) {
-      showMessage(
-        "error",
-        error instanceof Error ? error.message : "Төлөв солиход алдаа гарлаа",
-      );
-    } finally {
-      setAvailabilityUpdatingId(null);
-    }
-  };
-
-  const deleteProduct = async (product: RestaurantProduct) => {
-    if (!window.confirm(`"${product.name}" хоолыг устгах уу?`)) return;
-
-    setDeletingId(product.id);
-    try {
-      const response = await authFetch(`${API}/products/${product.id}`, {
-        method: "DELETE",
-      });
-      if (!response.ok) {
-        const payload = await response.json().catch(() => ({}));
-        throw new Error(
-          payload?.message || "Бүтээгдэхүүн устгахад алдаа гарлаа",
-        );
-      }
-      setProducts((current) =>
-        current.filter((item) => item.id !== product.id),
-      );
-      showMessage("success", "Бүтээгдэхүүн устгагдлаа");
-    } catch (error) {
-      showMessage(
-        "error",
-        error instanceof Error
-          ? error.message
-          : "Бүтээгдэхүүн устгахад алдаа гарлаа",
-      );
-    } finally {
-      setDeletingId(null);
     }
   };
 
@@ -715,8 +680,9 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
 
   return (
     <section className="space-y-5">
-      {message ? (
+      {message && !formOpen ? (
         <div
+          role={message.tone === "error" ? "alert" : "status"}
           className={`fixed right-5 top-5 z-[70] flex max-w-sm items-center gap-3 rounded-lg border bg-white px-4 py-3 text-sm font-bold shadow-xl ${
             message.tone === "success"
               ? "border-emerald-200 text-emerald-700"
@@ -728,7 +694,7 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
         </div>
       ) : null}
 
-      <header className="flex flex-col gap-4 border-b border-slate-200 pb-5 lg:flex-row lg:items-end lg:justify-between">
+      <header className="flex flex-col gap-4 border-b border-slate-200 pb-5 xl:flex-row xl:items-end xl:justify-between">
         <div>
           <div className="flex items-center gap-2 text-sm font-bold text-emerald-700">
             {isCafe ? (
@@ -742,15 +708,14 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
             {isCafe ? "Кофе, бүтээгдэхүүний бүртгэл" : "Хоол, ундааны бүртгэл"}
           </h1>
           <p className="mt-1 text-sm font-medium text-slate-500">
-            Энд нэмсэн идэвхтэй бүтээгдэхүүн{" "}
-            {isCafe ? "кофе шопын" : "рестораны"} кассын менюд харагдана.
+            Касс болон QR менюд харагдах бүтээгдэхүүн, үнэ, жорыг тохируулна.
           </p>
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap xl:shrink-0 xl:flex-nowrap">
           <button
             type="button"
             onClick={onLock}
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-5 text-sm font-black text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-black text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
           >
             <LockKeyhole className="h-4 w-4" />
             Түгжих
@@ -758,14 +723,14 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
           <button
             type="button"
             onClick={() => setCategoryManagerOpen(true)}
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-5 text-sm font-black text-slate-800 transition hover:bg-slate-50"
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-black text-slate-800 transition hover:bg-slate-50"
           >
             <Tags className="h-4 w-4" />
             Ангилал тохируулах
           </button>
           <Link
             href="/dashboard/reels"
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-5 text-sm font-black text-slate-800 transition hover:bg-slate-50"
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 text-sm font-black text-slate-800 transition hover:bg-slate-50"
           >
             <Clapperboard className="h-4 w-4" />
             Reel оруулах
@@ -773,7 +738,7 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
           <button
             type="button"
             onClick={openCreate}
-            className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-slate-950 px-5 text-sm font-black text-white transition hover:bg-slate-800"
+            className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-slate-950 px-3 text-sm font-black text-white transition hover:bg-slate-800"
           >
             <Plus className="h-4 w-4" />
             Бүтээгдэхүүн нэмэх
@@ -781,9 +746,12 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
         </div>
       </header>
 
-      <div className="flex flex-wrap items-center gap-x-8 gap-y-3 border-b border-slate-200 pb-4">
-        <Metric label="Нийт меню" value={products.length} />
-        <Metric label="Өнөөдөр гарна" value={activeCount} accent="emerald" />
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-b border-slate-200 pb-4">
+        <MenuStatusFilter
+          products={products}
+          value={status}
+          onChange={setStatus}
+        />
         <Metric
           label={isCafe ? "Бусад хэсэг" : "Гал тогоо"}
           value={kitchenCount}
@@ -810,7 +778,7 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
                 value === "ALL"
                   ? "Бүх төрөл"
                   : value === "UNCLASSIFIED"
-                    ? `Төрөл сонгоогүй (${products.filter((item) => !item.restaurantProductType).length})`
+                    ? `Төрөл сонгоогүй (${statusProducts.filter((item) => !item.restaurantProductType).length})`
                     : RESTAURANT_PRODUCT_TYPE_LABELS[value]
               }
             />
@@ -837,6 +805,7 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
         <label className="relative w-full shrink-0 lg:w-72">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
           <input
+            aria-label={isCafe ? "Бүтээгдэхүүн, SKU хайх" : "Хоол, SKU хайх"}
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder={`${isCafe ? "Бүтээгдэхүүн" : "Хоол"}, SKU хайх...`}
@@ -846,22 +815,24 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
       </div>
 
       {loading ? (
-        <div className="flex min-h-72 items-center justify-center border border-slate-200 bg-white">
+        <div
+          role="status"
+          aria-label="Меню ачаалж байна"
+          className="flex min-h-72 items-center justify-center border border-slate-200 bg-white"
+        >
           <Loader2 className="h-7 w-7 animate-spin text-slate-400" />
         </div>
       ) : filteredProducts.length === 0 ? (
         <div className="flex min-h-72 flex-col items-center justify-center border border-dashed border-slate-300 bg-white px-6 text-center">
           <ChefHat className="h-10 w-10 text-slate-300" />
           <h2 className="mt-4 text-lg font-black text-slate-900">
-            {query
-              ? `Хайлтад тохирох ${isCafe ? "бүтээгдэхүүн" : "хоол"} алга`
-              : "Меню хоосон байна"}
+            {statusProducts.length > 0
+              ? "Шүүлтэд тохирох бүтээгдэхүүн алга"
+              : status === "paused"
+                ? "Түр зогсоосон бүтээгдэхүүн алга"
+                : "Худалдаанд байгаа бүтээгдэхүүн алга"}
           </h2>
-          <p className="mt-1 max-w-md text-sm font-medium text-slate-500">
-            Шинэ {isCafe ? "бүтээгдэхүүн" : "хоол"} бүртгээд{" "}
-            {isCafe ? "кофе шопын" : "рестораны"} кассын менюгээ бүрдүүлээрэй.
-          </p>
-          {!query ? (
+          {status === "selling" && products.length === 0 && (
             <button
               type="button"
               onClick={openCreate}
@@ -870,15 +841,18 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
               <Plus className="h-4 w-4" />
               Эхний {isCafe ? "бүтээгдэхүүнээ" : "хоолоо"} нэмэх
             </button>
-          ) : null}
+          )}
         </div>
       ) : (
         <div className="overflow-hidden border border-slate-200 bg-white">
-          <div className="grid grid-cols-[minmax(240px,1.5fr)_150px_150px_210px_110px_100px] border-b border-slate-200 bg-slate-50 px-4 py-3 text-xs font-black text-slate-500 max-xl:grid-cols-[minmax(220px,1fr)_140px_210px_100px_100px]">
+          <div
+            className={`${productGrid} hidden border-b border-slate-200 bg-slate-50 text-xs font-black text-slate-500 md:grid`}
+          >
             <span>{isCafe ? "Бүтээгдэхүүн" : "Хоол"}</span>
             <span className="max-xl:hidden">Ангилал</span>
-            <span>{isCafe ? "Бэлтгэх хэсэг" : "Гал тогоо"}</span>
-            <span>Өнөөдрийн төлөв</span>
+            <span className="max-lg:hidden">
+              {isCafe ? "Бэлтгэх хэсэг" : "Гал тогоо"}
+            </span>
             <span className="text-right">Үнэ</span>
             <span className="text-right">Үйлдэл</span>
           </div>
@@ -887,7 +861,7 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
             {filteredProducts.map((product) => (
               <article
                 key={product.id}
-                className="grid min-h-20 grid-cols-[minmax(240px,1.5fr)_150px_150px_210px_110px_100px] items-center px-4 py-3 max-xl:grid-cols-[minmax(220px,1fr)_140px_210px_100px_100px]"
+                className={`${productGrid} min-h-20 items-center`}
               >
                 <div className="flex min-w-0 items-center gap-3">
                   <ProductImage
@@ -895,21 +869,22 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
                     name={product.name}
                   />
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <h3 className="truncate text-sm font-black text-slate-950">
+                    <div className="flex flex-wrap items-center gap-x-2">
+                      <h3 className="min-w-0 break-words text-sm font-black text-slate-950">
                         {product.name}
                       </h3>
                       <ProductHistoryTrigger
                         productId={product.id}
                         name={product.name}
                       />
-                      <span
-                        className={`h-2 w-2 shrink-0 rounded-full ${
-                          product.isActive ? "bg-emerald-500" : "bg-slate-300"
-                        }`}
-                        title={product.isActive ? "Идэвхтэй" : "Идэвхгүй"}
-                      />
                     </div>
+                    <p className="mt-1 text-xs text-slate-600 xl:hidden">
+                      {categoryLabel(product.menuCategory)}
+                      <span className="lg:hidden">
+                        {" · "}
+                        {stationLabel(product.kitchenStation, isCafe)}
+                      </span>
+                    </p>
                     <p className="mt-1 truncate text-xs font-semibold text-slate-400">
                       {product.sku || "SKU байхгүй"} ·{" "}
                       {product.preparationMinutes ?? 0} мин
@@ -951,33 +926,12 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
                   </div>
                 </div>
 
-                <span className="text-sm font-bold text-slate-600 max-xl:hidden">
+                <span className="break-words text-sm font-bold text-slate-600 max-xl:hidden">
                   {categoryLabel(product.menuCategory)}
                 </span>
-                <span className="text-sm font-bold text-slate-600">
+                <span className="text-sm font-bold text-slate-600 max-lg:hidden">
                   {stationLabel(product.kitchenStation, isCafe)}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => void toggleProduct(product)}
-                  disabled={availabilityUpdatingId === product.id}
-                  className={`inline-flex h-9 w-fit items-center justify-center whitespace-nowrap rounded-lg border px-3 text-xs font-black transition disabled:cursor-wait disabled:opacity-60 ${
-                    product.isActive
-                      ? "border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100"
-                      : "border-emerald-200 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-                  }`}
-                  aria-label={
-                    product.isActive
-                      ? `${product.name} өнөөдөр гаргах боломжгүй болгох`
-                      : `${product.name} өнөөдөр гаргах боломжтой болгох`
-                  }
-                >
-                  {availabilityUpdatingId === product.id
-                    ? "Шинэчилж байна..."
-                    : product.isActive
-                      ? "Өнөөдөр гаргах боломжгүй"
-                      : "Өнөөдөр гаргах боломжтой"}
-                </button>
                 <div className="text-right text-sm font-black tabular-nums text-slate-950">
                   {formatMoney(product.price)}
                   {hasEmployeePricing(user.organizationId) && (editingCost?.id === product.id ? (
@@ -1001,31 +955,17 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
                   ))}
                 </div>
 
-                <div className="flex items-center justify-end gap-1">
-                  <button
-                    type="button"
-                    onClick={() => openEdit(product)}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-950"
-                    aria-label={`${product.name} засах`}
-                    title="Засах"
-                  >
-                    <Pencil className="h-4 w-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void deleteProduct(product)}
-                    disabled={deletingId === product.id}
-                    className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
-                    aria-label={`${product.name} устгах`}
-                    title="Устгах"
-                  >
-                    {deletingId === product.id ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <Trash2 className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  aria-haspopup="dialog"
+                  onClick={() => openEdit(product)}
+                  disabled={typeSavingId !== null || savingCost}
+                  className="flex size-10 items-center justify-center justify-self-end rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-50"
+                  aria-label={`${product.name} засах`}
+                  title="Засах"
+                >
+                  <Pencil className="h-4 w-4" />
+                </button>
               </article>
             ))}
           </div>
@@ -1054,7 +994,9 @@ function RestaurantProductsContent({ onLock }: { onLock: () => void }) {
         <MenuItemForm
           form={form}
           menuCategories={menuCategories}
-          editing={Boolean(editingId)}
+          editingProduct={products.find((product) => product.id === editingId)}
+          menuActions={menuActions}
+          error={message?.tone === "error" ? message.text : undefined}
           saving={saving}
           isCafe={isCafe}
           onChange={setForm}
@@ -1113,6 +1055,7 @@ function FilterButton({
   return (
     <button
       type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={`h-9 shrink-0 rounded-lg px-3 text-sm font-bold transition ${
         active
@@ -1310,7 +1253,9 @@ function CategoryManager({
 function MenuItemForm({
   form,
   menuCategories,
-  editing,
+  editingProduct,
+  menuActions,
+  error,
   saving,
   isCafe,
   onChange,
@@ -1319,15 +1264,32 @@ function MenuItemForm({
 }: {
   form: MenuForm;
   menuCategories: RestaurantMenuCategory[];
-  editing: boolean;
+  editingProduct?: MenuProduct;
+  menuActions: MenuActions;
+  error?: string;
   saving: boolean;
   isCafe: boolean;
   onChange: (form: MenuForm) => void;
   onClose: () => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const [initialForm] = useState(form);
   const [uploadingImage, setUploadingImage] = useState(false);
   const [imageError, setImageError] = useState("");
+  const busy = saving || uploadingImage || menuActions.pending !== null;
+  const dirty = form !== initialForm;
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    const previousOverflow = document.body.style.overflow;
+    dialog?.showModal();
+    document.body.style.overflow = "hidden";
+    return () => {
+      dialog?.close();
+      document.body.style.overflow = previousOverflow;
+    };
+  }, []);
 
   const update = <Key extends keyof MenuForm>(key: Key, value: MenuForm[Key]) =>
     onChange({ ...form, [key]: value });
@@ -1387,10 +1349,21 @@ function MenuItemForm({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 p-4">
-      <section className="flex max-h-[92vh] w-full max-w-4xl flex-col overflow-hidden rounded-lg bg-white shadow-2xl">
-        <header className="flex shrink-0 items-start justify-between border-b border-slate-200 px-6 py-4">
-          <div>
+    <dialog
+      ref={dialogRef}
+      aria-labelledby="restaurant-product-title"
+      aria-busy={busy}
+      onCancel={(event) => {
+        event.preventDefault();
+        if (busy) return;
+        if (!dirty || window.confirm("Хадгалаагүй өөрчлөлтөө орхиод хаах уу?"))
+          onClose();
+      }}
+      className="fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%_-_2rem)] max-w-4xl overflow-hidden rounded-lg bg-white p-0 text-slate-950 shadow-2xl backdrop:bg-slate-950/55"
+    >
+      <section className="flex max-h-[92dvh] flex-col">
+        <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-slate-200 px-4 py-3 sm:px-6 sm:py-4">
+          <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2 text-sm font-bold text-emerald-700">
               {isCafe ? (
                 <Coffee className="h-4 w-4" />
@@ -1399,16 +1372,29 @@ function MenuItemForm({
               )}
               {isCafe ? "Кофе шопын меню" : "Рестораны меню"}
             </div>
-            <h2 className="mt-1 text-xl font-black text-slate-950">
-              {editing
+            <h2
+              id="restaurant-product-title"
+              className="mt-1 text-xl font-black text-slate-950"
+            >
+              {editingProduct
                 ? `${isCafe ? "Бүтээгдэхүүний" : "Хоолны"} мэдээлэл засах`
                 : `Шинэ ${isCafe ? "бүтээгдэхүүн" : "хоол"} нэмэх`}
             </h2>
           </div>
+          {editingProduct && (
+            <MenuProductActions
+              product={editingProduct}
+              actions={menuActions}
+              dirty={dirty}
+              disabled={busy}
+            />
+          )}
           <button
             type="button"
+            autoFocus
+            disabled={busy}
             onClick={onClose}
-            className="flex h-9 w-9 items-center justify-center rounded-lg text-slate-400 transition hover:bg-slate-100 hover:text-slate-950"
+            className="flex size-9 items-center justify-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-slate-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500"
             aria-label="Хаах"
             title="Хаах"
           >
@@ -1416,10 +1402,18 @@ function MenuItemForm({
           </button>
         </header>
 
+        {error && (
+          <p
+            role="alert"
+            className="shrink-0 bg-rose-50 px-4 py-3 text-sm text-rose-800"
+          >
+            {error}
+          </p>
+        )}
         <form
           id="restaurant-product-form"
           onSubmit={(event) => {
-            if (uploadingImage) {
+            if (busy) {
               event.preventDefault();
               return;
             }
@@ -1427,7 +1421,10 @@ function MenuItemForm({
           }}
           className="min-h-0 flex-1 overflow-y-auto"
         >
-          <div className="grid gap-6 p-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(280px,0.75fr)]">
+          <fieldset
+            disabled={busy}
+            className="grid min-w-0 gap-6 p-4 sm:p-6 lg:grid-cols-[minmax(0,1.25fr)_minmax(280px,0.75fr)]"
+          >
             <div className="space-y-5">
               <Field label="Бүртгэлийн төрөл" required>
                 <select
@@ -1870,14 +1867,14 @@ function MenuItemForm({
                 харагдана.
               </div>
             </div>
-          </div>
+          </fieldset>
         </form>
 
         <footer className="flex shrink-0 items-center justify-end gap-3 border-t border-slate-200 bg-slate-50 px-6 py-4">
           <button
             type="button"
             onClick={onClose}
-            disabled={saving || uploadingImage}
+            disabled={busy}
             className="h-10 rounded-lg border border-slate-200 bg-white px-5 text-sm font-black text-slate-600 transition hover:border-slate-400 disabled:opacity-50"
           >
             Болих
@@ -1885,17 +1882,17 @@ function MenuItemForm({
           <button
             type="submit"
             form="restaurant-product-form"
-            disabled={saving || uploadingImage}
+            disabled={busy}
             className="inline-flex h-10 items-center gap-2 rounded-lg bg-slate-950 px-5 text-sm font-black text-white transition hover:bg-slate-800 disabled:opacity-60"
           >
             {saving || uploadingImage ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : null}
-            {editing ? "Хадгалах" : "Менюд нэмэх"}
+            {editingProduct ? "Хадгалах" : "Менюд нэмэх"}
           </button>
         </footer>
       </section>
-    </div>
+    </dialog>
   );
 }
 

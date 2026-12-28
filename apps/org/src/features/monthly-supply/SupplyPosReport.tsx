@@ -1,8 +1,6 @@
 import type { RecipeSaleSource, SupplyPosBinding } from "@mgl/types";
-import {
-  PosRecipeBindings,
-  type SupplyProductChoice,
-} from "./PosRecipeBindings";
+import { PosRecipeBindings } from "./PosRecipeBindings";
+import { recipeBindingRows, type SupplyProductChoice } from "./supply-recipes";
 import { productCategory, supplyCategoryLabels } from "./supply-categories";
 import type { MaterialDraft } from "./supply-draft";
 
@@ -32,6 +30,7 @@ export function SupplyPosReport({
   onChange,
 }: Props) {
   const byId = new Map(products.map((item) => [item.id, item]));
+  const rows = recipeBindingRows(products, sources);
   const sold = new Map<
     string,
     {
@@ -85,17 +84,30 @@ export function SupplyPosReport({
         className="rounded-lg border border-slate-200"
       >
         <summary className="cursor-pointer px-3 py-3 text-sm font-semibold">
-          Орцын холбоос {issues.length > 0 && `· ${issues.length} дутуу`}
+          Орцын холбоос
         </summary>
         <PosRecipeBindings
-          products={products}
-          sources={sources}
+          rows={rows.current}
           materials={materials}
           bindings={bindings}
           disabled={disabled}
           onChange={onChange}
         />
       </details>
+      {rows.pending.length > 0 && (
+        <details open className="rounded-lg border border-amber-200">
+          <summary className="cursor-pointer px-3 py-3 text-sm font-semibold text-amber-900">
+            Өмнөх борлуулалтын дутуу холбоос
+          </summary>
+          <PosRecipeBindings
+            rows={rows.pending}
+            materials={materials}
+            bindings={bindings}
+            disabled={disabled}
+            onChange={onChange}
+          />
+        </details>
+      )}
       {sold.size === 0 && (
         <p className="text-sm text-slate-500">Жортой борлуулалт алга.</p>
       )}

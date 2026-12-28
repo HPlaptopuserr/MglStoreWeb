@@ -5,7 +5,7 @@ import type {
   SupplyPosBinding,
   SupplyUnit,
 } from "@mgl/types";
-import type { SupplyProductChoice } from "./PosRecipeBindings";
+import type { SupplyProductChoice } from "./supply-recipes";
 import type { MaterialDraft } from "./supply-draft";
 
 export type SupplyFilter = "ALL" | "KITCHEN" | "COFFEE_SHOP" | "UNASSIGNED";

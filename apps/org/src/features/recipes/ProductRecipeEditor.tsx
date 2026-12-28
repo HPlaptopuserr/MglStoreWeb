@@ -6,6 +6,11 @@ import { createRecipeMaterial } from "@/features/monthly-supply/supply-api";
 import { productCategory } from "@/features/monthly-supply/supply-categories";
 import type { MaterialDraft } from "@/features/monthly-supply/supply-draft";
 import { useOrg } from "@/components/org/OrgContext";
+import {
+  MenuProductActions,
+  type MenuActions,
+  type MenuProduct,
+} from "@/components/restaurant/MenuProductControls";
 
 import {
   useEffect,
@@ -39,15 +44,14 @@ import {
 } from "./recipe-draft";
 import { RECIPE_TEMPLATES } from "./recipe-templates";
 
-type RecipeProduct = {
-  id: string;
-  name: string;
+type RecipeProduct = MenuProduct & {
   price: number;
   kitchenStation?: string | null;
   menuCategory?: string | null;
 };
 type Props = {
   product: RecipeProduct;
+  menuActions?: MenuActions;
   initialSupplyMonth?: string;
   onSupplyChanged?: (result: SupplyMonthResponse) => void;
   onClose: () => void;
@@ -119,6 +123,7 @@ function ingredientForMaterial(
 
 export function ProductRecipeEditor({
   product,
+  menuActions,
   initialSupplyMonth,
   onSupplyChanged,
   onClose,
@@ -150,6 +155,7 @@ export function ProductRecipeEditor({
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
   const [saving, setSaving] = useState(false);
+  const busy = saving || Boolean(menuActions?.pending);
   const [dirty, setDirty] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const [error, setError] = useState("");
@@ -240,7 +246,7 @@ export function ProductRecipeEditor({
   }, [addingMaterial]);
 
   const close = () => {
-    if (saving) return;
+    if (busy) return;
     if (
       !dirty ||
       window.confirm("Жорын хадгалаагүй өөрчлөлтийг орхиод хаах уу?")
@@ -295,7 +301,7 @@ export function ProductRecipeEditor({
   };
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (saving || loading) return;
+    if (busy || loading) return;
     if (
       draft.ingredients.some(
         (ingredient) => !materialsById.has(ingredient.materialId ?? ""),
@@ -354,7 +360,7 @@ export function ProductRecipeEditor({
       ref={dialogRef}
       aria-labelledby={titleId}
       aria-modal="true"
-      aria-busy={loading || saving}
+      aria-busy={loading || busy}
       onCancel={(event) => {
         event.preventDefault();
         close();
@@ -362,18 +368,26 @@ export function ProductRecipeEditor({
       className="fixed inset-0 m-auto max-h-[92dvh] w-[calc(100%_-_2rem)] max-w-6xl overflow-hidden rounded-2xl bg-white p-0 text-slate-950 shadow-2xl backdrop:bg-slate-950/60"
     >
       <div className="flex max-h-[92dvh] flex-col">
-        <header className="flex shrink-0 items-start justify-between gap-4 border-b border-slate-200 p-3 sm:p-5">
-          <div>
+        <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-slate-200 p-3 sm:p-5">
+          <div className="min-w-0 flex-1">
             <p className="text-xs font-bold text-indigo-600">{product.name}</p>
             <h2 id={titleId} className="mt-1 text-xl font-black">
               Орц, жор ба өөрийн өртөг
             </h2>
           </div>
+          {menuActions && (
+            <MenuProductActions
+              product={product}
+              actions={menuActions}
+              dirty={dirty}
+              disabled={busy || loading}
+            />
+          )}
           <button
             type="button"
             autoFocus
             aria-label="Жорын цонх хаах"
-            disabled={saving}
+            disabled={busy}
             onClick={close}
             className="rounded-lg p-2 hover:bg-slate-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-600"
           >
@@ -389,7 +403,7 @@ export function ProductRecipeEditor({
               {error}
               <button
                 type="button"
-                disabled={saving}
+                disabled={busy}
                 onClick={() => {
                   if (
                     !dirty ||
@@ -424,7 +438,7 @@ export function ProductRecipeEditor({
               onSubmit={(event) => void save(event)}
             >
               <fieldset
-                disabled={saving}
+                disabled={busy}
                 className="min-w-0 space-y-3 disabled:opacity-70 md:space-y-5"
               >
                 <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
@@ -955,7 +969,7 @@ export function ProductRecipeEditor({
           <div className="flex gap-3">
             <button
               type="button"
-              disabled={saving}
+              disabled={busy}
               onClick={close}
               className="min-h-11 rounded-lg border border-slate-300 px-4 text-sm font-bold"
             >
@@ -964,7 +978,7 @@ export function ProductRecipeEditor({
             <button
               type="submit"
               form="product-recipe-form"
-              disabled={!loaded || loading || saving}
+              disabled={!loaded || loading || busy}
               className="min-h-11 rounded-lg bg-indigo-600 px-5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-40"
             >
               {saving ? "Хадгалж байна…" : "Жор хадгалах"}

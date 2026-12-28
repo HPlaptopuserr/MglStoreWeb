@@ -249,6 +249,31 @@ test("unrelated edits preserve the saved price and tier", async () => {
   assert.equal(stored.priceTier, "A");
 });
 
+test("pausing and resuming a menu item updates only its availability", async () => {
+  stored.isRestaurantMenuItem = true;
+  stored.priceTier = "A";
+  stored.costPrice = 100;
+  const updates: unknown[] = [];
+  stub(
+    prisma.product,
+    "update",
+    async ({ data }: { data: { isActive: boolean } }) => {
+      updates.push(data);
+      return { id: stored.id, isActive: data.isActive };
+    },
+  );
+  const change = (isActive: unknown) =>
+    fetch(`${base}/product/availability`, {
+      method: "PATCH",
+      headers,
+      body: JSON.stringify({ isActive }),
+    });
+  assert.equal((await change("false")).status, 400);
+  assert.equal((await change(false)).status, 200);
+  assert.equal((await change(true)).status, 200);
+  assert.deepEqual(updates, [{ isActive: false }, { isActive: true }]);
+});
+
 test("preorders use tier prices in tögrög without adding currency conversion markups", async () => {
   stub(
     prisma.siteSetting,
