@@ -2,11 +2,9 @@ import type { RegisterConfig } from "@mgl/types";
 import { Download, Usb } from "lucide-react";
 import { effectiveCardProvider } from "../utils/card-register-provider";
 
-// Versioned local update: preserve installed pairing and payment evidence.
-export const USB_BRIDGE_INSTALLER_URL: string | null =
-  "/downloads/mgl-pos-bridge-update-20261223.zip";
-const FIRST_INSTALL_URL =
-  "https://github.com/HPlaptopuserr/MglStoreWeb/releases/download/pax-a35-bridge-20261129-recovery/MGL-POS-Bridge-android-pgw-Installer.exe";
+import { USB_BRIDGE_FIRST_INSTALL_URL, USB_BRIDGE_UPDATE_URL } from "../utils/bridge-downloads";
+
+export const USB_BRIDGE_INSTALLER_URL: string | null = USB_BRIDGE_UPDATE_URL;
 
 type UsbBridgeDownloadSectionProps = {
   organizationId: string;
@@ -66,7 +64,7 @@ export function UsbBridgeDownloadSection({
             <li>Картын төхөөрөмжөө USB кабелиар холбоод кассын хуудсаа шинэчилнэ.</li>
           </ol>
           <p className="mt-3 text-xs font-semibold text-blue-800">Шинэчлэлт: 2026.12.23 · Хуучин төлбөрийн бүртгэл хадгалагдана.</p>
-          <p className="mt-2 text-xs text-slate-600">Bridge огт суугаагүй бол <a href={FIRST_INSTALL_URL} className="font-semibold text-blue-700 underline">анхны суулгагчийг</a> ажиллуулаад дээрх шинэчлэлтийг суулгана.</p>
+          <p className="mt-2 text-xs text-slate-600">Bridge огт суугаагүй бол <a href={USB_BRIDGE_FIRST_INSTALL_URL} className="font-semibold text-blue-700 underline">анхны суулгагчийг</a> ажиллуулаад дээрх шинэчлэлтийг суулгана.</p>
         </div>
         <a
           href={installerUrl}

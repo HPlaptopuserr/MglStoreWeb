@@ -2551,8 +2551,9 @@ export async function executePosSale(
           const payload = current.webhookPayload && typeof current.webhookPayload === "object" &&
             !Array.isArray(current.webhookPayload) ? current.webhookPayload : {};
           const frozen = checkoutFromPayload(current.webhookPayload);
+          const autoIssueReceipt = frozen?.autoFinalizeEligible === true && !frozen.receiptChoiceRequired;
           const completedSale = { saleId: fullSale.id, receiptNo: fullSale.receiptNo, clientSaleId,
-            fiscalPending: register?.ebarimtEnabled === true && (frozen?.autoFinalizeEligible === true || Boolean(restaurantQrMenuTransaction)) };
+            fiscalPending: register?.ebarimtEnabled === true && (autoIssueReceipt || Boolean(restaurantQrMenuTransaction)) };
           await tx.qPayInvoice.update({ where: { id: current.id }, data: {
             webhookPayload: { ...payload, completedSale,
               ...(recovery ? { autoFinalizedSale: completedSale } : {}) },

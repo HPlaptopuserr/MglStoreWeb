@@ -2,25 +2,19 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { receiptAction } from "./receipt-flow";
 
-test("personal receipts issue without a second buyer-choice dialog", () => {
-  assert.equal(
-    receiptAction({ enabled: true, creditSale: false, companyReceipt: false }),
-    "ISSUE_PERSONAL",
-  );
-  assert.equal(
-    receiptAction({ enabled: true, creditSale: false, companyReceipt: true }),
-    "ASK_COMPANY",
-  );
+const paid = { enabled: true, creditSale: false, alreadyIssued: false, recoveryPending: false };
+
+test("a fresh paid sale asks for the buyer before issuing any eBarimt", () => {
+  assert.equal(receiptAction(paid), "ASK_BUYER");
 });
-test("disabled eBarimt and credit sales retain their existing receipt behavior", () => {
-  for (const companyReceipt of [true, false]) {
-    assert.equal(
-      receiptAction({ enabled: false, creditSale: false, companyReceipt }),
-      "NONE",
-    );
-    assert.equal(
-      receiptAction({ enabled: true, creditSale: true, companyReceipt }),
-      "NONE",
-    );
-  }
+
+test("disabled eBarimt and credit sales skip buyer selection", () => {
+  assert.equal(receiptAction({ ...paid, enabled: false }), "NONE");
+  assert.equal(receiptAction({ ...paid, creditSale: true }), "NONE");
+});
+
+test("a recovered payment never asks again or creates a second receipt", () => {
+  assert.equal(receiptAction({ ...paid, recoveryPending: true }), "RECOVER");
+  assert.equal(receiptAction({ ...paid, alreadyIssued: true }), "NONE");
+  assert.equal(receiptAction({ ...paid, alreadyIssued: true, recoveryPending: true }), "NONE");
 });

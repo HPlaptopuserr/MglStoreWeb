@@ -5,11 +5,15 @@ interface Props {
   paid: number;
   remaining: number;
   blocker?: string | null;
+  chooseReceiptBuyer?: boolean;
 }
 
-export function CheckoutPaymentNotice({ paid, remaining, blocker }: Props) {
+export function CheckoutPaymentNotice({ paid, remaining, blocker, chooseReceiptBuyer }: Props) {
   const partial = remaining > 0;
   const Icon = partial ? Info : CheckCircle2;
+  const nextStep = chooseReceiptBuyer
+    ? "«Гүйлгээ батлах» дарна уу. Борлуулалт бүртгэгдсэний дараа баримтын төрлөө сонгоно."
+    : "«Гүйлгээ батлах» дарна уу. Борлуулалт бүртгэгдсэний дараа касс руу буцна.";
   return (
     <section
       role="status"
@@ -29,7 +33,7 @@ export function CheckoutPaymentNotice({ paid, remaining, blocker }: Props) {
         <p className="mt-1 text-xs leading-5">
           {blocker || (partial
             ? "Нийт төлбөр дуусаагүй байна. Үлдсэн хэсгээ төлнө үү."
-            : "Борлуулалт, баримтаа үүсгэхийн тулд «Гүйлгээ батлах» дарна уу. Борлуулалт бүртгэгдсэний дараа касс руу буцна.")}
+            : nextStep)}
         </p>
       </div>
     </section>

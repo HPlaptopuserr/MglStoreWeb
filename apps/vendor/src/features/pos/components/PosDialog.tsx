@@ -8,6 +8,7 @@ interface Props {
   description?: string;
   children: ReactNode;
   onClose: () => void;
+  closeLabel?: string;
   busy?: boolean;
   wide?: boolean;
 }
@@ -17,6 +18,7 @@ export function PosDialog({
   description,
   children,
   onClose,
+  closeLabel = "Цонх хаах",
   busy = false,
   wide = false,
 }: Props) {
@@ -56,7 +58,8 @@ export function PosDialog({
           type="button"
           onClick={onClose}
           disabled={busy}
-          aria-label="Цонх хаах"
+          aria-label={closeLabel}
+          title={closeLabel}
           className="rounded-lg p-2 text-slate-500 transition hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-blue-600 disabled:opacity-40"
         >
           <X size={18} />

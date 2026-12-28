@@ -40,14 +40,14 @@ test("pending, expired and mismatched bank evidence cannot confirm the basket", 
   }
 });
 
-test("server-reviewed unpaid cleanup cannot discard paid, split, loyalty, credit or company baskets", () => {
+test("server-reviewed unpaid cleanup cannot discard paid, split, loyalty, or credit baskets", () => {
   const plain = { invoiceId: "invoice", entries: [entry], basketTotal: 6600, loyaltyMode: "NONE",
-    hasLoyaltyRedeemSession: false, creditRepayment: false, companyReceipt: false };
+    hasLoyaltyRedeemSession: false, creditRepayment: false };
   assert.equal(canReleaseReviewedUnpaidQr(plain), true);
   for (const unsafe of [{ entries: [{ ...entry, status: "confirmed" as const }] },
     { entries: [entry, { ...entry, id: "cash", method: "CASH" as const }] },
     { basketTotal: 13200 }, { loyaltyMode: "EARN" }, { hasLoyaltyRedeemSession: true },
-    { creditRepayment: true }, { companyReceipt: true }, { invoiceId: "other" }]) {
+    { creditRepayment: true }, { invoiceId: "other" }]) {
     assert.equal(canReleaseReviewedUnpaidQr({ ...plain, ...unsafe }), false);
   }
 });

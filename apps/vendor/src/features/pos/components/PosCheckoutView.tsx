@@ -32,7 +32,7 @@ import {
   paymentMethodForKey,
 } from "../constants/payment-methods";
 import { CreditPaymentDialog } from "./CreditPaymentDialog";
-import { formatPosQuantity, type CashPaymentDetails } from "@mgl/types";
+import { formatPosQuantity, summarizeCashPayments, type CashPaymentDetails } from "@mgl/types";
 import { CashPaymentPanel } from "./CashPaymentPanel";
 import { PaymentKeypad } from "./PaymentKeypad";
 import { useCashPayment } from "../hooks/useCashPayment";
@@ -69,6 +69,8 @@ export type PosCheckoutProps = {
     cash: CashPaymentDetails,
   ) => void | Promise<void>;
   canFinalize: boolean;
+  finalizing?: boolean;
+  chooseReceiptBuyer?: boolean;
   finalizationBlocker?: string | null;
   onBack: () => void;
   onCancelCheckout: () => void | Promise<void>;
@@ -173,6 +175,8 @@ export function PosCheckoutView({
   onFinalize,
   onFinalizeCash,
   canFinalize,
+  finalizing = false,
+  chooseReceiptBuyer = false,
   finalizationBlocker,
   onBack,
   onCancelCheckout,
@@ -209,7 +213,7 @@ export function PosCheckoutView({
   const [cancelCheckoutLoading, setCancelCheckoutLoading] = useState(false);
 
   const isCashTender = cashTenderEnabled && paymentMethod === "CASH";
-  const cashPayment = useCashPayment(enteredAmount, remaining);
+  const cashPayment = useCashPayment(remaining > 0 ? enteredAmount : "", remaining);
   const amountPreview = checkoutPaymentAmount(repayingCredit ? "" : enteredAmount, remaining);
   const hasPendingPayment = paymentEntries.some((entry) => entry.status === "pending");
   const paymentBusy = Boolean(disabled || cashPayment.submitting || hasPendingPayment);
@@ -217,7 +221,9 @@ export function PosCheckoutView({
   const pendingTotal = paymentEntries
     .filter((item) => item.status === "pending")
     .reduce((sum, item) => sum + item.amount, 0);
-  const confirmedTotal = paymentEntries.filter((entry) => entry.status === "confirmed").reduce((sum, entry) => sum + Math.round(entry.amount * 100), 0) / 100;
+  const confirmedEntries = paymentEntries.filter((entry) => entry.status === "confirmed");
+  const confirmedTotal = confirmedEntries.reduce((sum, entry) => sum + Math.round(entry.amount * 100), 0) / 100;
+  const paidCash = isCashTender && remaining <= 0 ? summarizeCashPayments(confirmedEntries) : undefined;
   const hasConfirmedBankPayment = paymentEntries.some(
     (item) => (item.method === "QR" || item.method === "CARD") && item.status === "confirmed",
   );
@@ -360,7 +366,8 @@ export function PosCheckoutView({
           <button
             type="button"
             onClick={onBack}
-            className="rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-500 max-[760px]:px-2.5 max-[760px]:py-1 max-[760px]:text-[10px]"
+            disabled={finalizing}
+            className="disabled:opacity-40 rounded-md border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:border-blue-500 max-[760px]:px-2.5 max-[760px]:py-1 max-[760px]:text-[10px]"
           >
             Сагс руу буцах
           </button>
@@ -449,14 +456,17 @@ export function PosCheckoutView({
 
           {/* Amount entry display */}
           {isCashTender ? (
-            <CashPaymentPanel
-              remaining={remaining}
-              enteredAmount={enteredAmount}
-              cash={cashPayment.preview?.cash}
-              error={cashPayment.error}
-              disabled={paymentBusy}
-              onChange={setEnteredAmount}
-            />
+            (remaining > 0 || paidCash) && (
+              <CashPaymentPanel
+                remaining={remaining}
+                enteredAmount={paidCash ? String(paidCash.receivedAmount) : enteredAmount}
+                cash={paidCash ?? cashPayment.preview?.cash}
+                error={remaining > 0 ? cashPayment.error : undefined}
+                disabled={paymentBusy || remaining <= 0}
+                showExactButton={remaining > 0}
+                onChange={setEnteredAmount}
+              />
+            )
           ) : (
             <CheckoutPaymentAmount value={repayingCredit ? "" : enteredAmount} remaining={remaining} preview={amountPreview} disabled={paymentBusy || repayingCredit} onChange={setEnteredAmount} />
           )}
@@ -511,7 +521,7 @@ export function PosCheckoutView({
             )}
           </div>
 
-          {!repayingCredit && <PaymentKeypad
+          {!repayingCredit && remaining > 0 && <PaymentKeypad
             tone="light"
             disabled={paymentBusy}
             onKey={handleNumpad}
@@ -597,7 +607,14 @@ export function PosCheckoutView({
             onCancel={() => void handleCancelCheckout()}
           />}
 
-          {confirmedTotal > 0 && <CheckoutPaymentNotice paid={confirmedTotal} remaining={remaining} blocker={finalizationBlocker} />}
+          {confirmedTotal > 0 && !finalizing && statusTone !== "not-found" && (
+            <CheckoutPaymentNotice
+              paid={confirmedTotal}
+              remaining={remaining}
+              blocker={finalizationBlocker}
+              chooseReceiptBuyer={chooseReceiptBuyer}
+            />
+          )}
 
           <CheckoutPaymentLedger entries={paymentEntries} remaining={remaining} disabled={disabled} onCheckQr={onMarkQPayPaid} onCheckCard={onCheckCard} feedback={paymentFeedback} onRemove={onRemovePayment}
             onAbandonQrOrder={onDeferPendingQrCheckout} abandonQrDisabled={deferPendingQrDisabled || archivingPaidCardCheckout} />
@@ -635,10 +652,7 @@ export function PosCheckoutView({
               </p>
               <p className="mt-2 text-xs font-semibold text-slate-600 max-[1280px]:text-[11px]">
                 Төлбөр баталгаажсан: ₮
-                {paymentEntries
-                  .filter((entry) => entry.status === "confirmed")
-                  .reduce((sum, entry) => sum + entry.amount, 0)
-                  .toLocaleString()}{" "}
+                {confirmedTotal.toLocaleString()}{" "}
                 • Үлдэгдэл: ₮{remaining.toLocaleString()}
               </p>
             </div>
@@ -670,11 +684,14 @@ export function PosCheckoutView({
                 const preview = cashPayment.preview;
                 if (splitPayment || !isCashTender || !preview || preview.amount < remaining)
                   return;
-                void cashPayment.submit(() =>
-                  onFinalizeCash(preview.amount, preview.cash),
-                );
+                void cashPayment.submit(async () => {
+                  await onFinalizeCash(preview.amount, preview.cash);
+                  setEnteredAmount("");
+                });
               }}
+              aria-busy={finalizing}
               disabled={
+                finalizing ||
                 disabled ||
                 cashPayment.submitting ||
                 (!canFinalize &&
@@ -688,13 +705,17 @@ export function PosCheckoutView({
               }
               className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-6 py-4 text-base font-black text-white shadow-lg shadow-blue-200/30 transition-colors hover:bg-blue-500 active:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-40 max-[1500px]:py-3 max-[1500px]:text-sm [@media(max-height:850px)]:py-2.5"
             >
-              Гүйлгээ батлах
-              <ChevronRight size={18} />
+              {finalizing ? "Борлуулалт бүртгэж байна…" : "Гүйлгээ батлах"}
+              {finalizing ? (
+                <RefreshCw size={18} aria-hidden="true" className="motion-safe:animate-spin" />
+              ) : (
+                <ChevronRight size={18} aria-hidden="true" />
+              )}
             </button>
             <button
               type="button"
               onClick={onBack}
-              disabled={hasConfirmedBankPayment}
+              disabled={finalizing || hasConfirmedBankPayment}
               className="w-full rounded-xl border border-slate-300 px-6 py-3 text-sm font-semibold text-slate-600 transition-colors hover:border-blue-500 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40 max-[1500px]:py-2.5 max-[1500px]:text-xs [@media(max-height:850px)]:py-2"
             >
               ← Кассанд буцах

@@ -89,10 +89,10 @@ test("paid recovery waits until register and shift prerequisites are ready", () 
 
 test("server recovery opts in only a complete plain QR basket", () => {
   const plain = { amount: 6600, basketTotal: 6600, priorPaymentCount: 0,
-    loyaltyMode: "NONE", companyReceipt: false, creditRepayment: false };
+    loyaltyMode: "NONE", creditRepayment: false };
   assert.equal(canFinalizeQrWithoutBrowser(plain), true);
   for (const unsupported of [{ amount: 3300 }, { priorPaymentCount: 1 }, { loyaltyMode: "EARN" },
-    { loyaltyMode: "REDEEM" }, { companyReceipt: true },
+    { loyaltyMode: "REDEEM" },
     { creditRepayment: true }, { amount: NaN }, { amount: 0 }]) {
     assert.equal(canFinalizeQrWithoutBrowser({ ...plain, ...unsupported }), false);
   }

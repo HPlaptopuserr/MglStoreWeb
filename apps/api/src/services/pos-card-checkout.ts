@@ -18,6 +18,8 @@ export interface CardCheckout {
   lines: CardCheckoutLine[];
   /** Explicit plain QR checkout intent; omitted legacy context is not inferred. */
   autoFinalizeEligible?: boolean;
+  /** The sale can be recovered automatically, but the cashier must choose the receipt buyer. */
+  receiptChoiceRequired?: boolean;
 }
 function fail(message: string, code?: string): never {
   throw { status: 409, message, ...(code ? { code } : {}) };
@@ -38,6 +40,8 @@ export function parseCardCheckout(value: unknown): CardCheckout {
     return fail("Сагс, кассын ээлжийн мэдээлэл дутуу байна");
   if (input.autoFinalizeEligible !== undefined && typeof input.autoFinalizeEligible !== "boolean")
     return fail("Төлбөрийн автоматаар дуусгах тохиргоо буруу байна");
+  if (input.receiptChoiceRequired !== undefined && typeof input.receiptChoiceRequired !== "boolean")
+    return fail("Баримтын төрлийн сонголтын тохиргоо буруу байна");
   const lines = input.lines.map((value: unknown): CardCheckoutLine => {
     if (!value || typeof value !== "object")
       return fail("Сагсны мөр буруу байна");
@@ -82,6 +86,7 @@ export function parseCardCheckout(value: unknown): CardCheckout {
     shiftId: input.shiftId as string,
     lines,
     ...(typeof input.autoFinalizeEligible === "boolean" ? { autoFinalizeEligible: input.autoFinalizeEligible } : {}),
+    ...(typeof input.receiptChoiceRequired === "boolean" ? { receiptChoiceRequired: input.receiptChoiceRequired } : {}),
   };
 }
 

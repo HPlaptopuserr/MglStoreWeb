@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { PosReceipt } from "@mgl/types";
+import { parsePastedEbarimtTin } from "./ebarimt-tin";
 import {
   EbarimtTinLookupUnavailableError,
   issueLocalEbarimtReceipt,
@@ -17,25 +18,103 @@ function localLookupBrowser(t: { after: (fn: () => void) => void }) {
   });
 }
 
-test("TIN lookup uses the cashier bridge and never a hosted fallback on outage", async (t) => {
+const bridgeLookup = "http://127.0.0.1:7420/ebarimt/tin?regNo=1234567";
+const tinLookup = "https://api.ebarimt.mn/api/info/check/getTinInfo?regNo=1234567";
+const nameLookup = "https://api.ebarimt.mn/api/info/check/getInfo?tin=12345678901";
+
+test("a successful cashier bridge lookup is sufficient", async (t) => {
+  localLookupBrowser(t);
+  const request = t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    assert.equal(String(input), bridgeLookup);
+    return Response.json({ regNo: "1234567", tin: "12345678901", name: "Тест ХХК" });
+  });
+  assert.deepEqual(await lookupEbarimtTin("1234567"), {
+    regNo: "1234567", tin: "12345678901", name: "Тест ХХК",
+  });
+  assert.equal(request.mock.callCount(), 1);
+});
+
+test("a missing bridge uses the two official HTTPS requests without vendor credentials", async (t) => {
   localLookupBrowser(t);
   const urls: string[] = [];
-  const request = t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request, options?: RequestInit) => {
     urls.push(String(input));
-    return Response.json({ message: "lookup unavailable" }, { status: 503 });
+    if (String(input) === bridgeLookup) throw new TypeError("Connection refused");
+    assert.equal(options?.credentials, "omit");
+    assert.equal(options?.cache, "no-store");
+    assert.ok(options?.signal instanceof AbortSignal);
+    assert.ok(!new Headers(options?.headers).has("Authorization"));
+    if (String(input) === tinLookup) return Response.json({ status: 200, data: 12345678901 });
+    return Response.json({ status: 200, data: { found: true, name: "  Тест ХХК  " } });
   });
-  await assert.rejects(lookupEbarimtTin("1234567"), EbarimtTinLookupUnavailableError);
-  assert.deepEqual(urls, ["http://127.0.0.1:7420/ebarimt/tin?regNo=1234567"]);
-  request.mock.mockImplementation(async () => Response.json({ message: "Байгууллагын мэдээлэл олдсонгүй" }, { status: 404 }));
+  assert.deepEqual(await lookupEbarimtTin("1234567"), {
+    regNo: "1234567", tin: "12345678901", name: "Тест ХХК",
+  });
+  assert.deepEqual(urls, [bridgeLookup, tinLookup, nameLookup]);
+});
+
+test("a disconnected or outdated bridge and a blocked browser lookup allow manual entry", async (t) => {
+  localLookupBrowser(t);
+  for (const bridgeResponse of [Response.json({}, { status: 503 }), new Response("Not found", { status: 404 })]) {
+    const urls: string[] = [];
+    const request = t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+      urls.push(String(input));
+      if (String(input) === bridgeLookup) return bridgeResponse;
+      throw new TypeError("Failed to fetch");
+    });
+    await assert.rejects(lookupEbarimtTin("1234567"), EbarimtTinLookupUnavailableError);
+    assert.deepEqual(urls, [bridgeLookup, tinLookup]);
+    request.mock.restore();
+  }
+});
+
+test("a definitive negative lookup never authorizes a manual or alternate buyer", async (t) => {
+  localLookupBrowser(t);
+  const request = t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ message: "Байгууллагын мэдээлэл олдсонгүй" }, { status: 404 }),
+  );
   await assert.rejects(lookupEbarimtTin("1234567"), (error: unknown) =>
     error instanceof Error && !(error instanceof EbarimtTinLookupUnavailableError) &&
       error.message === "Байгууллагын мэдээлэл олдсонгүй",
   );
+  assert.equal(request.mock.callCount(), 1);
+  request.mock.mockImplementation(async () => Response.json({ status: 500, data: null, msg: "Хэрэглэгчийн мэдээлэл олдсонгүй." }));
+  request.mock.mockImplementationOnce(async () => Response.json({}, { status: 503 }));
+  await assert.rejects(lookupEbarimtTin("1234567"), /олдсонгүй/);
+  assert.equal(request.mock.callCount(), 3);
 });
-test("local lookup preserves the organization's name separately from its TIN", async (t) => {
+
+test("eBarimt can reject the organization after returning a TIN", async (t) => {
   localLookupBrowser(t);
-  t.mock.method(globalThis, "fetch", async () => Response.json({ regNo: "1234567", tin: "12345678901", name: "Тест ХХК" }));
-  assert.deepEqual(await lookupEbarimtTin("1234567"), { regNo: "1234567", tin: "12345678901", name: "Тест ХХК" });
+  const urls: string[] = [];
+  t.mock.method(globalThis, "fetch", async (input: string | URL | Request) => {
+    urls.push(String(input));
+    if (String(input) === bridgeLookup) return Response.json({}, { status: 503 });
+    if (String(input) === tinLookup) return Response.json({ status: 200, data: 12345678901 });
+    return Response.json({ status: 200, data: { found: false } });
+  });
+  await assert.rejects(lookupEbarimtTin("1234567"), /Татвар төлөгчийн мэдээлэл олдсонгүй/);
+  assert.deepEqual(urls, [bridgeLookup, tinLookup, nameLookup]);
+});
+
+test("a wrong registration number or a malformed TIN cannot be used as a buyer", async (t) => {
+  localLookupBrowser(t);
+  const request = t.mock.method(globalThis, "fetch", async () => Response.json({ status: 200, data: "12345678901" }));
+  await assert.rejects(lookupEbarimtTin("123456"), /7 оронтой/);
+  assert.equal(request.mock.callCount(), 0);
+  request.mock.mockImplementationOnce(async () => Response.json({ regNo: "1234568", tin: "12345678901" }));
+  await assert.rejects(lookupEbarimtTin("1234567"), /зөрүүтэй/);
+  request.mock.mockImplementationOnce(async () => Response.json({}, { status: 503 }));
+  request.mock.mockImplementationOnce(async () => Response.json({ status: 200, data: "bad12345678901" }), 2);
+  await assert.rejects(lookupEbarimtTin("1234567"), EbarimtTinLookupUnavailableError);
+  assert.equal(request.mock.callCount(), 3);
+});
+
+test("manual pasting extracts the TIN alone, never the HTTP status or a truncated number", () => {
+  assert.equal(parsePastedEbarimtTin('{"msg":"Амжилттай","status":200,"data":12345678901}'), "12345678901");
+  assert.equal(parsePastedEbarimtTin(" 01234567890123 "), "01234567890123");
+  assert.equal(parsePastedEbarimtTin('{"status":500,"data":12345678901}'), null);
+  assert.equal(parsePastedEbarimtTin("123456789012345"), null);
 });
 
 const receipt: PosReceipt = {

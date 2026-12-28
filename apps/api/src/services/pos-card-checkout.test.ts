@@ -61,6 +61,16 @@ test("bank snapshots recognize QR providers and retain the same frozen checkout 
   assert.equal(checkoutFromPayload({ provider: "UNKNOWN", checkout: snapshot }), null);
 });
 
+test("the frozen QR checkout preserves a separate cashier receipt choice", () => {
+  const saved = checkoutFromPayload({
+    provider: "SYSTEMQR",
+    checkout: { ...checkout, autoFinalizeEligible: true, receiptChoiceRequired: true },
+  });
+  assert.equal(saved?.autoFinalizeEligible, true);
+  assert.equal(saved?.receiptChoiceRequired, true);
+  assert.throws(() => parseCardCheckout({ ...checkout, receiptChoiceRequired: "false" }));
+});
+
 test("new QR basket release requires explicit provider cancellation proof", () => {
   const snapshot = JSON.parse(JSON.stringify(checkout));
   assert.equal(isQrCancellationConfirmed({ checkout: snapshot, cancelledAt: "now", providerCancellationConfirmed: false }), false);

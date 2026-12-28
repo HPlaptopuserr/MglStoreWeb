@@ -36,11 +36,10 @@ export function canFinalizeQrWithoutBrowser(input: {
   basketTotal: number;
   priorPaymentCount: number;
   loyaltyMode: string;
-  companyReceipt: boolean;
   creditRepayment: boolean;
 }): boolean {
   return Number.isFinite(input.amount) && Number.isFinite(input.basketTotal) &&
     input.amount > 0 && Math.round(input.amount * 100) === Math.round(input.basketTotal * 100) &&
     input.priorPaymentCount === 0 && input.loyaltyMode === "NONE" &&
-    !input.companyReceipt && !input.creditRepayment;
+    !input.creditRepayment;
 }

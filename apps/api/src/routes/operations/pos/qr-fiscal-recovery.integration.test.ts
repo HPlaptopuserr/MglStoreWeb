@@ -34,13 +34,14 @@ test("pending QR fiscal receipts are organization-scoped and dispatch claims can
     activationStatus: "APPROVED", isActive: true, ebarimtEnabled: true } });
   const shift = await prisma.posShift.create({ data: { organizationId: organization.id, branchId: branch.id, registerId: register.id,
     cashierId: user.id, openingCash: 0 } });
-  const fixture = async () => {
+  const fixture = async (receiptChoiceRequired = false) => {
     const product = await prisma.product.create({ data: { organizationId: organization.id, name: "QR product", price: 100, stock: 3 } });
     const clientSaleId = randomUUID();
     const invoice = await prisma.qPayInvoice.create({ data: { organizationId: organization.id, registerId: register.id,
       initiatedById: user.id, amount: 100, qrText: "qr", status: "PAID", paidAt: new Date(Date.now() - 30_000),
       expiresAt: new Date(Date.now() - 60_000), webhookPayload: { provider: "SYSTEMQR", providerInvoiceId: randomUUID(),
         checkout: { clientSaleId, branchId: branch.id, shiftId: shift.id, autoFinalizeEligible: true,
+          ...(receiptChoiceRequired ? { receiptChoiceRequired: true } : {}),
           lines: [{ productId: product.id, qty: 1, unitPrice: 100, discountAmount: 0 }] } } } });
     await processPosQrInvoiceLifecycle(invoice.id);
     const saved = await prisma.qPayInvoice.findUniqueOrThrow({ where: { id: invoice.id } });
@@ -58,6 +59,15 @@ test("pending QR fiscal receipts are organization-scoped and dispatch claims can
   const claim = (invoiceId: string, saleId: string, requestId: string, userId = user.id, organizationId = organization.id) =>
     fetch(`${base}/${invoiceId}/claim`, { method: "POST", headers: headers(userId, organizationId), body: JSON.stringify({ saleId, requestId }) });
   try {
+    await t.test("a paid QR sale awaiting buyer choice can be claimed explicitly but never queued for personal issuance", async () => {
+      const pendingChoice = await fixture(true);
+      const response = await fetch(`${base}?registerId=${register.id}`, { headers: headers() });
+      const body = await response.json() as { receipts: { invoiceId: string }[] };
+      assert.ok(!body.receipts.some(item => item.invoiceId === pendingChoice.invoiceId));
+      const result = await claim(pendingChoice.invoiceId, pendingChoice.saleId, randomUUID());
+      assert.equal(result.status, 200);
+      assert.equal((await result.json()).claimed, true);
+    });
     await t.test("anonymous and foreign-organization callers cannot list or claim fiscal work", async () => {
       assert.equal((await fetch(`${base}?registerId=${register.id}`)).status, 401);
       assert.equal((await fetch(`${base}?registerId=${register.id}`, { headers: headers(foreignUser.id, foreignOrg.id) })).status, 403);

@@ -50,3 +50,38 @@ test("pending Android cancellation remains available while payment submission is
   assert.match(html, /Картын төлбөр цуцлах/);
   assert.match(html, /<button[^>]*disabled[^>]*>Гүйлгээ батлах/);
 });
+
+test("a paid cash checkout preserves tender and change while a sale can be retried", () => {
+  const html = renderToStaticMarkup(
+    <PosCheckoutView
+      {...base}
+      paymentMethod="CASH"
+      remaining={0}
+      canFinalize
+      chooseReceiptBuyer
+      paymentEntries={[{
+        id: "cash",
+        method: "CASH",
+        amount: 7500,
+        status: "confirmed",
+        cash: { receivedAmount: 10000, changeAmount: 2500 },
+      }]}
+    />,
+  );
+  assert.match(html, /<input[^>]*disabled[^>]*value="10000"/);
+  assert.ok(html.includes((2500).toLocaleString("mn-MN")));
+  assert.ok(!html.includes("Төлбөрийн дүн 0-оос их байна"));
+  assert.ok(!html.includes("Яг дүнгээр"));
+  assert.ok(html.includes("Борлуулалт бүртгэгдсэний дараа баримтын төрлөө сонгоно"));
+});
+
+test("a sale in progress locks confirmation and both ways back to the basket", () => {
+  const html = renderToStaticMarkup(
+    <PosCheckoutView {...base} remaining={0} canFinalize finalizing
+      paymentEntries={[{ id: "card", method: "CARD", amount: 7500, status: "confirmed" }]} />,
+  );
+  assert.match(html, /<button[^>]*aria-busy="true"[^>]*disabled[^>]*>Борлуулалт бүртгэж байна…/);
+  assert.match(html, /<button[^>]*disabled[^>]*>Сагс руу буцах/);
+  assert.match(html, /<button[^>]*disabled[^>]*>← Кассанд буцах/);
+  assert.ok(!html.includes("Гүйлгээ батлах"));
+});

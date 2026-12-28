@@ -8,7 +8,7 @@ export type { QPayInvoice, QPayInvoiceStatus } from "@mgl/types";
 
 export async function createQPayInvoice(payload: {
   requestId?: string;
-  checkout?: { clientSaleId: string; branchId: string; shiftId: string; lines: SalePayload["lines"]; autoFinalizeEligible?: boolean };
+  checkout?: { clientSaleId: string; branchId: string; shiftId: string; lines: SalePayload["lines"]; autoFinalizeEligible?: boolean; receiptChoiceRequired?: boolean };
   amount: number;
   registerId?: string;
   organizationId?: string;

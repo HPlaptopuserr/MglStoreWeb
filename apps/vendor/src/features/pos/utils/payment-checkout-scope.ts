@@ -49,13 +49,12 @@ export function canReleaseReviewedUnpaidQr(input: {
   loyaltyMode: string;
   hasLoyaltyRedeemSession: boolean;
   creditRepayment: boolean;
-  companyReceipt: boolean;
 }): boolean {
   const entry = input.entries[0];
   return input.entries.length === 1 && entry?.method === "QR" && entry.status === "pending" &&
     entry.invoiceId === input.invoiceId && Number.isFinite(entry.amount) && entry.amount > 0 &&
     Number.isFinite(input.basketTotal) && Math.round(entry.amount * 100) === Math.round(input.basketTotal * 100) &&
-    input.loyaltyMode === "NONE" && !input.hasLoyaltyRedeemSession && !input.creditRepayment && !input.companyReceipt;
+    input.loyaltyMode === "NONE" && !input.hasLoyaltyRedeemSession && !input.creditRepayment;
 }
 
 export function verifiedQPayCancellation(input: {
