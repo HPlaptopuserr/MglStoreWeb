@@ -4,6 +4,7 @@ import type { PosReceipt } from "@mgl/types";
 import { parsePastedEbarimtTin } from "./ebarimt-tin";
 import {
   EbarimtTinLookupUnavailableError,
+  getCashierPosApi,
   issueLocalEbarimtReceipt,
   lookupEbarimtTin,
   parseInvalidReceiptSnapshot,
@@ -256,6 +257,43 @@ test("an uncertain receipt POST never falls back to a second transport", async (
       Object.defineProperty(globalThis, "localStorage", previousStorage);
     else Reflect.deleteProperty(globalThis, "localStorage");
   }
+});
+
+test("cashier checks use only read-only loopback endpoints and never retry through the server", async (t) => {
+  localLookupBrowser(t);
+  const previous = process.env.NEXT_PUBLIC_EBARIMT_POS_API_URL;
+  t.after(() => {
+    if (previous === undefined) delete process.env.NEXT_PUBLIC_EBARIMT_POS_API_URL;
+    else process.env.NEXT_PUBLIC_EBARIMT_POS_API_URL = previous;
+  });
+  process.env.NEXT_PUBLIC_EBARIMT_POS_API_URL = "https://example.org";
+  assert.equal(getCashierPosApi().webUrl, "http://localhost:7080/web");
+  process.env.NEXT_PUBLIC_EBARIMT_POS_API_URL = "http://127.0.0.1:7081/";
+  const api = getCashierPosApi();
+  const request = t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
+    assert.equal(init?.method ?? "GET", "GET");
+    assert.equal(init?.credentials, "omit");
+    assert.equal(init?.redirect, "error");
+    if (String(input) === "http://127.0.0.1:7081/rest/info") return Response.json({ posNo: "123" });
+    if (String(input) === "http://127.0.0.1:7081/rest/receipt/invalid/list") throw new TypeError("blocked");
+    assert.fail(`Unexpected endpoint ${String(input)}`);
+  });
+  const { signal } = new AbortController();
+  assert.deepEqual(await api.readInfo(signal), { posNo: "123" });
+  await assert.rejects(api.readInvalidReceipts(signal), /blocked/);
+  assert.equal(request.mock.callCount(), 2);
+});
+
+test("cashier checks distinguish an unsupported reply from an empty invalid receipt list", async (t) => {
+  const api = getCashierPosApi();
+  const { signal } = new AbortController();
+  t.mock.method(globalThis, "fetch", async () => new Response("<html>Unavailable</html>"));
+  assert.equal(await api.readInfo(signal), null);
+  assert.equal((await api.readInvalidReceipts(signal)).recognized, false);
+  t.mock.method(globalThis, "fetch", async () => Response.json({ Content: "[]" }));
+  const snapshot = await api.readInvalidReceipts(signal);
+  assert.equal(snapshot.recognized, true);
+  assert.deepEqual(snapshot.receipts, []);
 });
 
 test("invalid-list parsing handles both object and JSON Content wrappers without treating unknown responses as empty", () => {

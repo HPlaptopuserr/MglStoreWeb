@@ -4,10 +4,12 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import {
   ArrowLeft,
+  BookOpen,
   ChevronRight,
   CreditCard,
   Download,
   Loader2,
+  ReceiptText,
   RotateCcw,
   Truck,
 } from "lucide-react";
@@ -17,6 +19,8 @@ import type { StockRequest } from "@/features/shipments/types/stock-request.type
 import { API, authFetch } from "@/lib/api";
 import { VENDOR_USER_KEY } from "@/lib/vendor-session-storage";
 import { CashierDownloads } from "./CashierDownloads";
+import { RequestGuidesDialog } from "./RequestGuides";
+import { TaxCheckDialog } from "./TaxCheckDialog";
 
 const requestLinks = [
   {
@@ -214,6 +218,9 @@ function RequestHistory() {
 }
 
 export default function RequestsHubPage() {
+  const [dialog, setDialog] = useState<"guides" | "tax" | null>(null);
+  const openTaxCheck = () => setDialog("tax");
+
   return (
     <div className="space-y-5">
       <header className="flex flex-wrap items-center justify-between gap-3">
@@ -230,6 +237,24 @@ export default function RequestsHubPage() {
         <a href="#cashier-downloads" className="inline-flex min-h-10 items-center gap-2 rounded-lg text-sm font-semibold text-blue-700 focus-visible:outline-2 focus-visible:outline-blue-600 lg:hidden">
           <Download size={16} aria-hidden="true" /> Кассын програмууд
         </a>
+        <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={() => setDialog("guides")}
+            className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl border border-slate-200 bg-white px-3 text-sm font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600"
+          >
+            <BookOpen size={18} aria-hidden="true" /> Бүх заавар
+          </button>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            onClick={openTaxCheck}
+            className="inline-flex min-h-11 flex-1 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-emerald-700 px-3 text-sm font-bold text-white hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-700"
+          >
+            <ReceiptText size={18} aria-hidden="true" /> Татвар шалгах
+          </button>
+        </div>
       </header>
       <nav aria-label="Хүсэлт үүсгэх" className="grid gap-3 md:grid-cols-3">
         {requestLinks.map(({ href, title, description, icon: Icon, iconStyle }) => (
@@ -251,8 +276,10 @@ export default function RequestsHubPage() {
       </nav>
       <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(21rem,0.62fr)]">
         <RequestHistory />
-        <CashierDownloads />
+        <CashierDownloads onCheckTax={openTaxCheck} />
       </div>
+      {dialog === "guides" && <RequestGuidesDialog onClose={() => setDialog(null)} />}
+      {dialog === "tax" && <TaxCheckDialog onClose={() => setDialog(null)} />}
     </div>
   );
 }

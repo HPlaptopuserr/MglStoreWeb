@@ -103,6 +103,8 @@ export type EbarimtReturnReceiptResult = {
 
 const money = (value: number) => Math.round((Number(value) || 0) * 100) / 100;
 const DEFAULT_POS_API_URL = "http://localhost:7080";
+const INFO_PATH = "/rest/info";
+const INVALID_RECEIPTS_PATH = "/rest/receipt/invalid/list";
 const DEFAULT_BRANCH_NO = "001";
 const DEFAULT_DISTRICT_CODE = "0101";
 const DEFAULT_CLASSIFICATION_CODE =
@@ -207,7 +209,7 @@ async function fetchLocalPosApiUrl<T>(
     const res = await fetch(url, {
       ...init,
       headers,
-      signal: init?.signal || controller.signal,
+      signal: init?.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal,
       cache: "no-store",
     });
 
@@ -225,8 +227,8 @@ async function fetchLocalPosApiUrl<T>(
     } catch {
       return raw as T;
     }
-  } catch (error: any) {
-    if (error?.name === "AbortError") {
+  } catch (error: unknown) {
+    if (error instanceof Error && error.name === "AbortError") {
       throw new Error("eBarimt PosAPI timeout боллоо");
     }
     throw error;
@@ -314,11 +316,56 @@ export function parseInvalidReceiptSnapshot(raw: unknown): InvalidReceiptSnapsho
   return { receipts: id ? [{ ...record, id }] : [], recognized: Boolean(id), rawKind: "object", keys };
 }
 
+function cashierPosApiOrigin() {
+  try {
+    const url = new URL(getPosApiUrl());
+    if (
+      ["http:", "https:"].includes(url.protocol) &&
+      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname) &&
+      !url.username && !url.password && !url.search && !url.hash && url.pathname === "/"
+    ) {
+      return url.origin;
+    }
+  } catch {
+    // Storage can be unavailable in private browsing.
+  }
+  return DEFAULT_POS_API_URL;
+}
+
+// The server proxy's localhost is a different machine from the cashier's browser.
+export function getCashierPosApi() {
+  const origin = cashierPosApiOrigin();
+  const infoUrl = origin + INFO_PATH;
+  const invalidReceiptsUrl = origin + INVALID_RECEIPTS_PATH;
+  const read = <T>(url: string, signal: AbortSignal) =>
+    fetchLocalPosApiUrl<T>(url, {
+      signal,
+      credentials: "omit",
+      redirect: "error",
+      referrerPolicy: "no-referrer",
+    });
+
+  return {
+    origin,
+    webUrl: origin + "/web",
+    infoUrl,
+    invalidReceiptsUrl,
+    async readInfo(signal: AbortSignal) {
+      const info = await read<EbarimtInfo>(infoUrl, signal);
+      if (!info || typeof info !== "object") return null;
+      return info.posNo || info.operatorTIN || Array.isArray(info.merchants) ? info : null;
+    },
+    async readInvalidReceipts(signal: AbortSignal) {
+      return parseInvalidReceiptSnapshot(await read<unknown>(invalidReceiptsUrl, signal));
+    },
+  };
+}
+
 export async function getLocalEbarimtInfo(
   register?: RegisterConfig | null,
 ): Promise<EbarimtInfo> {
   return fetchLocalPosApi<EbarimtInfo>(
-    "/rest/info",
+    INFO_PATH,
     undefined,
     10_000,
     getRegisterPosApiUrl(register),
@@ -342,7 +389,7 @@ export async function getLocalEbarimtInvalidReceiptSnapshot(
   register?: RegisterConfig | null,
 ): Promise<InvalidReceiptSnapshot> {
   const raw = await fetchLocalPosApi<unknown>(
-    "/rest/receipt/invalid/list", undefined, 10_000, getRegisterPosApiUrl(register),
+    INVALID_RECEIPTS_PATH, undefined, 10_000, getRegisterPosApiUrl(register),
   );
   return parseInvalidReceiptSnapshot(raw);
 }
@@ -581,7 +628,7 @@ export async function issueLocalEbarimtReceipt(
 ): Promise<AttachEbarimtPayload> {
   const baseUrl = getRegisterPosApiUrl(register);
   const info = await fetchLocalPosApi<EbarimtInfo>(
-    "/rest/info",
+    INFO_PATH,
     undefined,
     10_000,
     baseUrl,

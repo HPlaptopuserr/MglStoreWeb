@@ -19,3 +19,14 @@ test("cashier downloads and request links are available before any store setting
     assert.ok(html.includes(`href="${href}"`), href);
   }
 });
+
+test("request tools expose setup guides and keep the tax checks behind a button", () => {
+  const html = renderToStaticMarkup(<RequestsHubPage />);
+  assert.match(html, /Бүх заавар/);
+  assert.match(html, /Татвар шалгах/);
+  assert.match(html, /PosAPI шалгах/);
+  assert.match(html, /PosAPI_Setup/);
+  assert.match(html, /apply-fix\.cmd/);
+  assert.match(html, /AnyDesk хаягаа/);
+  assert.doesNotMatch(html, /<dialog|\/rest\/info|\/rest\/receipt\/invalid\/list/);
+});
