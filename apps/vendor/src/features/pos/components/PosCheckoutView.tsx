@@ -430,7 +430,7 @@ export function PosCheckoutView({
                   <button
                     key={opt.value}
                     type="button"
-                    disabled={methodSelectionBusy || (repayingCredit && opt.value === "CREDIT")}
+                    disabled={methodSelectionBusy || (opt.value === "CREDIT" && (repayingCredit || paymentEntries.some(entry => entry.credit?.voucherCode)))}
                     aria-keyshortcuts={PAYMENT_SHORTCUTS[opt.value]}
                     aria-pressed={isActive}
                     onClick={() => {

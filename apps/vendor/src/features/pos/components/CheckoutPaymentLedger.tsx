@@ -78,7 +78,7 @@ export function CheckoutPaymentLedger({
                           : "text-amber-600"
                       }
                     />
-                    {label}{" "}
+                    {entry.credit?.voucherCode ? "Эрхийн бичиг · Зээл" : label}{" "}
                     <span className="tabular-nums">
                       {formatMoney(entry.amount)}
                     </span>

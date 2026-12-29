@@ -1,6 +1,6 @@
 "use client";
 import { ClubMembershipPanel, EmployeePricePanel } from "@mgl/ui";
-import { hasEmployeePricing, isMglClubPosMembership, RETAIL_EMPLOYEE_SALE_PREFIX } from "@mgl/types";
+import { hasEmployeePricing, isMglClubPosMembership, parsePosCreditVoucherCode, RETAIL_EMPLOYEE_SALE_PREFIX } from "@mgl/types";
 import { archivePaidCardCheckout, canArchivePaidCardCheckout, canArchivePendingCardCheckout } from "@/features/pos/utils/paid-card-checkout-archive";
 
 import { resolveMissingQrCancellationTarget } from "@/features/pos/utils/missing-qr-cancellation";
@@ -71,6 +71,7 @@ function CheckoutLoading() {
   return <div role="status" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/40 backdrop-blur-sm"><p className="rounded-xl bg-white px-6 py-4 text-sm font-semibold text-slate-700 shadow-xl">Төлбөрийн цонх ачаалж байна…</p></div>;
 }
 const PosCheckoutView = dynamic<PosCheckoutProps>(() => import("@/features/pos/components/PosCheckoutView").then((module) => module.PosCheckoutView), { ssr: false, loading: CheckoutLoading });
+const CreditVoucherDialog = dynamic(() => import("@/features/credit-voucher/CreditVoucherDialog").then((module) => module.CreditVoucherDialog), { ssr: false, loading: CheckoutLoading });
 import { paymentMethodForKey } from "@/features/pos/constants/payment-methods";
 import registerLayout from "@/features/pos/components/PosRegisterLayout.module.css";
 import { PosProductList } from "@/features/pos/components/PosProductList";
@@ -519,6 +520,7 @@ export default function PosDemoPage() {
   const [multiPriceEnabled, setMultiPriceEnabled] = useState(false);
   const [searchInput, setSearchInput] = useState("");
   const [lastScannedCode, setLastScannedCode] = useState("");
+  const [voucherScan, setVoucherScan] = useState<{ code: string; registerId: string } | null>(null);
   const [scanMessage, setScanMessage] = useState("");
   const [restockProduct, setRestockProduct] = useState<PosProduct | null>(null);
   const [scanStatus, setScanStatus] = useState<"idle" | "success" | "not-found">("idle");
@@ -570,6 +572,7 @@ export default function PosDemoPage() {
   const [cashChangeReceipt, setCashChangeReceipt] = useState<PosReceipt | null>(null);
   const [customerDisplaySuccess, setCustomerDisplaySuccess] = useState<CustomerDisplaySuccessDetails | null>(null);
   const [registerConfig, setRegisterConfig] = useState<RegisterConfig | null>(null);
+  useEffect(() => { setVoucherScan(null); }, [registerConfig?.id]);
   const [registerConnectionError, setRegisterConnectionError] = useState("");
   const checkoutStartingRef = useRef(false);
   const [checkoutStarting, setCheckoutStarting] = useState(false);
@@ -836,6 +839,7 @@ export default function PosDemoPage() {
   const [shiftHistoryReceiptsError, setShiftHistoryReceiptsError] = useState("");
   const overlayOpen =
     view === "checkout" ||
+    Boolean(voucherScan) ||
     showShiftPanel ||
     showShiftHistoryPanel ||
     showCashDrawerPanel ||
@@ -2178,7 +2182,18 @@ export default function PosDemoPage() {
 
   const processScan = async (code: string) => {
     const normalized = code.trim();
-    if (!normalized || restockProduct) return;
+    if (!normalized || restockProduct || voucherScan) return;
+
+    const voucherCode = parsePosCreditVoucherCode(normalized);
+    if (voucherCode || /^https:\/\/vendor\.mglstore\.mn\/gift\//i.test(normalized)) {
+      if (!voucherCode || !registerConfig?.isActive) {
+        setScanStatus("not-found");
+        setScanMessage(voucherCode ? "Идэвхтэй кассаа сонгоно уу." : "Эрхийн бичгийн QR кодыг дахин уншуулна уу.");
+        return;
+      }
+      setVoucherScan({ code: voucherCode, registerId: registerConfig.id });
+      return;
+    }
 
     setLastScannedCode(normalized);
 
@@ -2519,7 +2534,12 @@ export default function PosDemoPage() {
         await finishEbarimtSale(pending);
         return;
       }
-      completePaidSale(receipt, `Төлбөр амжилттай.${loyaltyMessage}`, isCreditSale);
+      const voucherMessage = receipt.voucher
+        ? receipt.voucher.remaining > 0
+          ? ` Эрхийн бичгийн үлдэгдэл ${receipt.voucher.remaining.toLocaleString("mn-MN")} ₮.`
+          : " Эрхийн бичиг · Дууссан байна"
+        : "";
+      completePaidSale(receipt, `Төлбөр амжилттай.${voucherMessage}${loyaltyMessage}`, isCreditSale);
     } catch (e: unknown) {
       const message = e instanceof Error ? e.message : "Гүйлгээ батлах үед алдаа гарлаа.";
       const status = Number(e && typeof e === "object" && "status" in e ? e.status : 0);
@@ -3709,7 +3729,7 @@ export default function PosDemoPage() {
   });
   const handlePaymentMethodChange = (method: PaymentMethod) => {
     if (method === paymentMethod && !methodSwitch.pending) return;
-    if (selectedCreditRepayment && method === "CREDIT") return;
+    if (method === "CREDIT" && (selectedCreditRepayment || paymentEntries.some(entry => entry.credit?.voucherCode))) return;
     void (async () => {
       try { if (await recoverMissingQrBeforeAction()) return; await methodSwitch.request(method); }
       catch (error: unknown) { setScanStatus("not-found"); setScanMessage(error instanceof Error ? error.message : "Өмнөх QR төлбөрийг шалгаж чадсангүй. Шинэ төлбөр эхлээгүй."); }
@@ -3720,7 +3740,19 @@ export default function PosDemoPage() {
     checkCardPayment,
   );
 
-  const openCheckout = async (method: PaymentMethod = "CASH", splitPayment = false) => {
+  const voucherBlocker = () => {
+    if (selectedCreditRepayment) return "Зээлийн төлөлтөө дуусгаад эрхийн бичгээ уншуулна уу.";
+    if (paymentEntries.length || qpayCreatingRef.current || isCardProcessing || saleLoading || autoFinalizing || checkoutStarting || pendingEbarimtSale || employeePriceChecking) {
+      return "Одоогийн төлбөрөө дуусгаад эрхийн бичгээ дахин уншуулна уу.";
+    }
+    if (!state.cart.length || totals.grandTotal <= 0) return "Бараагаа сагсанд нэмээд эрхийн бичгээ дахин уншуулна уу.";
+    if (!shiftReady || !shift?.id || shiftRegisterMismatch) return "Кассын ээлжээ нээгээд эрхийн бичгээ дахин уншуулна уу.";
+    if (loyalty.mode !== "NONE") return "M Point сонголтоо цэвэрлээд эрхийн бичгээ дахин уншуулна уу.";
+    return null;
+  };
+
+  const openCheckout = async (method: PaymentMethod = "CASH", splitPayment = false, voucherCredit?: SaleCreditPaymentMeta) => {
+    if (voucherCredit && voucherBlocker()) return;
     if (employeePriceChecking) return;
     if (state.cart[0]?.employeePricing) clientSaleIdRef.current = state.cart[0].employeePricing.quoteId;
     if (state.cart.length === 0 || saleLoading || isCardProcessing || autoFinalizingRef.current) return;
@@ -3755,6 +3787,7 @@ export default function PosDemoPage() {
     try {
       const latest = await fetchRegisterConfig(registerConfig.id);
       assertRetailCheckoutContext(latest, shift, organizationId);
+      if (voucherCredit && await recoverMissingQrBeforeAction()) return;
       const membership = state.cart[0]?.clubMembership;
       if (membership) {
         const checked = await posRequest<{ membership: unknown }>(`/pos/club-membership?organizationId=${encodeURIComponent(organizationId)}&phone=${membership.phone}`);
@@ -3778,13 +3811,19 @@ export default function PosDemoPage() {
     setQpayModal(null);
     setLoyaltyRedeemSession(null);
     setCustomerDisplaySuccess(null);
-    setPaymentEntries([]);
+    setPaymentEntries(voucherCredit ? [{
+      id: paymentRequestId(),
+      method: "CREDIT",
+      amount: voucherCredit.principal,
+      status: "confirmed",
+      credit: voucherCredit,
+    }] : []);
     setPaymentFeedback({});
     setLoyalty((previous) => ({ ...initialLoyaltyState, phone: previous.phone, mode: "NONE" }));
     setCashChangeReceipt(null);
     setSplitPaymentMode(splitPayment);
     setView("checkout");
-    setAutoCheckoutActive(false);
+    setAutoCheckoutActive(Boolean(voucherCredit && voucherCredit.principal === totals.grandTotal));
     setScanStatus("idle");
     setScanMessage("");
   };
@@ -4553,6 +4592,23 @@ export default function PosDemoPage() {
 
       {creditPaymentHistoryOpen && <CreditPaymentHistoryDialog key={organizationId} organizationId={organizationId}
         onClose={() => setCreditPaymentHistoryOpen(false)} onPrint={payment => { printReceipt(creditPaymentHistoryReceipt(payment)); }} />}
+
+      {voucherScan && voucherScan.registerId === registerConfig?.id && (
+        <CreditVoucherDialog
+          key={voucherScan.code}
+          {...voucherScan}
+          total={totals.grandTotal}
+          blocked={voucherBlocker()}
+          onClose={() => {
+            setVoucherScan(null);
+            requestAnimationFrame(() => scannerInputRef.current?.focus());
+          }}
+          onConfirm={(credit) => {
+            setVoucherScan(null);
+            void openCheckout("CASH", false, credit);
+          }}
+        />
+      )}
 
       {creditRepaymentChoice && (
         <CreditRepaymentAmountDialog borrowerName={creditRepaymentChoice.borrowerName} balance={creditRepaymentChoice.totalDue}
