@@ -274,7 +274,24 @@ export interface RegisteredCreditBorrower {
   email: string | null;
 }
 
+export interface PosCreditVoucherBalance {
+  store: string;
+  amount: number;
+  remaining: number;
+}
+
+export function parsePosCreditVoucherCode(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const match = /^(?:https:\/\/vendor\.mglstore\.mn\/gift\/)?(MGL[0-9a-f]{24})\/?$/i.exec(value.trim());
+  return match ? match[1].toUpperCase() : null;
+}
+
+export interface PosCreditVoucherDetails extends PosCreditVoucherBalance {
+  borrower: Pick<RegisteredCreditBorrower, "id" | "fullName" | "phoneNumber">;
+}
+
 export interface SaleCreditPaymentMeta {
+  voucherCode?: string;
   borrowerUserId?: string;
     workplace?: string;
     department?: string;
@@ -471,6 +488,7 @@ export interface ReceiptLine {
 }
 
 export interface PosReceipt {
+  voucher?: PosCreditVoucherBalance;
   clubMembership?: import("./mgl-club-pos").MglClubPosMembership | null;
   registerName?: string | null;
   shiftId?: string;

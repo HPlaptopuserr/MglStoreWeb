@@ -3,6 +3,7 @@ import { recordClubPosDiscount } from "../../../services/mgl-club-pos-discounts"
 import { isClubPosStoreEnabled, resolveClubPosMembership } from "../../../services/mgl-club-pos";
 import { resolveCreditBorrowerIdentity } from "../../../services/credit-borrower-identity";
 import { mapCreditSaleResponse } from "./credit-response";
+import { applyCreditVoucher } from "./credit-voucher";
 import { readPosFiscalTaxTotals } from "@mgl/types";
 import { fiscalAmountError, fiscalIdentityConflict } from "./fiscal-amount-validation";
 import { generatePosReceiptNumber } from "./pos-receipt-number";
@@ -966,6 +967,10 @@ export async function executePosSale(
       if (!Number.isFinite(item.amount) || (item.amount <= 0 && !zeroEmployeeSale)) {
         return saleResult(400, { message: "paymentBreakdown.amount 0-оос их тоо байх ёстой" });
       }
+      if (item.credit?.voucherCode !== undefined &&
+          (item.method !== PaymentMethod.CREDIT || item.amount !== roundMoney(item.amount))) {
+        return saleResult(400, { message: "Эрхийн бичгийн төлбөрийн мэдээлэл буруу байна." });
+      }
       if (item.method === PaymentMethod.CREDIT) {
         if (
           !item.credit?.borrowerUserId ||
@@ -1112,6 +1117,7 @@ export async function executePosSale(
       creditLines.reduce((sum, item) => sum + Number(item.amount || 0), 0),
     );
     const primaryCredit = creditLines[0]?.credit || null;
+    const voucherCode = primaryCredit?.voucherCode;
     let creditWorkDetails: ReturnType<typeof parseCreditWorkDetails> = {};
     try {
       if (primaryCredit)
@@ -1252,13 +1258,16 @@ export async function executePosSale(
         await lockOrganizationInventory(tx, effectiveOrganizationId);
         const creditIdentity = primaryCredit ? await resolveCreditBorrowerIdentity(tx, primaryCredit) : null;
         if (creditIdentity) {
-          normalizedPayments = normalizedPayments.map(item => item.method === PaymentMethod.CREDIT && item.credit
-            ? { ...item, credit: { ...item.credit, ...creditIdentity,
+          normalizedPayments = normalizedPayments.map(item => {
+            if (item.method !== PaymentMethod.CREDIT || !item.credit) return item;
+            // The scan credential must not enter the receipt, audit log or retry response.
+            const { voucherCode: _code, ...credit } = item.credit;
+            return { ...item, credit: { ...credit, ...creditIdentity,
                 borrowerEmail: creditIdentity.borrowerEmail ?? undefined,
                 employeeId: creditIdentity.employeeId ?? undefined,
                 employeeName: creditIdentity.employeeName ?? undefined,
-              } }
-            : item);
+              } };
+          });
         }
         const suppliedCardIds = normalizedPayments.filter(line => line.method === PaymentMethod.CARD)
           .map(line => String(line.attemptId || line.transactionId || ""));
@@ -1479,6 +1488,10 @@ export async function executePosSale(
             response: { pending: true },
           },
         });
+
+        const voucher = voucherCode !== undefined
+          ? await applyCreditVoucher(tx, voucherCode, actor, register, creditIdentity, creditPrincipal)
+          : null;
 
         const products = await tx.product.findMany({
           where: {
@@ -2207,6 +2220,7 @@ export async function executePosSale(
               return tx.posCreditSale.create({
                 data: {
                   saleId: posSale.id,
+                  voucherId: voucher?.id,
                   customerId: savedCustomer.id,
                   organizationId: effectiveOrganizationId,
                   branchId: body.branchId!,
@@ -2232,8 +2246,7 @@ export async function executePosSale(
                   totalDue: creditPrincipal,
                   termMonths: creditTermMonths,
                   dueDate: creditDueDate,
-                  note:
-                    cleanOptionalText(primaryCredit.note) || body.note || null,
+                  note: voucher ? "Эрхийн бичиг" : cleanOptionalText(primaryCredit.note) || body.note || null,
                 },
                 select: {
                   id: true,
@@ -2511,6 +2524,7 @@ export async function executePosSale(
             return item;
           }),
           credit: creditSale ? mapCreditSaleResponse(creditSale) : null,
+          ...(voucher ? { voucher: voucher.balance } : {}),
           createdAt: fullSale.createdAt.toISOString(),
           lines: fullSale.lines.map((l) => ({
             productId: l.productId,

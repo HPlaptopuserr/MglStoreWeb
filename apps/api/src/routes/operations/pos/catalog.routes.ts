@@ -26,6 +26,7 @@ import {
 } from "../../../services/inventory.service";
 import { hasOrgMembership } from "../../../services/permission.service";
 import { WarehouseProductOwnershipError } from "../../../services/warehouse-product-ownership";
+import { lockOrganizationInventory } from "../../../services/vendor-inventory-warehouse.service";
 import { checkQPayPayment, createQPayInvoice } from "../../../services/qpay";
 import { buildQPayMerchantContextFromPosRegister } from "../../../services/qpay.merchant-context";
 import { getVendorMerchantConfig } from "../../../services/vendor-merchant.service";
@@ -1229,12 +1230,29 @@ router.post("/pos/sales/:id/void", async (req, res) => {
           where: { id: saleId },
           include: {
             lines: true,
+            creditSale: { select: { voucherId: true } },
             restaurantTicket: { select: { id: true, note: true } },
           },
         });
         if (!sale) throw toApiError(404, "Борлуулалт олдсонгүй");
         if (sale.status !== PosSaleStatus.COMPLETED || sale.voidedAt) {
           throw toApiError(409, "Зөвхөн дууссан борлуулалтыг нэг удаа цуцлах боломжтой");
+        }
+        if (sale.creditSale?.voucherId) {
+          // Credit repayments use the same organization lock. Restore the balance
+          // only when the corresponding debt can be cancelled in this transaction.
+          await lockOrganizationInventory(tx, sale.organizationId);
+          const cancelled = await tx.posCreditSale.updateMany({
+            where: {
+              saleId,
+              status: { in: [PosCreditStatus.OPEN, PosCreditStatus.OVERDUE] },
+              OR: [{ paidAmount: null }, { paidAmount: 0 }],
+            },
+            data: { status: PosCreditStatus.CANCELLED },
+          });
+          if (!cancelled.count) {
+            throw toApiError(409, "Эрхийн бичгийн зээлд төлөлт орсон байна. Зээлийн төлөлтөө шалгана уу.");
+          }
         }
         const voidedAt = new Date();
 

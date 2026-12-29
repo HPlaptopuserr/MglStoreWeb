@@ -71,6 +71,7 @@ export type SalePaymentLineInput = {
   transactionId?: string;
   invoiceId?: string;
   credit?: {
+    voucherCode?: string;
     borrowerUserId?: string;
     workplace?: string;
     department?: string;

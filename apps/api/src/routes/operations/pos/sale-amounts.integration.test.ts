@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import { test } from "node:test";
@@ -7,6 +7,8 @@ import express from "express";
 import jwt from "jsonwebtoken";
 import { prisma } from "@mgl/database";
 import salesRoutes from "./sales.routes";
+import catalogRoutes from "./catalog.routes";
+import voucherRoutes from "./credit-vouchers.routes";
 import { JWT_SECRET } from "./_shared";
 
 const database = new URL(process.env.DATABASE_URL || "http://disabled");
@@ -17,7 +19,9 @@ const enabled = process.env.SALE_AMOUNTS_INTEGRATION === "1" &&
 test("cash, credit and tax amounts preserve sale totals and retries without contacting a provider", { skip: !enabled }, async (t) => {
   const app = express();
   app.use(express.json());
+  app.use(voucherRoutes);
   app.use(salesRoutes);
+  app.use(catalogRoutes);
   const server = createServer(app);
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
@@ -124,6 +128,73 @@ test("cash, credit and tax amounts preserve sale totals and retries without cont
       assert.equal(debt.borrowerUserId, borrower.id);
       assert.equal(debt.borrowerName, "Registered borrower");
       assert.equal(debt.borrowerPhone, borrowerPhone);
+    });
+    await t.test("a scanned voucher only counts completed credit principal, once per sale", async () => {
+      const code = "MGL" + randomBytes(12).toString("hex").toUpperCase();
+      const voucher = await prisma.posCreditVoucher.create({
+        data: {
+          codeHash: createHash("sha256").update(code).digest("hex"),
+          organizationId: organization.id, borrowerUserId: borrower.id, amount: 150000,
+        },
+      });
+      const giftProduct = await prisma.product.create({
+        data: { organizationId: organization.id, name: "Gift purchase", price: 90000, stock: 5 },
+      });
+      const lookup = (path: "status" | "lookup", authenticated = false) =>
+        fetch(`${base}/pos/credit-vouchers/${path}`, {
+          method: "POST",
+          headers: authenticated ? headers : { "Content-Type": "application/json" },
+          body: JSON.stringify({ code, registerId: register.id }),
+        });
+      const status = async () => (await lookup("status")).json();
+      assert.deepEqual(await status(), { store: organization.name, amount: 150000, remaining: 150000 });
+      assert.equal((await lookup("lookup")).status, 401);
+      const checked = await lookup("lookup", true);
+      assert.equal(checked.status, 200);
+      assert.deepEqual((await checked.json()).borrower, {
+        id: borrower.id, phoneNumber: borrowerPhone, fullName: "Registered borrower",
+      });
+      const purchase = (amount: number) => ({
+        ...sale, clientSaleId: randomUUID(), paymentMethod: amount === 90000 ? "CREDIT" : "MIXED",
+        lines: [{ productId: giftProduct.id, qty: 1, unitPrice: 90000, discountAmount: 0 }],
+        paymentBreakdown: [
+          { method: "CREDIT", amount, credit: { ...credit, totalDue: amount, voucherCode: code } },
+          ...(amount < 90000 ? [{ method: "CASH", amount: 90000 - amount }] : []),
+        ],
+      });
+      const first = purchase(90000);
+      const mismatched = { ...first, paymentBreakdown: [{ method: "CREDIT", amount: 90000,
+        credit: { ...credit, voucherCode: code, targetType: "COMPANY", totalDue: 90000 } }] };
+      assert.equal((await submit(mismatched)).status, 409);
+      const paid = await submit(first);
+      assert.equal(paid.status, 201, await paid.clone().text());
+      const receipt = await paid.json();
+      assert.equal(receipt.voucher.remaining, 60000);
+      assert.equal(JSON.stringify(receipt).includes(code), false);
+      assert.equal((await submit(first)).status, 200);
+      await prisma.posCreditSale.update({ where: { saleId: receipt.id }, data: { status: "PAID", paidAmount: 90000 } });
+      assert.equal((await status()).remaining, 60000);
+      assert.equal((await submit(purchase(90000))).status, 409);
+      const attempts = await Promise.all([submit(purchase(60000)), submit(purchase(60000))]);
+      assert.deepEqual(attempts.map((response) => response.status).sort(), [201, 409]);
+      assert.equal((await status()).remaining, 0);
+      assert.equal((await lookup("lookup", true)).status, 200);
+      const exhausted = await submit(purchase(60000));
+      assert.equal(exhausted.status, 409);
+      assert.equal((await exhausted.json()).message, "Дууссан байна");
+      const saved = await prisma.posCreditSale.findMany({ where: { voucherId: voucher.id } });
+      assert.equal(saved.length, 2);
+      assert.ok(saved.every((row) => row.borrowerUserId === borrower.id && row.borrowerPhone === borrowerPhone));
+      assert.equal(saved.reduce((sum, row) => sum + Number(row.principalAmount), 0), 150000);
+      assert.equal((await prisma.product.findUniqueOrThrow({ where: { id: giftProduct.id } })).stock, 3);
+      const cancel = (id: string) => fetch(`${base}/pos/sales/${id}/void`, {
+        method: "POST", headers, body: JSON.stringify({ reason: "Test void" }),
+      });
+      assert.equal((await cancel(receipt.id)).status, 409);
+      const unpaid = saved.find((row) => row.status === "OPEN")!;
+      assert.equal((await cancel(unpaid.saleId)).status, 200);
+      assert.equal((await status()).remaining, 60000);
+      assert.equal((await prisma.posCreditSale.findUniqueOrThrow({ where: { id: unpaid.id } })).status, "CANCELLED");
     });
     await t.test("multiple borrowers and mismatched totals fail before reducing stock", async () => {
       const before = (await prisma.product.findUniqueOrThrow({ where: { id: product.id } })).stock;

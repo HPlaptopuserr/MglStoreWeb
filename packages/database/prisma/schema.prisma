@@ -40,6 +40,7 @@ model User {
 
   creditBorrowerCustomers PosCreditCustomer[] @relation("RegisteredCreditCustomer")
   creditBorrowerSales PosCreditSale[] @relation("RegisteredCreditSale")
+  creditVouchers PosCreditVoucher[]
 
   platformAccounts PlatformAccount[]
   esimPurchases EsimPurchase[]
@@ -665,6 +666,7 @@ model Organization {
   posSales                         PosSale[]
   posGoodsReceipts                 PosGoodsReceipt[]
   posCreditCustomers               PosCreditCustomer[]
+  posCreditVouchers                PosCreditVoucher[]
   posCreditSales                   PosCreditSale[]
   posLoyaltyTransactions           PosLoyaltyTransaction[]
   restaurantDiscountSchedule       RestaurantDiscountSchedule?
@@ -4042,9 +4044,26 @@ model PosCreditCustomer {
   @@index([mergedIntoId])
 }
 
+model PosCreditVoucher {
+  id             String          @id @default(uuid())
+  codeHash       String          @unique
+  organizationId String
+  borrowerUserId String
+  amount         Decimal         @db.Decimal(18, 2)
+  createdAt      DateTime        @default(now())
+  organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  borrowerUser   User            @relation(fields: [borrowerUserId], references: [id], onDelete: Restrict)
+  creditSales    PosCreditSale[]
+
+  @@index([organizationId])
+  @@index([borrowerUserId])
+}
+
 model PosCreditSale {
   id                  String             @id @default(uuid())
   saleId              String             @unique
+  voucherId           String?
+  voucher             PosCreditVoucher?  @relation(fields: [voucherId], references: [id], onDelete: Restrict)
   customerId          String?
   organizationId      String
   branchId            String
@@ -4085,6 +4104,7 @@ model PosCreditSale {
 
   @@index([organizationId])
   @@index([customerId])
+  @@index([voucherId])
   @@index([branchId])
   @@index([registerId])
   @@index([shiftId])

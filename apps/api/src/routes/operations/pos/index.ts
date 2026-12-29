@@ -26,6 +26,7 @@ import contractMealsRoutes from "./contract-meals.routes";
 import stocktakesRoutes from "./stocktakes.routes";
 
 import creditCustomersRoutes from "./credit-customers.routes";
+import creditVoucherRoutes from "./credit-vouchers.routes";
 
 import incomingDispatchesRoutes from "./incoming-dispatches.routes";
 
@@ -43,6 +44,7 @@ router.use(incomingDispatchesRoutes);
 router.use(stocktakesRoutes);
 router.use(quickRestockRoutes);
 router.use(creditCustomersRoutes);
+router.use(creditVoucherRoutes);
 router.use(cardRecoveryRoutes);
 router.use(deferredCardRoutes);
 router.use(cardPaymentsRoutes);
