@@ -12,6 +12,8 @@ test("service controls default enabled for legacy tenants and disable only the s
   assert.equal(readPosServiceEnabled("true"), true);
   assert.equal(readPosServiceEnabled("false"), false);
   assert.equal(readPosServiceEnabled(" FALSE "), false);
+  assert.equal(readPosServiceEnabled(undefined, false), false);
+  assert.equal(readPosServiceEnabled("true", false), true);
 });
 test("service gates look up the verified organization key without cross-tenant fallback", async () => {
   const lookedUp: string[] = [];

@@ -6,8 +6,12 @@ import {
 } from "../../services/workforce/access";
 import { object, text, date } from "../../services/workforce/validation";
 import { wallToInstant, wallNow } from "../../services/workforce/calculation";
+import { isPosServiceEnabled } from "../../services/pos-service-gates";
 import { endpoint, assertMembers, audit } from "./http";
-import { observePosService, setPosServiceFailureCode } from "../../middleware/pos-service-observation";
+import {
+  observePosService,
+  setPosServiceFailureCode,
+} from "../../middleware/pos-service-observation";
 export const manualAttendanceRouter: ExpressRouter = Router();
 manualAttendanceRouter.post(
   "/manual-attendance",
@@ -19,12 +23,29 @@ manualAttendanceRouter.post(
       feature: "reports",
       allowDisabledAttendanceForRecovery: closingOnly,
     });
-    observePosService(res, { organizationId: ctx.organizationId, service: "MANUAL_ATTENDANCE" });
-    if (!closingOnly && !ctx.member.organization.businessAttendanceManualEnabled) {
+    observePosService(res, {
+      organizationId: ctx.organizationId,
+      service: "MANUAL_ATTENDANCE",
+    });
+    if (
+      !closingOnly &&
+      !(await isPosServiceEnabled(
+        ctx.organizationId,
+        "MANUAL_ATTENDANCE",
+        prisma,
+        ctx.member.organization.businessAttendanceManualEnabled,
+      ))
+    ) {
       setPosServiceFailureCode(res, "MANUAL_ATTENDANCE_DISABLED");
-      return res.status(403).json({ code: "MANUAL_ATTENDANCE_DISABLED", message: "Гараар цаг бүртгэх боломж түр идэвхгүй байна" });
+      return res.status(403).json({
+        code: "MANUAL_ATTENDANCE_DISABLED",
+        message: "MGL Admin дээр «Ирц гараар засах» тохиргоог идэвхжүүлнэ үү.",
+      });
     }
     const userId = text(body.userId, "Ажилтан", 100);
+    const recordId = text(body.recordId, "Ирцийн бүртгэл", 100, true);
+    if (recordId && !closingOnly)
+      throw new WorkforceError(400, "Нээлттэй бүртгэлд зөвхөн явсан цаг оруулна уу.");
     const zoneId = text(body.zoneId, "Байршлын бүс", 100, true) || null;
     const reason = text(body.reason, "Шалтгаан", 1000);
     const timeZone =
@@ -78,11 +99,13 @@ manualAttendanceRouter.post(
           : null;
         if (zoneId && !zone)
           throw new WorkforceError(400, "Идэвхтэй байршлын бүс сонгоно уу");
-        const open = !clockIn
+        const open = !clockIn && clockOut
           ? await tx.attendanceRecord.findFirst({
               where: {
                 organizationId: ctx.organizationId,
                 userId,
+                ...(recordId ? { id: recordId } : {}),
+                clockIn: { lt: clockOut },
                 clockOut: null,
               },
               orderBy: { clockIn: "desc" },
@@ -91,7 +114,7 @@ manualAttendanceRouter.post(
         if (!clockIn && !open)
           throw new WorkforceError(
             400,
-            "Явсан цаг бүртгэхийн өмнө ирсэн бүртгэл байх шаардлагатай",
+            "Сонгосон явах цагаас өмнө нээлттэй ирц олдсонгүй. Өдөр, цагаа шалгана уу.",
           );
         const start = clockIn ?? open!.clockIn;
         const duration = clockOut ? (+clockOut - +start) / 60000 : null;

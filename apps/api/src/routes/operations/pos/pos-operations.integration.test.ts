@@ -258,6 +258,11 @@ test(
           assert.equal(feature?.enabled, value, `${key} persisted -> ${value}`);
         }
       }
+      const attendanceControls = await prisma.organization.findUniqueOrThrow({
+        where: { id: org.id },
+        select: { businessAttendanceManualEnabled: true },
+      });
+      assert.equal(attendanceControls.businessAttendanceManualEnabled, false);
       const pendingQr = await prisma.qPayInvoice.create({
         data: {
           organizationId: org.id,

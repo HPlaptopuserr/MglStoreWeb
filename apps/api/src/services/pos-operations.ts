@@ -32,11 +32,11 @@ const controlled: Partial<Record<OperationsFeature, ControlledPosService>> = {
   QR_MENU: "QR_MENU",
   KITCHEN_DISPLAY: "KITCHEN_DISPLAY",
   MOBILE_API: "MOBILE_API",
+  MANUAL_ATTENDANCE: "MANUAL_ATTENDANCE",
   STAFF_INVITES: "STAFF_INVITES",
 };
 const orgColumns = {
   ATTENDANCE: "businessAttendanceEnabled",
-  MANUAL_ATTENDANCE: "businessAttendanceManualEnabled",
   SALES: "businessSalesEnabled",
   INVENTORY: "businessInventoryEnabled",
   ORDERS: "businessOrdersEnabled",
@@ -339,9 +339,12 @@ export async function getOrganizationOperations(id: string) {
   feature(
     "MANUAL_ATTENDANCE",
     "Ирц гараар засах",
-    "Гараар ирц бүртгэх боломж; өөрчлөлтүүд workforce түүхэнд хадгалагдана.",
-    organization.businessAttendanceManualEnabled,
-    "Эрхтэй ажилтны гараар бүртгэх боломж.",
+    "Удирдлага цагийн тайлангаас ирц нөхөж бүртгэх эрх. Өөрчлөлт бүр түүхэнд хадгалагдана.",
+    readPosServiceEnabled(
+      values[posServiceSettingKey(id, "MANUAL_ATTENDANCE")],
+      organization.businessAttendanceManualEnabled,
+    ),
+    "Байгууллагын эзэмшигч, админ цаг нөхөж бүртгэх боломж.",
   );
   feature(
     "STAFF_INVITES",

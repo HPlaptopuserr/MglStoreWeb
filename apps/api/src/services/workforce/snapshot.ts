@@ -10,6 +10,7 @@ import type {
   WorkforceSnapshot,
 } from "@mgl/types";
 import { timeRequestKinds } from "@mgl/types";
+import { isPosServiceEnabled } from "../pos-service-gates";
 import { workforceAccess, WorkforceError } from "./access";
 import {
   calculateWorkforce,
@@ -67,6 +68,7 @@ export async function workforceSnapshot(
     audit,
     records,
     organizations,
+    manualEnabled,
   ] = await Promise.all([
     prisma.organizationMember.findMany({
       where: { ...orgWhere, ...memberScope, deletedAt: null },
@@ -174,6 +176,12 @@ export async function workforceSnapshot(
         organization: { select: { id: true, name: true } },
       },
     }),
+    isPosServiceEnabled(
+      organizationId,
+      "MANUAL_ATTENDANCE",
+      prisma,
+      member.organization.businessAttendanceManualEnabled,
+    ),
   ]);
   if (members.length > 1000 || records.length > 30000 || requests.length > 2000)
     throw new WorkforceError(
@@ -283,7 +291,7 @@ export async function workforceSnapshot(
       maxMembers: member.organization.maxMembers,
       activeMembers: employees.filter((e) => e.active).length,
       attendanceEnabled: true,
-      manualEnabled: member.organization.businessAttendanceManualEnabled,
+      manualEnabled,
     },
     session,
     policy,

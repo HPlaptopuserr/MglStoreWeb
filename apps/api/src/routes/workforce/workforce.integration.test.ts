@@ -7,6 +7,7 @@ import type { Server } from "node:http";
 import { randomUUID } from "node:crypto";
 import { prisma } from "@mgl/database";
 import { wallNow, wallToInstant } from "../../services/workforce/calculation";
+import { posServiceSettingKey } from "../../services/pos-service-gates";
 import { defaultWorkforceFeatures } from "@mgl/types";
 import { workforceRoutes, workforceAdminRouter } from "./index";
 import { workforceIntegrationRouter } from "./integration.routes";
@@ -84,7 +85,12 @@ before(async () => {
   staff = secondUser.id;
   await prisma.organizationMember.createMany({
     data: [
-      { userId: owner, organizationId: orgId, role: "OWNER" },
+      {
+        userId: owner,
+        organizationId: orgId,
+        role: "OWNER",
+        createdAt: new Date("2025-01-01T00:00:00Z"),
+      },
       { userId: staff, organizationId: orgId, role: "STAFF" },
       { userId: staff, organizationId: otherOrg, role: "OWNER" },
     ],
@@ -169,7 +175,27 @@ run(
       clockOut: "2026-01-05T18:00:00",
       reason: "Test manual time entry",
     };
+    const key = posServiceSettingKey(orgId, "MANUAL_ATTENDANCE");
     try {
+      const disabled = await request(
+        "manual-attendance",
+        adminToken,
+        "POST",
+        body,
+      );
+      assert.equal(disabled.status, 403);
+      assert.equal(disabled.data.code, "MANUAL_ATTENDANCE_DISABLED");
+      await prisma.siteSetting.create({ data: { key, value: "true" } });
+      const other = await request("snapshot", outsiderToken);
+      assert.equal(
+        (other.data.organization as { manualEnabled: boolean }).manualEnabled,
+        false,
+      );
+      const snapshot = await request("snapshot");
+      assert.equal(
+        (snapshot.data.organization as { manualEnabled: boolean }).manualEnabled,
+        true,
+      );
       assert.equal(
         (await request("manual-attendance", staffToken, "POST", body)).status,
         403,
@@ -229,6 +255,7 @@ run(
       assert.equal(sheet.getCell("AR5").result, 1);
       assert.equal(sheet.getCell("AS5").result, 9);
     } finally {
+      await prisma.siteSetting.deleteMany({ where: { key } });
       await prisma.attendanceRecord.deleteMany({
         where: { userId: worker.id },
       });
@@ -240,6 +267,68 @@ run(
     }
   },
 );
+
+run("manual checkout closes the selected historical arrival and preserves its fingerprint", async () => {
+  const arrivals = [
+    new Date("2026-01-21T00:25:52.891Z"),
+    new Date("2026-01-24T00:53:02.423Z"),
+  ];
+  const records = await Promise.all(
+    arrivals.map((clockIn) =>
+      prisma.attendanceRecord.create({
+        data: {
+          organizationId: orgId,
+          userId: owner,
+          clockIn,
+          clockInMethod: "FINGERPRINT",
+        },
+      }),
+    ),
+  );
+  const checkout = (clockOut: string, recordId?: string) =>
+    request("manual-attendance", adminToken, "POST", {
+      userId: owner,
+      recordId,
+      clockOut,
+      reason: "Явсан цаг нөхөв",
+    });
+  try {
+    assert.equal(
+      (await checkout("2026-01-21T18:00:00", records[1].id)).status,
+      400,
+    );
+    const first = await checkout("2026-01-21T18:00:00");
+    assert.equal(first.status, 201);
+    assert.equal(first.data.id, records[0].id);
+    assert.equal((await checkout("2026-01-21T18:00:00")).status, 400);
+    const second = await checkout("2026-01-24T18:00:00", records[1].id);
+    assert.equal(second.status, 201);
+    assert.equal(second.data.id, records[1].id);
+    const saved = await prisma.attendanceRecord.findMany({
+      where: { organizationId: orgId, userId: owner },
+      orderBy: { clockIn: "asc" },
+    });
+    assert.deepEqual(saved.map((row) => row.clockIn), arrivals);
+    assert.deepEqual(
+      saved.map((row) => row.clockInMethod),
+      ["FINGERPRINT", "FINGERPRINT"],
+    );
+    assert.deepEqual(saved.map((row) => row.clockOut?.toISOString()), [
+      "2026-01-21T10:00:00.000Z",
+      "2026-01-24T10:00:00.000Z",
+    ]);
+    assert.equal(
+      await prisma.workforceAudit.count({
+        where: { organizationId: orgId, action: "ATTENDANCE_MANUAL_CLOSED" },
+      }),
+      2,
+    );
+  } finally {
+    await prisma.attendanceRecord.deleteMany({
+      where: { id: { in: records.map((row) => row.id) } },
+    });
+  }
+});
 
 run(
   "work reports share app plans and reject cross-tenant creation",
@@ -1442,6 +1531,15 @@ run(
       snapshot.data.rows as { userId: string; workedMinutes: number }[]
     ).find((r) => r.userId === staff);
     assert.equal(employeeRow?.workedMinutes, beforeRow.workedMinutes);
+    await prisma.organizationMember.update({
+      where: { id: employee.id },
+      data: {
+        isActive: employee.isActive,
+        employmentEndedAt: employee.employmentEndedAt,
+        employmentEndReason: employee.employmentEndReason,
+        employmentEndedBy: employee.employmentEndedBy,
+      },
+    });
     // Cleanup FK-dependent attendance fixtures before deleting the test organization.
     await prisma.attendanceRecord.deleteMany({
       where: { organizationId: orgId },
