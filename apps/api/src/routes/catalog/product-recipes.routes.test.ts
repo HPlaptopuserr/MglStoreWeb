@@ -149,6 +149,50 @@ test("recipe is private: anonymous, cashier, chef, viewer and non-members are de
   assert.equal((await fetch(base, { headers })).status, 403);
   assert.equal(writes, 0);
 });
+test("a removed dish can be edited only in archive mode, without reactivating it or changing its price", async () => {
+  saved = { data: recipe, version: 2, updatedAt: new Date() };
+  stub(
+    prisma.product,
+    "findFirst",
+    async ({ where }: Prisma.ProductFindFirstArgs) => {
+      if (where?.deletedAt === null) return null;
+      assert.deepEqual(where?.deletedAt, { not: null });
+      assert.deepEqual(where?.recipe, { isNot: null });
+      assert.equal(where?.restaurantProductType, "PREPARED");
+      return {
+        id: "product",
+        organizationId: "store",
+        managedByWarehouseId: null,
+        restaurantProductType: "PREPARED",
+      };
+    },
+  );
+  const url = `${base}?archived=1`;
+  assert.equal((await fetch(base, { headers })).status, 404);
+  assert.equal((await fetch(url, { headers })).status, 200);
+  const changed = structuredClone(recipe);
+  changed.ingredients[0].quantity = 250;
+  const save = (updateProductCost: boolean) =>
+    fetch(url, {
+      method: "PUT",
+      headers,
+      body: JSON.stringify({
+        recipe: changed,
+        expectedVersion: 2,
+        updateProductCost,
+      }),
+    });
+  assert.equal((await save(true)).status, 400);
+  membership = false;
+  assert.equal((await save(false)).status, 403);
+  membership = true;
+  assert.equal((await save(false)).status, 200);
+  assert.equal((await save(false)).status, 409);
+  assert.equal(saved?.data.ingredients[0].quantity, 250);
+  assert.equal(costPrice, 999);
+  assert.equal(writes, 1);
+});
+
 test("owner can save and reopen a recipe without changing product cost or stock", async () => {
   assert.equal((await fetch(base, { headers })).status, 200);
   const response = await put({

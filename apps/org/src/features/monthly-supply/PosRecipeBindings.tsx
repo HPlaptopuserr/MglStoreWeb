@@ -6,6 +6,7 @@ import {
   type SupplyPosBinding,
 } from "@mgl/types";
 import type { MaterialDraft } from "./supply-draft";
+import { compareSupplyNames } from "./supply-categories";
 import type { RecipeBindingRow } from "./supply-recipes";
 
 type Props = {
@@ -69,11 +70,16 @@ export function PosRecipeBindings({
             {rows.map((option) => {
               const { key } = option;
               const binding = byKey.get(key);
-              const available = materials.filter(
-                (material) =>
-                  material.name.trim() &&
-                  compatibleRecipeUnits(option.ingredient.unit, material.unit),
-              );
+              const available = materials
+                .filter(
+                  (material) =>
+                    material.name.trim() &&
+                    compatibleRecipeUnits(
+                      option.ingredient.unit,
+                      material.unit,
+                    ),
+                )
+                .sort(compareSupplyNames);
               return (
                 <tr key={key} className="max-md:flex max-md:flex-wrap">
                   <td className="break-words px-3 py-2 font-medium max-md:w-full max-md:bg-slate-50">

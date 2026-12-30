@@ -43,7 +43,6 @@ import {
   type SupplyPosBinding,
   SUPPLY_UNITS,
   type SupplyMonthResponse,
-  type SupplyMonth,
   type SupplyUnit,
 } from "@mgl/types";
 import { useOrg } from "@/components/org/OrgContext";
@@ -51,8 +50,10 @@ import { useMenuProductActions } from "@/components/restaurant/MenuProductContro
 import { API, authFetch } from "@/lib/api";
 import { readSupplyResponse, supplyMonthEndpoint } from "./supply-api";
 import {
+  compareSupplyNames,
   inferMaterialCategories,
   matchesSupplyFilter,
+  menuSalesForReport,
   productCategory,
   supplyCategoryLabels,
   unitLabels,
@@ -73,9 +74,14 @@ import {
 } from "./supply-draft-storage";
 
 type ProductChoice = SupplyProductChoice;
-type ResponseData = SupplyMonthResponse & { products: ProductChoice[] };
+type ResponseData = SupplyMonthResponse & {
+  products: ProductChoice[];
+  archivedRecipes?: ProductChoice[];
+};
 const sheetField =
   "min-h-10 w-full min-w-0 border border-transparent bg-transparent px-2 py-2 text-sm text-slate-900 outline-none hover:bg-slate-50 focus:border-indigo-500 focus:bg-indigo-50/40 focus:ring-1 focus:ring-indigo-500 disabled:bg-slate-100 disabled:text-slate-500";
+const mobileLabel =
+  "block px-2 pt-2 text-left text-xs font-normal text-slate-500 md:hidden";
 const button =
   "inline-flex min-h-10 items-center justify-center gap-2 rounded-md border border-slate-300 bg-white px-4 py-2 text-sm font-bold hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40";
 const primary =
@@ -112,11 +118,10 @@ function MonthlySupplyContent() {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [materials, setMaterials] = useState<MaterialDraft[]>([]);
   const [products, setProducts] = useState<ProductChoice[]>([]);
+  const [archivedRecipes, setArchivedRecipes] = useState<ProductChoice[]>([]);
   const [view, setView] = useState<"materials" | "recipes">("materials");
   const [filter, setFilter] = useState<SupplyFilter>("ALL");
-  const [popup, setPopup] = useState<
-    "overview" | "pos" | "opening" | "add" | null
-  >(null);
+  const [popup, setPopup] = useState<"overview" | "pos" | "add" | null>(null);
   const [recipeProduct, setRecipeProduct] = useState<ProductChoice | null>(
     null,
   );
@@ -136,11 +141,11 @@ function MonthlySupplyContent() {
   );
   const [reload, setReload] = useState(0);
   const [error, setError] = useState("");
-  const [pendingCarry, setPendingCarry] =
-    useState<SupplyMonth["pendingCarry"]>();
   const [notice, setNotice] = useState("");
   const [autoSaving, setAutoSaving] = useState(false);
-  const [identityEditing, setIdentityEditing] = useState(false);
+  const [editingMaterial, setEditingMaterial] = useState<MaterialDraft | null>(
+    null,
+  );
   const [saveError, setSaveError] = useState("");
   const [backupError, setBackupError] = useState("");
   const draftKey = supplyDraftKey(user.id, user.organizationId || "", month);
@@ -152,7 +157,8 @@ function MonthlySupplyContent() {
   const saveLatest = useRef<(automatic: boolean) => Promise<boolean>>(
     async () => false,
   );
-  const menuActions = useMenuProductActions(setProducts, (message) => {
+  const menuActions = useMenuProductActions(setProducts, (message, action) => {
+    if (action === "remove") setReload((value) => value + 1);
     setRecipeProduct(null);
     setNotice(message);
     setError("");
@@ -174,12 +180,14 @@ function MonthlySupplyContent() {
   const materialRows = materials.map((item, index) => ({
     item,
     index,
+    // Keep a renamed row in place until the user finishes typing.
+    sortName: item.id === editingMaterial?.id ? editingMaterial : item,
     automaticCategory: inferred.get(item.id),
     category: item.category ?? inferred.get(item.id),
   }));
-  const visibleRows = materialRows.filter((row) =>
-    matchesSupplyFilter(row.category, filter),
-  );
+  const visibleRows = materialRows
+    .filter((row) => matchesSupplyFilter(row.category, filter))
+    .sort((a, b) => compareSupplyNames(a.sortName, b.sortName));
   const categoryFilter = (
     <SupplyCategoryFilter
       categories={
@@ -197,8 +205,8 @@ function MonthlySupplyContent() {
       filter,
     ),
   );
-  const soldCount = new Set(visibleSales.map((source) => source.productId))
-    .size;
+  const menuSales = menuSalesForReport(visibleSales, visibleProducts);
+  const soldCount = menuSales.length;
   const lockedMaterials = useMemo(
     () => lockedRecipeMaterialIds(products, posSources, posBindings),
     [products, posSources, posBindings],
@@ -231,7 +239,6 @@ function MonthlySupplyContent() {
     setPosBindings(result.data.posBindings ?? []);
     setPosSources(result.posSources);
     setUncapturedSaleLines(result.uncapturedSaleLines);
-    setPendingCarry(result.data.pendingCarry);
     currentVersion.current = result.version;
     setVersion(result.version);
     setUpdatedAt(result.updatedAt);
@@ -312,7 +319,6 @@ function MonthlySupplyContent() {
           );
         }
         setMaterials(backup?.materials ?? toSupplyDraft(data.data.materials));
-        setPendingCarry(data.data.pendingCarry);
         setPosBindings(backup?.posBindings ?? data.data.posBindings ?? []);
         setPosSources(data.posSources ?? []);
         setUncapturedSaleLines(data.uncapturedSaleLines ?? 0);
@@ -321,6 +327,7 @@ function MonthlySupplyContent() {
         setVersion(currentVersion.current);
         setUpdatedAt(data.updatedAt);
         setProducts(data.products);
+        setArchivedRecipes(data.archivedRecipes ?? []);
         setDirty(Boolean(backup));
         setEditing(Boolean(backup));
         if (backup) {
@@ -361,6 +368,7 @@ function MonthlySupplyContent() {
           setPosSources(result.posSources ?? []);
           setUncapturedSaleLines(result.uncapturedSaleLines ?? 0);
           setProducts(result.products);
+          setArchivedRecipes(result.archivedRecipes ?? []);
           const savedIds = new Set(
             result.data.materials.map((material) => material.id),
           );
@@ -464,7 +472,6 @@ function MonthlySupplyContent() {
       currentVersion.current = data.version;
       setVersion(data.version);
       setUpdatedAt(data.updatedAt);
-      setPendingCarry(data.data.pendingCarry);
       setPosSources(data.posSources ?? []);
       setUncapturedSaleLines(data.uncapturedSaleLines ?? 0);
       // Preserve newer keystrokes and keep the editor/dialog open when a save finishes.
@@ -513,6 +520,10 @@ function MonthlySupplyContent() {
     setPopup(null);
     setView("recipes");
   };
+  const openRecipe = async (product: ProductChoice) => {
+    if (busy || (dirty && !(await persist(false)))) return;
+    setRecipeProduct(product);
+  };
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     await persist(false);
@@ -532,7 +543,7 @@ function MonthlySupplyContent() {
     }
   }, [materials, posBindings, version, dirty, loaded, draftKey]);
   useEffect(() => {
-    if (!loaded || !dirty || busy || identityEditing || !parsed.ok || saveError)
+    if (!loaded || !dirty || busy || editingMaterial || !parsed.ok || saveError)
       return;
     const timer = window.setTimeout(() => {
       void saveLatest.current(true);
@@ -545,7 +556,7 @@ function MonthlySupplyContent() {
     loaded,
     dirty,
     busy,
-    identityEditing,
+    editingMaterial,
     parsed.ok,
     saveError,
   ]);
@@ -600,21 +611,6 @@ function MonthlySupplyContent() {
             </button>
           </div>
         )}
-        {loaded && !loading && pendingCarry && view === "materials" && (
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            onClick={() => setPopup("opening")}
-            aria-label="Эхний үлдэгдэл хүлээгдэж байна"
-            className="inline-flex min-h-10 items-center gap-1.5 rounded-md bg-amber-50 px-2 text-xs font-semibold text-amber-900 hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-amber-600 max-sm:order-2 sm:px-3 sm:text-sm"
-          >
-            <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
-            <span className="sm:hidden">Үлдэгдэл</span>
-            <span className="hidden sm:inline">
-              Эхний үлдэгдэл хүлээгдэж байна
-            </span>
-          </button>
-        )}
         <div className="ml-auto flex min-w-0 items-center gap-2">
           <input
             type="month"
@@ -654,22 +650,6 @@ function MonthlySupplyContent() {
           {error}
         </p>
       )}
-      {popup === "opening" && pendingCarry && (
-        <SupplyDialog
-          title="Эхний үлдэгдэл хүлээгдэж байна"
-          subtitle={month}
-          compact
-          onClose={() => setPopup(null)}
-        >
-          <div className="space-y-3 p-5 text-sm leading-6">
-            <p>{pendingCarry.message}</p>
-            <p>
-              Орлого, зарцуулалтаа бүртгэж болно. Эхний үлдэгдэл шилжих хүртэл
-              үлдэгдэл, өртөг түр дүнгээр харагдана.
-            </p>
-          </div>
-        </SupplyDialog>
-      )}
       {notice && (
         <p
           role="status"
@@ -702,7 +682,10 @@ function MonthlySupplyContent() {
           {categoryFilter}
           <PreparedProductsPanel
             products={visibleProducts}
-            onEdit={setRecipeProduct}
+            archivedRecipes={archivedRecipes.filter((product) =>
+              matchesSupplyFilter(productCategory(product), filter),
+            )}
+            onEdit={openRecipe}
           />
         </>
       ) : loaded ? (
@@ -881,12 +864,12 @@ function MonthlySupplyContent() {
                     className={`overflow-x-auto rounded-lg border border-slate-300 bg-white ${editing ? "" : "hidden md:block"}`}
                   >
                     <table
-                      className={`w-full border-collapse text-sm [&_td]:border [&_td]:border-slate-200 [&_th]:border [&_th]:border-slate-300 ${editing ? "min-w-[1050px]" : "min-w-[930px]"}`}
+                      className={`w-full border-collapse text-sm max-md:block [&_td]:border [&_td]:border-slate-200 [&_th]:border [&_th]:border-slate-300 ${editing ? "md:min-w-[1050px]" : "md:min-w-[930px]"}`}
                     >
                       <caption className="sr-only">
                         Түүхий эдийн хөдөлгөөн
                       </caption>
-                      <thead className="bg-slate-100 text-xs font-semibold text-slate-600">
+                      <thead className="bg-slate-100 text-xs font-semibold text-slate-600 max-md:sr-only">
                         <tr>
                           {[
                             "№",
@@ -904,6 +887,11 @@ function MonthlySupplyContent() {
                             <th
                               key={title}
                               scope="col"
+                              aria-sort={
+                                title === "Түүхий эдийн нэр"
+                                  ? "ascending"
+                                  : undefined
+                              }
                               className="px-2 py-2.5 text-left"
                             >
                               {title}
@@ -911,35 +899,38 @@ function MonthlySupplyContent() {
                           ))}
                         </tr>
                       </thead>
-                      <tbody>
+                      <tbody className="max-md:block max-md:divide-y-4 max-md:divide-slate-100">
                         {visibleRows.map(
-                          ({
-                            item,
-                            index: itemIndex,
-                            category,
-                            automaticCategory,
-                          }) => (
+                          (
+                            {
+                              item,
+                              index: itemIndex,
+                              category,
+                              automaticCategory,
+                            },
+                            rowIndex,
+                          ) => (
                             <tr
                               key={item.id}
-                              className={
+                              className={`max-md:grid max-md:grid-cols-2 ${
                                 expandedMaterialId === item.id
                                   ? "bg-indigo-50/40"
                                   : "hover:bg-slate-50/70"
-                              }
+                              }`}
                             >
-                              <td className="w-10 bg-slate-50 px-3 text-center text-xs tabular-nums text-slate-500">
-                                {itemIndex + 1}
+                              <td className="w-10 bg-slate-50 px-3 text-center text-xs tabular-nums text-slate-500 max-md:hidden">
+                                {rowIndex + 1}
                               </td>
-                              <td className="min-w-32">
-                                {editing && !item.identityLocked ? (
+                              <td className="min-w-0 max-md:col-span-2 max-md:bg-slate-50 md:min-w-32">
+                                {editing ? (
                                   <input
-                                    aria-label={`${itemIndex + 1}. Түүхий эдийн нэр`}
+                                    aria-label={`${rowIndex + 1}. Түүхий эдийн нэр`}
                                     disabled={autoSaving}
                                     required
                                     maxLength={160}
                                     value={item.name}
-                                    onFocus={() => setIdentityEditing(true)}
-                                    onBlur={() => setIdentityEditing(false)}
+                                    onFocus={() => setEditingMaterial(item)}
+                                    onBlur={() => setEditingMaterial(null)}
                                     onChange={(event) =>
                                       edit(item.id, {
                                         name: event.target.value,
@@ -954,10 +945,15 @@ function MonthlySupplyContent() {
                                   </span>
                                 )}
                               </td>
-                              <td className={editing ? "min-w-32" : "min-w-24"}>
+                              <td
+                                className={
+                                  editing ? "min-w-0 md:min-w-32" : "min-w-24"
+                                }
+                              >
+                                <span className={mobileLabel}>Ангилал</span>
                                 {editing ? (
                                   <select
-                                    aria-label={`${itemIndex + 1}. Ангилал`}
+                                    aria-label={`${item.name} · Ангилал`}
                                     value={item.category ?? ""}
                                     disabled={autoSaving}
                                     onChange={(event) => {
@@ -991,13 +987,14 @@ function MonthlySupplyContent() {
                                   </span>
                                 )}
                               </td>
-                              <td className={editing ? "w-20" : "w-14"}>
+                              <td className={editing ? "md:w-20" : "w-14"}>
+                                <span className={mobileLabel}>Нэгж</span>
                                 {editing && !item.identityLocked ? (
                                   <select
-                                    aria-label={`${itemIndex + 1}. Хэмжих нэгж`}
+                                    aria-label={`${item.name} · Хэмжих нэгж`}
                                     value={item.unit}
-                                    onFocus={() => setIdentityEditing(true)}
-                                    onBlur={() => setIdentityEditing(false)}
+                                    onFocus={() => setEditingMaterial(item)}
+                                    onBlur={() => setEditingMaterial(null)}
                                     disabled={
                                       autoSaving ||
                                       item.receipts.length > 0 ||
@@ -1018,15 +1015,18 @@ function MonthlySupplyContent() {
                                     ))}
                                   </select>
                                 ) : (
-                                  <span className="block px-2 text-center text-xs text-slate-600">
+                                  <span className="block px-2 text-center text-xs text-slate-600 max-md:py-2 max-md:text-left max-md:text-sm">
                                     {unitLabels[item.unit]}
                                   </span>
                                 )}
                               </td>
-                              <td className="w-24">
-                                {editing && !pendingCarry ? (
+                              <td className="md:w-24">
+                                <span className={mobileLabel}>
+                                  Эхний үлдэгдэл
+                                </span>
+                                {editing ? (
                                   <input
-                                    aria-label={`${itemIndex + 1}. Эхний үлдэгдэл (${unitLabels[item.unit]})`}
+                                    aria-label={`${item.name} · Эхний үлдэгдэл (${unitLabels[item.unit]})`}
                                     type="number"
                                     min="0"
                                     step={
@@ -1046,10 +1046,11 @@ function MonthlySupplyContent() {
                                   </span>
                                 )}
                               </td>
-                              <td className="w-32 min-w-28">
-                                {editing && !pendingCarry ? (
+                              <td className="md:w-32 md:min-w-28">
+                                <span className={mobileLabel}>Нэгж үнэ, ₮</span>
+                                {editing ? (
                                   <input
-                                    aria-label={`${itemIndex + 1}. Авсан нэгж үнэ (₮/${unitLabels[item.unit]})`}
+                                    aria-label={`${item.name} · Авсан нэгж үнэ (₮/${unitLabels[item.unit]})`}
                                     title={`Эхний үлдэгдлийн 1 ${unitLabels[item.unit]}-ийг авсан үнэ`}
                                     type="number"
                                     min="0"
@@ -1079,10 +1080,14 @@ function MonthlySupplyContent() {
                                   </p>
                                 )}
                               </td>
-                              <td className="px-3 text-right tabular-nums">
+                              <td className="px-3 text-right tabular-nums max-md:pb-2">
+                                <span className={mobileLabel}>
+                                  Авсан хэмжээ
+                                </span>
                                 {qty(summaries[itemIndex]?.receivedQuantity)}
                               </td>
-                              <td className="px-3 text-right tabular-nums">
+                              <td className="px-3 text-right tabular-nums max-md:pb-2">
+                                <span className={mobileLabel}>Зарцуулсан</span>
                                 {qty(summaries[itemIndex]?.usedQuantity)}
                                 {(summaries[itemIndex]?.posUsedQuantity ?? 0) >
                                   0 && (
@@ -1093,8 +1098,11 @@ function MonthlySupplyContent() {
                                 )}
                               </td>
                               <td
-                                className={`bg-slate-50/80 px-3 text-right font-bold tabular-nums ${summaries[itemIndex] && summaries[itemIndex].remainingQuantity < 0 ? "text-rose-700" : "text-slate-900"}`}
+                                className={`bg-slate-50/80 px-3 text-right font-bold tabular-nums max-md:pb-2 ${summaries[itemIndex] && summaries[itemIndex].remainingQuantity < 0 ? "text-rose-700" : "text-slate-900"}`}
                               >
+                                <span className={mobileLabel}>
+                                  Эцсийн үлдэгдэл
+                                </span>
                                 {qty(summaries[itemIndex]?.remainingQuantity)}
                                 {(summaries[itemIndex]?.remainingQuantity ??
                                   0) < 0 && (
@@ -1133,15 +1141,18 @@ function MonthlySupplyContent() {
                                   </details>
                                 )}
                               </td>
-                              <td className="whitespace-nowrap px-3 text-right tabular-nums">
+                              <td className="px-3 text-right tabular-nums max-md:break-words max-md:pb-2 md:whitespace-nowrap">
+                                <span className={mobileLabel}>
+                                  Сарын авалт, ₮
+                                </span>
                                 {money(summaries[itemIndex]?.purchaseCost)}
                               </td>
-                              <td>
+                              <td className="max-md:col-span-2">
                                 <div className="flex items-center justify-end gap-1 px-1">
                                   {registerButton(item)}
                                   {editing && (
                                     <Remove
-                                      label={`${itemIndex + 1}-р түүхий эд устгах`}
+                                      label={`${item.name} устгах`}
                                       onClick={() => {
                                         if (lockedMaterials.has(item.id)) {
                                           window.alert(
@@ -1175,7 +1186,7 @@ function MonthlySupplyContent() {
                           ),
                         )}
                       </tbody>
-                      <tfoot className="bg-slate-100 font-bold">
+                      <tfoot className="bg-slate-100 font-bold max-md:hidden">
                         <tr>
                           <th
                             colSpan={9}
@@ -1264,8 +1275,8 @@ function MonthlySupplyContent() {
                         POS-оос бусад зарцуулалт
                       </p>
                       <div className="overflow-x-auto">
-                        <table className="w-full min-w-[760px] border-collapse border border-slate-300 bg-white text-sm">
-                          <thead className="bg-slate-100">
+                        <table className="w-full border-collapse border border-slate-300 bg-white text-sm max-md:block md:min-w-[760px]">
+                          <thead className="bg-slate-100 max-md:sr-only">
                             <tr>
                               <th
                                 scope="col"
@@ -1297,10 +1308,14 @@ function MonthlySupplyContent() {
                               ></th>
                             </tr>
                           </thead>
-                          <tbody>
+                          <tbody className="max-md:block max-md:divide-y-4 max-md:divide-slate-100">
                             {item.usages.map((row, index) => (
-                              <tr key={row.id}>
+                              <tr
+                                key={row.id}
+                                className="max-md:grid max-md:grid-cols-[minmax(0,1fr)_auto]"
+                              >
                                 <SheetCell
+                                  mobileTitle="Огноо"
                                   title={`Зарцуулалт ${itemIndex + 1}.${index + 1}. Огноо`}
                                 >
                                   <input
@@ -1315,6 +1330,7 @@ function MonthlySupplyContent() {
                                   />
                                 </SheetCell>
                                 <SheetCell
+                                  mobileTitle="Бүтээгдэхүүн"
                                   title={`Зарцуулалт ${itemIndex + 1}.${index + 1}. Бүтээгдэхүүн`}
                                 >
                                   <select
@@ -1372,6 +1388,7 @@ function MonthlySupplyContent() {
                                   </select>
                                 </SheetCell>
                                 <SheetCell
+                                  mobileTitle="Нэр"
                                   title={`Зарцуулалт ${itemIndex + 1}.${index + 1}. Нэр`}
                                 >
                                   <input
@@ -1388,6 +1405,7 @@ function MonthlySupplyContent() {
                                   />
                                 </SheetCell>
                                 <SheetCell
+                                  mobileTitle={`Хэмжээ (${unitLabels[item.unit]})`}
                                   title={`Зарцуулалт ${itemIndex + 1}.${index + 1}. Тоо (${unitLabels[item.unit]})`}
                                 >
                                   <input
@@ -1403,7 +1421,7 @@ function MonthlySupplyContent() {
                                     className={sheetField}
                                   />
                                 </SheetCell>
-                                <td className="w-10">
+                                <td className="w-10 max-md:flex max-md:items-end">
                                   <Remove
                                     label={`Зарцуулалт ${itemIndex + 1}.${index + 1} хасах`}
                                     onClick={() =>
@@ -1527,7 +1545,7 @@ function MonthlySupplyContent() {
               <SupplyOverviewChart rows={visibleSummaries} valid={parsed.ok} />
             </SupplyDialog>
           )}
-          {popup === "pos" && (
+          {popup === "pos" && !recipeProduct && (
             <SupplyDialog
               title="POS борлуулалт, орцын тооцоо"
               subtitle={`${month} · ${supplyFilterLabels[filter]}`}
@@ -1565,12 +1583,14 @@ function MonthlySupplyContent() {
               <SupplyPosReport
                 products={visibleProducts}
                 sources={visibleSales}
+                sales={menuSales}
+                onEdit={openRecipe}
                 materials={materials}
                 bindings={posBindings}
                 issues={visibleIssues}
                 uncapturedSaleLines={uncapturedSaleLines}
                 refreshError={posRefreshError}
-                disabled={saving}
+                disabled={busy}
                 onChange={(bindings) => {
                   setPosBindings(bindings);
                   setSaveError("");
@@ -1615,15 +1635,20 @@ function Remove({
 
 function SheetCell({
   title,
+  mobileTitle,
   children,
 }: {
   title: string;
+  mobileTitle: string;
   children: ReactNode;
 }) {
   return (
-    <td>
+    <td className="min-w-0 max-md:[&:nth-child(-n+3)]:col-span-2">
       <label className="block">
         <span className="sr-only">{title}</span>
+        <span aria-hidden="true" className={mobileLabel}>
+          {mobileTitle}
+        </span>
         {children}
       </label>
     </td>

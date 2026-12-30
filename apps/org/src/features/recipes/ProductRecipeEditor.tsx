@@ -45,6 +45,7 @@ import {
 import { RECIPE_TEMPLATES } from "./recipe-templates";
 
 type RecipeProduct = MenuProduct & {
+  archived?: boolean;
   price: number;
   kitchenStation?: string | null;
   menuCategory?: string | null;
@@ -130,6 +131,8 @@ export function ProductRecipeEditor({
   onSaved,
 }: Props) {
   const { user } = useOrg();
+  const recipeUrl = `${API}/products/${encodeURIComponent(product.id)}/recipe`;
+  const archived = Boolean(product.archived);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const nextQuantity = useRef<string | null>(null);
   const titleId = useId();
@@ -196,7 +199,7 @@ export function ProductRecipeEditor({
     setLoaded(false);
     setError("");
     void authFetch(
-      `${API}/products/${encodeURIComponent(product.id)}/recipe?${new URLSearchParams({ supplyMonth })}`,
+      `${recipeUrl}?${new URLSearchParams({ supplyMonth, ...(archived ? { archived: "1" } : {}) })}`,
       {
         cache: "no-store",
         signal: controller.signal,
@@ -233,7 +236,7 @@ export function ProductRecipeEditor({
         if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
-  }, [product.id, reloadKey, supplyMonth]);
+  }, [recipeUrl, archived, reloadKey, supplyMonth]);
 
   useEffect(() => {
     if (addingMaterial || !nextQuantity.current) return;
@@ -325,7 +328,7 @@ export function ProductRecipeEditor({
     setNotice("");
     try {
       const response = await authFetch(
-        `${API}/products/${encodeURIComponent(product.id)}/recipe`,
+        product.archived ? `${recipeUrl}?archived=1` : recipeUrl,
         {
           method: "PUT",
           body: JSON.stringify({
@@ -370,12 +373,15 @@ export function ProductRecipeEditor({
       <div className="flex max-h-[92dvh] flex-col">
         <header className="flex shrink-0 flex-wrap items-center gap-3 border-b border-slate-200 p-3 sm:p-5">
           <div className="min-w-0 flex-1">
-            <p className="text-xs font-bold text-indigo-600">{product.name}</p>
+            <p className="text-xs font-bold text-indigo-600">
+              {product.name}
+              {product.archived && " · Менюгээс хассан"}
+            </p>
             <h2 id={titleId} className="mt-1 text-xl font-black">
               Орц, жор ба өөрийн өртөг
             </h2>
           </div>
-          {menuActions && (
+          {menuActions && !product.archived && (
             <MenuProductActions
               product={product}
               actions={menuActions}
@@ -776,11 +782,11 @@ export function ProductRecipeEditor({
                       Үнийг төгрөгөөр бүртгэнэ.
                     </p>
                     <div className="overflow-x-auto border border-slate-300">
-                      <table className="w-full min-w-[650px] border-collapse text-sm [&_td]:border [&_td]:border-slate-200 [&_th]:border [&_th]:border-slate-300">
+                      <table className="w-full border-collapse text-sm max-md:block md:min-w-[650px] [&_td]:border [&_td]:border-slate-200 [&_th]:border [&_th]:border-slate-300">
                         <caption className="sr-only">
                           Орцын савлагаа ба үнэ
                         </caption>
-                        <thead className="bg-slate-100 text-left text-xs text-slate-600">
+                        <thead className="bg-slate-100 text-left text-xs text-slate-600 max-md:sr-only">
                           <tr>
                             {[
                               "Орц",
@@ -795,17 +801,21 @@ export function ProductRecipeEditor({
                             ))}
                           </tr>
                         </thead>
-                        <tbody>
+                        <tbody className="max-md:block">
                           {draft.ingredients.map((row, index) => (
-                            <tr key={row.id}>
+                            <tr
+                              key={row.id}
+                              className="max-md:grid max-md:grid-cols-2"
+                            >
                               <th
                                 scope="row"
-                                className="px-3 py-2 text-left font-medium"
+                                className="break-words px-3 py-2 text-left font-medium max-md:col-span-2 max-md:bg-slate-50"
                               >
                                 {row.name || `${index + 1}-р орц`}
                               </th>
                               <RecipeCell
                                 title={`${index + 1}. Савлагааны хэмжээ`}
+                                mobileLabel="Савлагааны хэмжээ"
                               >
                                 <input
                                   type="number"
@@ -823,6 +833,7 @@ export function ProductRecipeEditor({
                               </RecipeCell>
                               <RecipeCell
                                 title={`${index + 1}. Савлагааны нэгж`}
+                                mobileLabel="Нэгж"
                               >
                                 <select
                                   value={row.packageUnit}
@@ -845,6 +856,7 @@ export function ProductRecipeEditor({
                               </RecipeCell>
                               <RecipeCell
                                 title={`${index + 1}. Савлагааны үнэ (₮)`}
+                                mobileLabel="Үнэ, ₮"
                               >
                                 <input
                                   type="number"
@@ -860,7 +872,10 @@ export function ProductRecipeEditor({
                                   className="min-h-11 w-full border-0 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:bg-indigo-50 focus:ring-2 focus:ring-inset focus:ring-indigo-500"
                                 />
                               </RecipeCell>
-                              <td className="whitespace-nowrap px-3 text-right tabular-nums">
+                              <td className="px-3 text-right tabular-nums max-md:break-words md:whitespace-nowrap">
+                                <span className="block pt-2 text-xs text-slate-500 md:hidden">
+                                  Орцын өртөг
+                                </span>
                                 {money(cost?.lineCosts[index])}
                               </td>
                             </tr>
@@ -936,20 +951,22 @@ export function ProductRecipeEditor({
                         бүртгэсэн зардлаар тооцогдоно.
                       </p>
                     </section>
-                    <label className="flex items-start gap-3 text-sm font-semibold">
-                      <input
-                        type="checkbox"
-                        checked={updateProductCost}
-                        onChange={(event) =>
-                          setUpdateProductCost(event.target.checked)
-                        }
-                        className="mt-1 size-4"
-                      />
-                      <span>
-                        Тооцоолсон нэгжийн өртгийг бүтээгдэхүүний «Өртөг үнэ»-д
-                        хадгалах
-                      </span>
-                    </label>
+                    {!product.archived && (
+                      <label className="flex items-start gap-3 text-sm font-semibold">
+                        <input
+                          type="checkbox"
+                          checked={updateProductCost}
+                          onChange={(event) =>
+                            setUpdateProductCost(event.target.checked)
+                          }
+                          className="mt-1 size-4"
+                        />
+                        <span>
+                          Тооцоолсон нэгжийн өртгийг бүтээгдэхүүний «Өртөг
+                          үнэ»-д хадгалах
+                        </span>
+                      </label>
+                    )}
                   </div>
                 </details>
               </fieldset>

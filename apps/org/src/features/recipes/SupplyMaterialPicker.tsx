@@ -10,6 +10,7 @@ import {
 } from "react";
 import { Check, ChevronDown, Search } from "lucide-react";
 import type { RecipeSupplyChoice } from "@mgl/types";
+import { compareSupplyNames } from "@/features/monthly-supply/supply-categories";
 
 const units = { kg: "кг", l: "л", pcs: "ширхэг" };
 type Props = {
@@ -45,11 +46,13 @@ export function SupplyMaterialPicker({
   const listId = useId();
   const selected = materials.find((material) => material.id === value);
   const terms = normalize(query).split(/\s+/).filter(Boolean);
-  const matches = materials.filter((material) =>
-    terms.every((term) =>
-      normalize(`${material.name} ${units[material.unit]}`).includes(term),
-    ),
-  );
+  const matches = materials
+    .filter((material) =>
+      terms.every((term) =>
+        normalize(`${material.name} ${units[material.unit]}`).includes(term),
+      ),
+    )
+    .sort(compareSupplyNames);
   const activeIndex = Math.min(active, Math.max(0, matches.length - 1));
 
   useLayoutEffect(() => {

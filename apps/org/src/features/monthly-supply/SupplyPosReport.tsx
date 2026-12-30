@@ -1,12 +1,15 @@
+import { Pencil } from "lucide-react";
 import type { RecipeSaleSource, SupplyPosBinding } from "@mgl/types";
 import { PosRecipeBindings } from "./PosRecipeBindings";
 import { recipeBindingRows, type SupplyProductChoice } from "./supply-recipes";
-import { productCategory, supplyCategoryLabels } from "./supply-categories";
+import { supplyCategoryLabels, type MenuSale } from "./supply-categories";
 import type { MaterialDraft } from "./supply-draft";
 
 type Props = {
   products: SupplyProductChoice[];
   sources: RecipeSaleSource[];
+  sales: MenuSale[];
+  onEdit: (product: SupplyProductChoice) => void;
   materials: MaterialDraft[];
   bindings: SupplyPosBinding[];
   issues: { productName: string; servings: number; message: string }[];
@@ -21,6 +24,8 @@ const qty = new Intl.NumberFormat("mn-MN", { maximumFractionDigits: 6 });
 export function SupplyPosReport({
   products,
   sources,
+  sales,
+  onEdit,
   materials,
   bindings,
   issues,
@@ -29,34 +34,16 @@ export function SupplyPosReport({
   disabled,
   onChange,
 }: Props) {
-  const byId = new Map(products.map((item) => [item.id, item]));
   const rows = recipeBindingRows(products, sources);
-  const sold = new Map<
-    string,
-    {
-      id: string;
-      name: string;
-      servings: number;
-      category: ReturnType<typeof productCategory>;
-    }
-  >();
-  for (const source of sources) {
-    const current = sold.get(source.productId);
-    sold.set(source.productId, {
-      id: source.productId,
-      name: source.productName,
-      servings: (current?.servings ?? 0) + source.servings,
-      category: productCategory(byId.get(source.productId) ?? source),
-    });
-  }
   const groups = (["KITCHEN", "COFFEE_SHOP"] as const)
     .map((category) => ({
       category,
-      rows: [...sold.values()]
+      rows: sales
         .filter((item) => item.category === category)
         .sort(
           (a, b) =>
-            b.servings - a.servings || a.name.localeCompare(b.name, "mn"),
+            b.servings - a.servings ||
+            a.product.name.localeCompare(b.product.name, "mn"),
         ),
     }))
     .filter((group) => group.rows.length > 0);
@@ -108,8 +95,10 @@ export function SupplyPosReport({
           />
         </details>
       )}
-      {sold.size === 0 && (
-        <p className="text-sm text-slate-500">Жортой борлуулалт алга.</p>
+      {sales.length === 0 && (
+        <p className="text-sm text-slate-500">
+          Менюд байгаа бүтээгдэхүүний жортой борлуулалт алга.
+        </p>
       )}
       <div
         className={`grid items-start gap-4 ${groups.length > 1 ? "md:grid-cols-2" : ""}`}
@@ -131,9 +120,24 @@ export function SupplyPosReport({
             </thead>
             <tbody className="divide-y divide-slate-100">
               {rows.map((row) => (
-                <tr key={row.id}>
-                  <th scope="row" className="break-words px-3 py-2 font-medium">
-                    {row.name}
+                <tr key={row.product.id}>
+                  <th scope="row" className="px-3 py-1 font-medium">
+                    <div className="flex items-center gap-1">
+                      <span className="min-w-0 break-words">
+                        {row.product.name}
+                      </span>
+                      <button
+                        type="button"
+                        title="Орц, жор засах"
+                        aria-label={`${row.product.name} орц, жор засах`}
+                        aria-haspopup="dialog"
+                        disabled={disabled}
+                        onClick={() => onEdit(row.product)}
+                        className="flex size-9 shrink-0 items-center justify-center rounded-md text-indigo-700 hover:bg-indigo-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-indigo-500 disabled:opacity-40"
+                      >
+                        <Pencil className="size-4" aria-hidden="true" />
+                      </button>
+                    </div>
                   </th>
                   <td className="px-3 py-2 text-right font-bold tabular-nums">
                     {qty.format(row.servings)}

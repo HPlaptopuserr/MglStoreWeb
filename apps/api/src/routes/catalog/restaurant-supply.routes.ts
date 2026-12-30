@@ -49,7 +49,8 @@ const responseData = (
     month,
     posSources,
     uncapturedSaleLines,
-    data,
+    // Older months may still contain a pending carry marker. Their openings are editable.
+    data: { ...data, pendingCarry: undefined },
     version,
     updatedAt: updatedAt?.toISOString() ?? null,
     summary,
@@ -86,24 +87,47 @@ router.get(
             organizationId,
             restaurantProductType: "PREPARED",
             managedByWarehouseId: null,
-            deletedAt: null,
+            OR: [
+              { deletedAt: null },
+              { deletedAt: { not: null }, recipe: { isNot: null } },
+            ],
           },
           select: {
             id: true,
             name: true,
             isActive: true,
+            deletedAt: true,
             price: true,
             kitchenStation: true,
             menuCategory: true,
             recipe: { select: { data: true, version: true } },
           },
-          orderBy: { name: "asc" },
+          orderBy: [
+            { deletedAt: { sort: "asc", nulls: "first" } },
+            { name: "asc" },
+          ],
           take: 1000,
         }),
         readSupplyPosSources(prisma, organizationId, month),
       ]);
       const parsed = parseSupplyMonth(month, stored?.data ?? { materials: [] });
       if (!parsed.ok) throw new Error("Stored monthly supply data is invalid");
+      const choices = products.map((product) => {
+        const recipe = product.recipe
+          ? parseProductRecipe(product.recipe.data)
+          : null;
+        return {
+          id: product.id,
+          name: product.name,
+          isActive: product.isActive,
+          archived: Boolean(product.deletedAt),
+          price: Number(product.price),
+          kitchenStation: product.kitchenStation,
+          menuCategory: product.menuCategory,
+          recipe: recipe?.ok ? recipe.value : null,
+          recipeVersion: product.recipe?.version ?? 0,
+        };
+      });
       res.setHeader("Cache-Control", "no-store");
       return res.json({
         ...responseData(
@@ -114,21 +138,8 @@ router.get(
           pos.posSources,
           pos.uncapturedSaleLines,
         ),
-        products: products.map((product) => {
-          const recipe = product.recipe
-            ? parseProductRecipe(product.recipe.data)
-            : null;
-          return {
-            id: product.id,
-            name: product.name,
-            isActive: product.isActive,
-            price: Number(product.price),
-            kitchenStation: product.kitchenStation,
-            menuCategory: product.menuCategory,
-            recipe: recipe?.ok ? recipe.value : null,
-            recipeVersion: product.recipe?.version ?? 0,
-          };
-        }),
+        products: choices.filter((product) => !product.archived),
+        archivedRecipes: choices.filter((product) => product.archived),
       });
     } catch (error) {
       if (error instanceof SupplyCarryConflict)
@@ -167,7 +178,7 @@ router.put(
           .json({ message: "Мэдээллийн хувилбар буруу байна" });
       const parsed = parseSupplyMonth(month, body.data);
       if (!parsed.ok) return res.status(400).json({ message: parsed.message });
-      // Carry state belongs to the server; clients cannot clear or invent it.
+      // Stock adjustments are server-owned. Openings are editable within this month.
       let data: SupplyMonth = {
         ...parsed.value,
         pendingCarry: undefined,
@@ -201,7 +212,6 @@ router.put(
             const previousMaterials = new Map(
               old.value.materials.map((material) => [material.id, material]),
             );
-            data.pendingCarry = old.value.pendingCarry;
             for (const material of data.materials) {
               const previous = previousMaterials.get(material.id);
               if (previous?.adjustments)
@@ -212,27 +222,13 @@ router.put(
               )
                 material.category = previous.category;
               if (
-                old.value.pendingCarry &&
-                (material.openingQuantity !==
-                  (previous?.openingQuantity ?? 0) ||
-                  (material.openingUnitPrice ?? null) !==
-                    (previous?.openingUnitPrice ?? null))
-              )
-                throw new SupplyConflict(
-                  "Өмнөх сарын тооцоо дуусахад эхний үлдэгдэл шилжинэ. Орлого, зарцуулалтаа бүртгэж болно.",
-                );
-              if (
                 material.openingUnitPrice === undefined &&
                 previous?.openingUnitPrice !== undefined
               )
                 material.openingUnitPrice = previous.openingUnitPrice;
-              if (
-                previous &&
-                (previous.name !== material.name ||
-                  previous.unit !== material.unit)
-              )
+              if (previous && previous.unit !== material.unit)
                 throw new SupplyConflict(
-                  "Хадгалсан материалын нэр, хэмжих нэгжийг өөрчлөх боломжгүй. Өөр материал бол шинэ мөрөөр нэмнэ үү.",
+                  "Бүртгэсэн материалын хэмжих нэгжийг өөрчлөх боломжгүй. Өөр нэгжтэй бол шинэ материал нэмнэ үү.",
                 );
             }
             const retainedIds = new Set(

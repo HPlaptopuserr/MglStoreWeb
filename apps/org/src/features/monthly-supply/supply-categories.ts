@@ -9,6 +9,15 @@ import type { SupplyProductChoice } from "./supply-recipes";
 import type { MaterialDraft } from "./supply-draft";
 
 export type SupplyFilter = "ALL" | "KITCHEN" | "COFFEE_SHOP" | "UNASSIGNED";
+const nameOrder = new Intl.Collator("mn-MN", {
+  sensitivity: "base",
+  numeric: true,
+});
+
+export function compareSupplyNames(a: { name: string }, b: { name: string }) {
+  return nameOrder.compare(a.name.trim(), b.name.trim());
+}
+
 export const unitLabels: Record<SupplyUnit, string> = {
   kg: "кг",
   l: "л",
@@ -52,6 +61,32 @@ export function matchesSupplyFilter(
   if (filter === "ALL") return true;
   if (filter === "UNASSIGNED") return !category;
   return category === filter || category === "SHARED";
+}
+
+export type MenuSale = {
+  product: SupplyProductChoice;
+  servings: number;
+  category: ReturnType<typeof productCategory>;
+};
+
+export function menuSalesForReport(
+  sources: readonly RecipeSaleSource[],
+  products: readonly SupplyProductChoice[],
+): MenuSale[] {
+  const byId = new Map(products.map((product) => [product.id, product]));
+  const sold = new Map<string, MenuSale>();
+  for (const source of sources) {
+    // Archived dishes are absent from the product list. Their snapshots still count toward stock.
+    const product = byId.get(source.productId);
+    if (!product) continue;
+    const previous = sold.get(source.productId);
+    sold.set(source.productId, {
+      product,
+      servings: (previous?.servings ?? 0) + source.servings,
+      category: productCategory(product),
+    });
+  }
+  return [...sold.values()];
 }
 
 /** A material can be shared by both stations while retaining a single balance. */

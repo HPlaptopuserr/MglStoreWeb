@@ -56,7 +56,6 @@ export function supplyMonthJson(data: SupplyMonth): Prisma.InputJsonObject {
     ...(data.posBindings
       ? { posBindings: data.posBindings.map((binding) => ({ ...binding })) }
       : {}),
-    ...(data.pendingCarry ? { pendingCarry: { ...data.pendingCarry } } : {}),
   };
 }
 
@@ -72,9 +71,9 @@ function openingMaterials(
       name,
       unit,
       ...(category === undefined ? {} : { category }),
-      openingQuantity: balance?.remainingQuantity ?? 0,
+      openingQuantity: Math.max(0, balance?.remainingQuantity ?? 0),
       openingUnitPrice:
-        balance?.unitCost == null
+        balance?.unitCost == null || balance.remainingQuantity < 0
           ? null
           : Math.round(balance.unitCost * 100) / 100,
       receipts: [],
@@ -89,59 +88,32 @@ async function carryData(
   previous: StoredMonth,
 ): Promise<SupplyMonth> {
   const parsed = parseSupplyMonth(previous.month, previous.data);
-  let message = `${previous.month} сарын материалын бүртгэл буруу байна.`;
+  if (!parsed.ok) return { materials: [] };
+
+  const { materials, posBindings } = parsed.value;
+  const opening: SupplyMonth = {
+    materials: openingMaterials(materials),
+    ...(posBindings ? { posBindings } : {}),
+  };
   try {
-    if (parsed.ok) {
-      message = parsed.value.pendingCarry?.message ?? "";
-      if (!message) {
-        const pos = await readSupplyPosSources(
-          tx,
-          organizationId,
-          previous.month,
-        );
-        const analysis = analyzePosRecipeConsumption(
-          parsed.value.materials,
-          parsed.value.posBindings ?? [],
-          pos.posSources,
-        );
-        if (analysis.issues.length || pos.uncapturedSaleLines) {
-          message = `${previous.month} сарын жорын зарцуулалтын тооцоо дутуу байна. Өмнөх сарын орцын холбоосыг шалгана уу.`;
-        } else {
-          const summary = summarizeSupplyMonth(
-            parsed.value,
-            analysis.consumptions,
-          );
-          if (summary.some((item) => item.remainingQuantity < 0)) {
-            message = `${previous.month} сарын сөрөг үлдэгдлийг засна уу.`;
-          } else {
-            return {
-              materials: openingMaterials(parsed.value.materials, summary),
-              ...(parsed.value.posBindings
-                ? { posBindings: parsed.value.posBindings }
-                : {}),
-            };
-          }
-        }
-      }
-    }
+    const pos = await readSupplyPosSources(tx, organizationId, previous.month);
+    const analysis = analyzePosRecipeConsumption(
+      materials,
+      posBindings ?? [],
+      pos.posSources,
+    );
+    // An incomplete month starts the next period at zero with editable openings.
+    if (analysis.issues.length || pos.uncapturedSaleLines) return opening;
+    const summary = summarizeSupplyMonth(parsed.value, analysis.consumptions);
+    opening.materials = openingMaterials(materials, summary);
   } catch (error) {
     if (!(error instanceof SupplyPosDataError)) throw error;
-    message = `${previous.month} сарын борлуулалтын жорын мэдээлэл буруу байна.`;
   }
-  // Keep material identities available for new receipts and recipe snapshots.
-  // Zero is provisional here; pendingCarry prevents it becoming a final opening.
-  return {
-    materials: parsed.ok ? openingMaterials(parsed.value.materials) : [],
-    ...(parsed.ok && parsed.value.posBindings
-      ? { posBindings: parsed.value.posBindings }
-      : {}),
-    pendingCarry: { fromMonth: previous.month, message },
-  };
+  return opening;
 }
 
 /** Caller holds the Organization row lock, shared with monthly saves and POS sales.
- * Pending openings can be finalized later without replacing receipts or usages.
- * Existing finalized months, including manual openings, are never overwritten. */
+ * Set the opening once. Later corrections to an earlier period cannot overwrite it. */
 export async function ensureSupplyMonth(
   tx: Prisma.TransactionClient,
   organizationId: string,
@@ -152,70 +124,13 @@ export async function ensureSupplyMonth(
     where: { organizationId_month: { organizationId, month } },
     select,
   });
-  if (month > businessMonth(now)) return current;
-  if (current) {
-    const parsed = parseSupplyMonth(month, current.data);
-    if (!parsed.ok || !parsed.value.pendingCarry) return current;
-    const previous = await ensureSupplyMonth(
-      tx,
-      organizationId,
-      parsed.value.pendingCarry.fromMonth,
-      now,
-    );
-    if (!previous) return current;
-    const carried = await carryData(tx, organizationId, previous);
-    if (carried.pendingCarry) return current;
-    const existing = new Map(
-      parsed.value.materials.map((item) => [item.id, item]),
-    );
-    const merged: SupplyMonth = {
-      materials: carried.materials.map((opening) => {
-        const item = existing.get(opening.id);
-        return item
-          ? {
-              ...opening,
-              ...item,
-              openingQuantity: opening.openingQuantity,
-              openingUnitPrice: opening.openingUnitPrice,
-            }
-          : opening;
-      }),
-      posBindings: parsed.value.posBindings ?? carried.posBindings,
-    };
-    const carriedIds = new Set(carried.materials.map((item) => item.id));
-    merged.materials.push(
-      ...parsed.value.materials.filter((item) => !carriedIds.has(item.id)),
-    );
-    // Never attach an opening to a different material identity or drop new entries.
-    if (
-      carried.materials.some((item) => {
-        const stored = existing.get(item.id);
-        return (
-          stored && (stored.name !== item.name || stored.unit !== item.unit)
-        );
-      }) ||
-      !parseSupplyMonth(month, merged).ok
-    )
-      return current;
-    const json = supplyMonthJson(merged);
-    const stored = await tx.restaurantSupplyMonth.upsert({
-      where: { organizationId_month: { organizationId, month } },
-      create: { organizationId, month, data: json },
-      update: { data: json, version: { increment: 1 } },
-      select,
-    });
-    await bindPendingRecipeSnapshots(tx, organizationId, month, merged);
-    return stored;
-  }
+  if (current || month > businessMonth(now)) return current;
   let previous = await tx.restaurantSupplyMonth.findFirst({
     where: { organizationId, month: { lt: month } },
     orderBy: { month: "desc" },
     select,
   });
   if (!previous) return null;
-  previous =
-    (await ensureSupplyMonth(tx, organizationId, previous.month, now)) ??
-    previous;
   while (previous.month < month) {
     const next = nextMonth(previous.month);
     const data = await carryData(tx, organizationId, previous);

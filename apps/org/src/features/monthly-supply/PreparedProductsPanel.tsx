@@ -7,30 +7,36 @@ import {
   type MenuStatus,
 } from "@/components/restaurant/MenuProductControls";
 import type { SupplyProductChoice } from "./supply-recipes";
+import { compareSupplyNames } from "./supply-categories";
 
 export function PreparedProductsPanel({
   products,
+  archivedRecipes,
   onEdit,
 }: {
   products: SupplyProductChoice[];
+  archivedRecipes: SupplyProductChoice[];
   onEdit: (product: SupplyProductChoice) => void;
 }) {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<MenuStatus>("selling");
-  const matchingStatus = products.filter(
-    (product) => product.isActive === (status === "selling"),
-  );
-  const visible = matchingStatus.filter((product) =>
-    product.name
-      .toLocaleLowerCase()
-      .includes(search.trim().toLocaleLowerCase()),
-  );
+  const matchingStatus =
+    status === "archived"
+      ? archivedRecipes
+      : products.filter(
+          (product) => product.isActive === (status === "selling"),
+        );
+  const query = search.trim().toLocaleLowerCase();
+  const visible = matchingStatus
+    .filter((product) => product.name.toLocaleLowerCase().includes(query))
+    .sort(compareSupplyNames);
   const missing = matchingStatus.filter((product) => !product.recipe).length;
   return (
     <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <MenuStatusFilter
           products={products}
+          archivedCount={archivedRecipes.length}
           value={status}
           onChange={setStatus}
         />
@@ -52,9 +58,11 @@ export function PreparedProductsPanel({
         <p className="py-6 text-sm text-slate-500">
           {matchingStatus.length
             ? "Хайлтад тохирох бүтээгдэхүүн алга."
-            : status === "paused"
-              ? "Түр зогсоосон бүтээгдэхүүн алга."
-              : "Энэ ангилалд худалдаанд байгаа бүтээгдэхүүн алга."}
+            : status === "archived"
+              ? "Менюгээс хассан бүтээгдэхүүний жор алга."
+              : status === "paused"
+                ? "Түр зогсоосон бүтээгдэхүүн алга."
+                : "Энэ ангилалд худалдаанд байгаа бүтээгдэхүүн алга."}
         </p>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">

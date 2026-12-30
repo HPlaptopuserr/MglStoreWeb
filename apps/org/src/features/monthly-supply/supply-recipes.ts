@@ -9,6 +9,7 @@ export type SupplyProductChoice = {
   id: string;
   name: string;
   isActive: boolean;
+  archived?: boolean;
   price?: number;
   kitchenStation: string | null;
   menuCategory: string | null;

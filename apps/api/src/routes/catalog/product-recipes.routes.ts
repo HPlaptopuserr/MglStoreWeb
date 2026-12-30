@@ -16,10 +16,30 @@ import { assertOrgPermission } from "../../services/permission.service";
 const router: ExpressRouter = Router();
 class RecipeConflict extends Error {}
 
+function recipeProductWhere(
+  id: string,
+  archived: boolean,
+): Prisma.ProductWhereInput {
+  return {
+    id,
+    managedByWarehouseId: null,
+    ...(archived
+      ? {
+          deletedAt: { not: null },
+          restaurantProductType: "PREPARED",
+          recipe: { isNot: null },
+        }
+      : { deletedAt: null }),
+  };
+}
+
 router.get("/products/:id/recipe", requireAuth, async (req, res) => {
   try {
     const product = await prisma.product.findFirst({
-      where: { id: String(req.params.id), deletedAt: null },
+      where: recipeProductWhere(
+        String(req.params.id),
+        req.query.archived === "1",
+      ),
       select: { id: true, organizationId: true, managedByWarehouseId: true },
     });
     if (!product || !product.organizationId || product.managedByWarehouseId)
@@ -105,8 +125,10 @@ router.put("/products/:id/recipe", requireAuth, async (req, res) => {
         message:
           "Бүтээгдэхүүний өртөг шинэчлэхийн тулд бүх орцын үнийг нөхнө үү",
       });
+    const archived = req.query.archived === "1";
+    const where = recipeProductWhere(String(req.params.id), archived);
     const product = await prisma.product.findFirst({
-      where: { id: String(req.params.id), deletedAt: null },
+      where,
       select: { id: true, organizationId: true, managedByWarehouseId: true },
     });
     if (!product || !product.organizationId || product.managedByWarehouseId)
@@ -130,6 +152,10 @@ router.put("/products/:id/recipe", requireAuth, async (req, res) => {
       return res
         .status(400)
         .json({ message: "Орц сонгосон хангамжийн сараа заана уу" });
+    if (archived && body.updateProductCost)
+      return res.status(400).json({
+        message: "Менюгээс хассан бүтээгдэхүүний жорыг л засах боломжтой.",
+      });
     const record = await prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "Organization" WHERE "id" = ${organizationId} FOR UPDATE`;
       if (isSupplyMonth(body.supplyMonth)) {
@@ -153,12 +179,7 @@ router.put("/products/:id/recipe", requireAuth, async (req, res) => {
       }
       await tx.$queryRaw`SELECT "id" FROM "Product" WHERE "id" = ${product.id} FOR UPDATE`;
       const currentProduct = await tx.product.findFirst({
-        where: {
-          id: product.id,
-          organizationId,
-          managedByWarehouseId: null,
-          deletedAt: null,
-        },
+        where: { ...where, organizationId },
         select: { id: true, restaurantProductType: true },
       });
       if (!currentProduct)
@@ -176,7 +197,10 @@ router.put("/products/:id/recipe", requireAuth, async (req, res) => {
         where: { productId: product.id },
         select: { version: true },
       });
-      if ((current?.version ?? 0) !== body.expectedVersion)
+      if (
+        (archived && !current) ||
+        (current?.version ?? 0) !== body.expectedVersion
+      )
         throw new RecipeConflict(
           "Жорыг өөр хэрэглэгч шинэчилсэн байна. Хадгалаагүй өөрчлөлтөө тэмдэглээд дахин ачаална уу.",
         );

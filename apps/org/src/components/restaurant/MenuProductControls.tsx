@@ -8,7 +8,7 @@ import {
 } from "@/lib/restaurant-pos-api";
 
 export type MenuProduct = { id: string; name: string; isActive: boolean };
-export type MenuStatus = "selling" | "paused";
+export type MenuStatus = "selling" | "paused" | "archived";
 export type MenuActions = {
   pending: MenuProductAction | null;
   change: (product: MenuProduct, action: MenuProductAction) => Promise<void>;
@@ -22,7 +22,7 @@ const successMessage: Record<MenuProductAction, string> = {
 
 export function useMenuProductActions<T extends MenuProduct>(
   setProducts: Dispatch<SetStateAction<T[]>>,
-  onChanged: (message: string) => void,
+  onChanged: (message: string, action: MenuProductAction) => void,
 ): MenuActions {
   const [pending, setPending] = useState<MenuProductAction | null>(null);
 
@@ -40,7 +40,7 @@ export function useMenuProductActions<T extends MenuProduct>(
                 : item,
             ),
       );
-      onChanged(`“${product.name}” ${successMessage[action]}`);
+      onChanged(`“${product.name}” ${successMessage[action]}`, action);
     } finally {
       setPending(null);
     }
@@ -53,19 +53,31 @@ export function MenuStatusFilter({
   products,
   value,
   onChange,
+  archivedCount,
 }: {
   products: MenuProduct[];
   value: MenuStatus;
   onChange: (status: MenuStatus) => void;
+  archivedCount?: number;
 }) {
   const selling = products.filter((product) => product.isActive).length;
+  const options: { status: MenuStatus; label: string; count: number }[] = [
+    { status: "selling", label: "Худалдаанд", count: selling },
+    {
+      status: "paused",
+      label: "Түр зогсоосон",
+      count: products.length - selling,
+    },
+  ];
+  if (archivedCount !== undefined)
+    options.push({ status: "archived", label: "Хассан", count: archivedCount });
   return (
     <div
       role="group"
       aria-label="Борлуулалтын төлөв"
       className="flex flex-wrap gap-2"
     >
-      {(["selling", "paused"] as const).map((status) => (
+      {options.map(({ status, label, count }) => (
         <button
           key={status}
           type="button"
@@ -77,10 +89,8 @@ export function MenuStatusFilter({
               : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
           }`}
         >
-          {status === "selling" ? "Худалдаанд" : "Түр зогсоосон"}
-          <span className="tabular-nums">
-            {status === "selling" ? selling : products.length - selling}
-          </span>
+          {label}
+          <span className="tabular-nums">{count}</span>
         </button>
       ))}
     </div>

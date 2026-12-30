@@ -2,11 +2,23 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { ProductRecipe } from "@mgl/types";
 import {
+  compareSupplyNames,
   inferMaterialCategories,
   matchesSupplyFilter,
+  menuSalesForReport,
   productCategory,
 } from "./supply-categories";
 import { newMaterial } from "./supply-draft";
+
+test("inventory names use Mongolian order and numeric suffixes", () => {
+  const materials = ["Үзэм", "Овьёос", "Өндөг", "Ус", "А 12", "а 2"].map(
+    (name) => ({ name }),
+  );
+  assert.deepEqual(
+    materials.sort(compareSupplyNames).map(({ name }) => name),
+    ["а 2", "А 12", "Овьёос", "Өндөг", "Ус", "Үзэм"],
+  );
+});
 
 test("preparation station takes priority over legacy FOOD recipes and menu labels", () => {
   assert.equal(
@@ -61,6 +73,21 @@ test("a shared ingredient appears in both filters, including when a sale uses a 
       menuCategory: null,
     },
   ];
+  const sold = {
+    productId: "coffee",
+    productName: "Latte",
+    recipe,
+    recipeVersion: 1,
+    servings: 2,
+    bindings: null,
+  };
+  const report = menuSalesForReport(
+    [sold, { ...sold, recipeVersion: 2 }, { ...sold, productId: "retired" }],
+    [{ ...products[0], isActive: false }],
+  );
+  assert.equal(report.length, 1);
+  assert.equal(report[0].servings, 4);
+  assert.equal(report[0].category, "COFFEE_SHOP");
   const categories = inferMaterialCategories(
     [newMaterial()],
     products,
