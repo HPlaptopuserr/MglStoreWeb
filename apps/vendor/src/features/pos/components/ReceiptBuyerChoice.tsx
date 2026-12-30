@@ -23,9 +23,9 @@ interface Props {
 }
 
 type Lookup =
-  | { status: "idle" | "loading" }
+  | { status: "idle" | "loading" | "unavailable" }
   | { status: "found"; company: EbarimtTinLookupResult }
-  | { status: "unavailable" | "error"; message: string };
+  | { status: "error"; message: string };
 
 export function ReceiptBuyerChoice({ receipt, register, onSubmit, onSkip }: Props) {
   const paymentSummary = useRef<HTMLDivElement>(null);
@@ -43,12 +43,16 @@ export function ReceiptBuyerChoice({ receipt, register, onSubmit, onSkip }: Prop
   const [issueError, setIssueError] = useState("");
   const loading = lookup.status === "loading";
   const busy = loading || submitting;
+  const hasInvalidRegNoCharacter = /\D/.test(regNo);
+  const regNoInvalid = hasInvalidRegNoCharacter || regNo.length > 7;
+  const canCheckCompany = !busy && !regNoInvalid && regNo.length === 7;
   const cash = summarizeCashPayments(receipt.paymentBreakdown ?? []);
   const company = lookup.status === "found" ? lookup.company : null;
-  const tin = company?.tin ?? (lookup.status === "unavailable" ? parsePastedEbarimtTin(manualTin) : null);
+  const showManualLookup = loading || lookup.status === "unavailable";
+  const tin = company?.tin ?? (showManualLookup ? parsePastedEbarimtTin(manualTin) : null);
 
   const checkCompany = async () => {
-    if (busy || regNo.length !== 7) return;
+    if (!canCheckCompany) return;
     setLookup({ status: "loading" });
     setManualTin("");
     setIssueError("");
@@ -56,10 +60,14 @@ export function ReceiptBuyerChoice({ receipt, register, onSubmit, onSkip }: Prop
       const result = await lookupEbarimtTin(regNo, register);
       setLookup({ status: "found", company: result });
     } catch (error: unknown) {
-      setLookup({
-        status: error instanceof EbarimtTinLookupUnavailableError ? "unavailable" : "error",
-        message: error instanceof Error ? error.message : "Байгууллагын мэдээллийг шалгаж чадсангүй.",
-      });
+      if (error instanceof EbarimtTinLookupUnavailableError) {
+        setLookup({ status: "unavailable" });
+      } else {
+        setLookup({
+          status: "error",
+          message: error instanceof Error ? error.message : "Байгууллагын мэдээллийг шалгаж чадсангүй.",
+        });
+      }
     }
   };
 
@@ -114,27 +122,35 @@ export function ReceiptBuyerChoice({ receipt, register, onSubmit, onSkip }: Prop
                   id={regNoId}
                   value={regNo}
                   onChange={event => {
-                    setRegNo(event.target.value.replace(/\D/g, "").slice(0, 7));
+                    setRegNo(event.currentTarget.value);
                     setLookup({ status: "idle" });
                     setManualTin("");
                     setIssueError("");
                   }}
                   inputMode="numeric"
                   autoComplete="off"
-                  maxLength={7}
                   placeholder="7 оронтой регистр"
                   disabled={busy}
-                  className="h-12 min-w-40 flex-1 rounded-xl border border-slate-300 px-3 font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-blue-600"
+                  aria-invalid={regNoInvalid}
+                  aria-describedby={regNoInvalid ? `${regNoId}-error` : undefined}
+                  className="h-12 min-w-40 flex-1 rounded-xl border border-slate-300 px-3 font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-blue-600 aria-invalid:border-rose-500 aria-invalid:text-rose-700 aria-invalid:focus-visible:outline-rose-600"
                 />
                 <button
                   type="submit"
-                  disabled={busy || regNo.length !== 7}
+                  disabled={!canCheckCompany}
                   className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-blue-600 px-4 text-sm font-bold text-white hover:bg-blue-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-600 disabled:opacity-50"
                 >
                   {loading && <Loader2 size={16} aria-hidden="true" className="motion-safe:animate-spin" />}
                   {loading ? "Шалгаж байна…" : "Мэдээлэл шалгах"}
                 </button>
               </div>
+              {regNoInvalid && (
+                <p id={`${regNoId}-error`} role="alert" className="mt-2 text-sm leading-5 text-rose-700">
+                  {hasInvalidRegNoCharacter
+                    ? "Буруу тэмдэгт оруулсан байна. Зөвхөн 7 цифр оруулна уу. Монгол гар дээр Shift дарж тоо бичих эсвэл англи гар сонгоно уу."
+                    : "Регистр 7 оронтой байх ёстой. Илүү цифрийг арилгана уу."}
+                </p>
+              )}
             </form>
 
             {company && (
@@ -144,9 +160,13 @@ export function ReceiptBuyerChoice({ receipt, register, onSubmit, onSkip }: Prop
               </div>
             )}
             {lookup.status === "error" && <p role="alert" className="text-sm text-rose-700">{lookup.message}</p>}
-            {lookup.status === "unavailable" && (
+            {showManualLookup && (
               <div className="space-y-2 rounded-xl bg-amber-50 p-4 text-sm text-amber-950">
-                <p role="status">{lookup.message}</p>
+                <p role="status">
+                  {loading
+                    ? "ТТД лавлаж байна. Удаж байвал доорх холбоосоор шалгаж болно."
+                    : "ТТД-ийг автоматаар авч чадсангүй. Доорх холбоосоор eBarimt-ээс шалгана уу."}
+                </p>
                 <a
                   className="inline-flex min-h-10 items-center font-bold text-blue-800 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-blue-600"
                   href={ebarimtTinUrl(regNo)}
@@ -173,7 +193,9 @@ export function ReceiptBuyerChoice({ receipt, register, onSubmit, onSkip }: Prop
                   aria-invalid={manualTin.length > 0 && !tin}
                   className="h-12 w-full rounded-xl border border-amber-300 bg-white px-3 font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-blue-600"
                 />
-                <p id={`${tinId}-help`}>Лавлагааны хариуг бүтнээр нь хуулж тавих эсвэл 11–14 оронтой ТТД-ээ оруулна уу.</p>
+                <p id={`${tinId}-help`}>
+                  Шинэ цонхонд гарсан хариуг бүтнээр нь хуулж энд тавина уу. Эсвэл шалгасан 11–14 оронтой ТТД-ээ бичнэ үү.
+                </p>
               </div>
             )}
             <div className="flex flex-wrap items-center justify-between gap-3">
