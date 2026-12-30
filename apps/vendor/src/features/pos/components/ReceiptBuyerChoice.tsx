@@ -5,6 +5,7 @@ import { ArrowLeft, Building2, CheckCircle2, Loader2, UserRound } from "lucide-r
 import { summarizeCashPayments } from "@mgl/types";
 import type { EbarimtBuyer } from "../api/ebarimt";
 import {
+  EBARIMT_TIN_LOOKUP_UNAVAILABLE_MESSAGE,
   EbarimtTinLookupUnavailableError,
   ebarimtTinUrl,
   lookupEbarimtTin,
@@ -165,7 +166,7 @@ export function ReceiptBuyerChoice({ receipt, register, onSubmit, onSkip }: Prop
                 <p role="status">
                   {loading
                     ? "ТТД лавлаж байна. Удаж байвал доорх холбоосоор шалгаж болно."
-                    : "ТТД-ийг автоматаар авч чадсангүй. Доорх холбоосоор eBarimt-ээс шалгана уу."}
+                    : `${EBARIMT_TIN_LOOKUP_UNAVAILABLE_MESSAGE} Доорх холбоосоор ТТД-ээ шалгана уу.`}
                 </p>
                 <a
                   className="inline-flex min-h-10 items-center font-bold text-blue-800 underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-blue-600"

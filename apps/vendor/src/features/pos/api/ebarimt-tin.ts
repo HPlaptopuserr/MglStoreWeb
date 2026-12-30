@@ -9,6 +9,9 @@ export type EbarimtTinLookupResult = {
 export class EbarimtTinLookupUnavailableError extends Error {}
 export class EbarimtTinNotFoundError extends Error {}
 
+export const EBARIMT_TIN_LOOKUP_UNAVAILABLE_MESSAGE =
+  "Улсын бүртгэлийн мэдээллийг eBarimt-ээс авч чадсангүй.";
+
 const INFO_API = "https://api.ebarimt.mn/api/info/check";
 const DEFAULT_LOCAL_BRIDGE_URL = "http://127.0.0.1:7420";
 const BRIDGE_TIMEOUT_MS = 3_500;
@@ -139,7 +142,7 @@ async function lookupViaVendor(regNo: string): Promise<EbarimtTinLookupResult> {
     });
     payload = await response.json();
   } catch {
-    throw new EbarimtTinLookupUnavailableError("eBarimt-ийн лавлагаа түр боломжгүй байна.");
+    throw new EbarimtTinLookupUnavailableError(EBARIMT_TIN_LOOKUP_UNAVAILABLE_MESSAGE);
   }
   if (response.status === 404 && payload?.message) {
     throw new EbarimtTinNotFoundError(payload.message);
@@ -147,7 +150,7 @@ async function lookupViaVendor(regNo: string): Promise<EbarimtTinLookupResult> {
   const tin = validTin(payload?.tin);
   const name = typeof payload?.name === "string" ? payload.name.trim() : "";
   if (!response.ok || !tin || !name || payload.regNo !== regNo) {
-    throw new EbarimtTinLookupUnavailableError("eBarimt-ийн лавлагаа түр боломжгүй байна.");
+    throw new EbarimtTinLookupUnavailableError(EBARIMT_TIN_LOOKUP_UNAVAILABLE_MESSAGE);
   }
   return { regNo, tin, name };
 }
