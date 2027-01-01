@@ -19,7 +19,7 @@ export function PosStoresSummary({ days }: { days: StatisticsWindow }) {
     `${API}/admin/statistics/pos-stores/summary?days=${days}`,
   );
   const metrics = data ? [
-    { label: "POS-оор борлуулалт хийсэн дэлгүүр", value: data.activeStoreCount, icon: Store, tone: "bg-emerald-500", description: "Байгууллага бүрийг нэг удаа тоолно" },
+    { label: "POS-оор борлуулалт хийсэн дэлгүүр", value: data.activeStoreCount, href: `/statistics/pos-stores?days=${days}`, icon: Store, tone: "bg-emerald-500", description: "Байгууллага бүрийг нэг удаа тоолно" },
     { label: "Барааны нэр төрөл", value: data.productTypeCount, href: "/master-products", icon: Package, tone: "bg-sky-500", description: "Нэгдсэн сангийн холбоосоор давхардал хассан" },
     { label: "Дэлгүүрүүдийн барааны бүртгэл", value: data.productRecordCount, icon: Layers3, tone: "bg-amber-500", description: "Идэвхтэй барааны бүртгэлийн нийлбэр" },
   ] : [];

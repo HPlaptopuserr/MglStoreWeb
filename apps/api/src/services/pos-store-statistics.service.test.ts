@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import { strict as assert } from "node:assert";
 import { prisma } from "@mgl/database";
-import { buildPosStoreStatisticsQuery, posStatisticsWindow } from "./pos-store-statistics.service";
+import { buildPosStoreListQuery, buildPosStoreStatisticsQuery, posStatisticsWindow } from "./pos-store-statistics.service";
 
 test("POS statistics accepts dashboard windows and defaults invalid input", () => {
   assert.equal(posStatisticsWindow("7"), 7);
@@ -34,5 +34,28 @@ test("POS aggregate excludes void/refund/deleted/future sales and deduplicates s
       const [row] = await prisma.$queryRawUnsafe<Array<{activeStoreCount:number;productRecordCount:number;productTypeCount:number}>>(sql, ...query.values);
       assert.deepEqual([row.activeStoreCount,row.productRecordCount,row.productTypeCount], expected);
     }
+  } finally { await prisma.$disconnect(); }
+});
+
+test("POS store list returns one row per counted store with its sales totals", { skip: process.env.TEST_POS_STATISTICS_DATABASE !== "1" }, async () => {
+  const fixtures = `WITH organizations(id, name, phone, address, "deletedAt") AS (VALUES
+    ('a', 'A', '1', 'x', NULL::timestamp), ('b', 'B', NULL, NULL, NULL::timestamp),
+    ('c', 'C', NULL, NULL, NULL::timestamp), ('d', 'D', NULL, NULL, TIMESTAMP '2026-09-01')),
+  sales("organizationId", "branchId", "registerId", "grandTotal", status, "voidedAt", "createdAt") AS (VALUES
+    ('a', 'a1', 'r1', 100.5, 'COMPLETED', NULL::timestamp, TIMESTAMP '2026-09-28'),
+    ('a', 'a2', NULL, 200, 'COMPLETED', NULL::timestamp, TIMESTAMP '2026-09-29'),
+    ('a', 'a1', 'r1', 999, 'REFUNDED', NULL::timestamp, TIMESTAMP '2026-09-29'),
+    ('b', 'b1', 'r2', 500, 'COMPLETED', NULL::timestamp, TIMESTAMP '2026-09-28'),
+    ('c', 'c1', 'r3', 900, 'COMPLETED', TIMESTAMP '2026-09-29', TIMESTAMP '2026-09-29'),
+    ('c', 'c1', 'r3', 900, 'COMPLETED', NULL::timestamp, TIMESTAMP '2026-08-01'),
+    ('d', 'd1', 'r4', 900, 'COMPLETED', NULL::timestamp, TIMESTAMP '2026-09-29'))`;
+  try {
+    const query = buildPosStoreListQuery(7, new Date("2026-09-30T00:00:00Z"));
+    const sql = fixtures + query.text.replaceAll('"PosSale"', "sales").replaceAll('"Organization"', "organizations");
+    const rows = await prisma.$queryRawUnsafe<Array<Record<string, unknown>>>(sql, ...query.values);
+    assert.deepEqual(
+      rows.map((row) => [row.id, row.saleCount, row.revenue, row.branchCount, row.registerCount]),
+      [["b", 1, 500, 1, 1], ["a", 2, 300.5, 2, 1]],
+    );
   } finally { await prisma.$disconnect(); }
 });
