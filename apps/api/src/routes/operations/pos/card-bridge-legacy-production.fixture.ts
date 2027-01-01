@@ -99,6 +99,11 @@ export function legacyBridgeProductionSuite(globalSecret: string) {
     );
     stub(prisma, "$executeRaw", async () => 0);
     stub(prisma, "$queryRaw", async () => []);
+    stub(prisma.organization, "findUnique", async ({ where }: { where: { id: string } }) => ({
+      id: where.id,
+      status: "ACTIVE",
+      deletedAt: null,
+    }));
     stub(prisma.user, "findUnique", async () => ({
       id: "cashier",
       role: "USER",

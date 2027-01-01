@@ -56,6 +56,11 @@ beforeEach(() => {
   registerOrg = "store";
   receipt = null;
   changes = 0;
+  stub(prisma.organization, "findUnique", async ({ where }: { where: { id: string } }) => ({
+    id: where.id,
+    status: "ACTIVE",
+    deletedAt: null,
+  }));
   stub(prisma.user, "findUnique", async () => ({
     id: "cashier",
     role: "USER",
@@ -66,6 +71,11 @@ beforeEach(() => {
     organizationId: "store",
     role: "STAFF",
     capabilities,
+  }));
+  stub(prisma.posRegister, "findUnique", async () => ({
+    id: "register",
+    organizationId: registerOrg,
+    deletedAt: null,
   }));
   stub(prisma.posRegister, "findFirst", async () => ({
     organizationId: registerOrg,
