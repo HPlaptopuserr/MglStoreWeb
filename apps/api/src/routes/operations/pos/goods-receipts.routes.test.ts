@@ -45,6 +45,11 @@ afterEach(() => {
   mock.restoreAll();
 });
 beforeEach(() => {
+  stub(prisma.organization, "findUnique", async ({ where }: { where: { id: string } }) => ({
+    id: where.id,
+    status: "ACTIVE",
+    deletedAt: null,
+  }));
   stub(prisma.user, "findUnique", async () => ({
     id: "cashier",
     role: "USER",
@@ -57,6 +62,13 @@ beforeEach(() => {
     capabilities: ["POS_CASHIER"],
   }));
 });
+
+type RegisterQuery = { select?: Record<string, unknown> };
+/** POS authorization reads the register too; only the receipt handler selects its mode. */
+const receiptLookups = (lookup: { mock: { calls: Array<{ arguments: unknown[] }> } }) =>
+  lookup.mock.calls.filter(
+    ({ arguments: [query] }) => (query as RegisterQuery).select?.mode,
+  ).length;
 
 const receive = (item: Record<string, unknown>) =>
   fetch(`${base}/pos/goods-receipts`, {
@@ -80,7 +92,7 @@ test("cashier sale price changes pass the receipt permission gate", async () => 
     assert.equal(response.status, 404);
     assert.equal((await response.json()).message, "POS касс олдсонгүй");
   }
-  assert.equal(registerLookup.mock.callCount(), 3);
+  assert.equal(receiptLookups(registerLookup), 3);
 });
 
 test("cashier price changes still require access to the register organization", async () => {
@@ -114,10 +126,11 @@ test("cashiers cannot use receipt pricing to adopt products or change product me
   ]) {
     assert.equal((await receive(item)).status, 403);
   }
-  assert.equal(registerLookup.mock.callCount(), 0);
+  assert.equal(receiptLookups(registerLookup), 0);
 });
 
 test("cashier receipt prices retain server validation", async () => {
+  stub(prisma.posRegister, "findUnique", async () => null);
   for (const salePrice of [-1, 1_000_000_001, "invalid"]) {
     assert.equal((await receive({ salePrice })).status, 400);
   }

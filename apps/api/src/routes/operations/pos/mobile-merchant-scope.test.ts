@@ -27,11 +27,13 @@ afterEach(() => { while (restores.length) restores.pop()?.(); });
 beforeEach(() => {
   stub(prisma, '$transaction', async (operation: (tx: typeof prisma) => Promise<unknown>) => operation(prisma));
   stub(prisma, '$queryRaw', async () => []);
+  stub(prisma, '$executeRaw', async () => 0);
   stub(prisma.user, 'findUnique', async () => ({ id: 'owner', role: 'USER', isActive: true, deletedAt: null }));
   stub(prisma.organizationMember, 'findFirst', async () => ({ organizationId: 'org', role: 'OWNER', capabilities: [] }));
   stub(prisma.organizationMember, 'count', async () => 1);
-  stub(prisma.organization, 'findUnique', async () => ({ businessPosEnabled: true, qpayEnabled: false, qpayMerchantId: null }));
+  stub(prisma.organization, 'findUnique', async () => ({ id: 'org', status: 'ACTIVE', deletedAt: null, businessPosEnabled: true, qpayEnabled: false, qpayMerchantId: null }));
   stub(prisma.posRegister, 'findUnique', async () => ({ id: 'register', organizationId: 'org', isActive: true, activationStatus: 'APPROVED', qpayEnabled: true, qpayMerchantId: 'other-merchant', qpayTerminalId: 'SYSTEMQR' }));
+  stub(prisma.siteSetting, 'findUnique', async () => null);
   stub(prisma.qPayInvoice, 'findUnique', async () => null);
   stub(prisma.qPayInvoice, 'create', async () => { throw new Error('Invoice must not be created without an organization merchant'); });
 });
@@ -49,7 +51,7 @@ test('existing requests remain recoverable without resolving new merchant settin
 });
 
 test('Minu endpoint refuses QPay configuration instead of falling back', async () => {
-  stub(prisma.organization, 'findUnique', async () => ({ businessPosEnabled: true, qpayEnabled: true, qpayMerchantId: 'qpay-merchant', qpayMerchantKey: 'qpay-secret', qpayInvoiceCode: 'QPAY_CODE' }));
+  stub(prisma.organization, 'findUnique', async () => ({ id: 'org', status: 'ACTIVE', deletedAt: null, businessPosEnabled: true, qpayEnabled: true, qpayMerchantId: 'qpay-merchant', qpayMerchantKey: 'qpay-secret', qpayInvoiceCode: 'QPAY_CODE' }));
   const response = await fetch(url.replace('/qpay/', '/systemqr/'), { method: 'POST', headers, body: JSON.stringify({ amount: 1000, organizationId: 'org', registerId: 'register', requestId }) });
   assert.equal(response.status, 400);
   const result = await response.json() as { message: string };
@@ -57,7 +59,7 @@ test('Minu endpoint refuses QPay configuration instead of falling back', async (
 });
 
 test('Minu endpoint creates with the organization merchant, never the register or QPay', async () => {
-  stub(prisma.organization, 'findUnique', async () => ({ name: 'Owner store', businessPosEnabled: true, qpayEnabled: true, qpayMerchantId: 'owner-minu', qpayMerchantKey: 'systemqr', qpayInvoiceCode: 'SYSTEMQR' }));
+  stub(prisma.organization, 'findUnique', async () => ({ id: 'org', status: 'ACTIVE', deletedAt: null, name: 'Owner store', businessPosEnabled: true, qpayEnabled: true, qpayMerchantId: 'owner-minu', qpayMerchantKey: 'systemqr', qpayInvoiceCode: 'SYSTEMQR' }));
   stub(process.env, 'SYSTEMQR_USERNAME', 'unit-test-master');
   stub(process.env, 'SYSTEMQR_PASSWORD', 'unit-test-password');
   const invoice = { id: requestId, organizationId: 'org', registerId: 'register', amount: 1000, status: 'PENDING', expiresAt: new Date(), createdAt: new Date() };

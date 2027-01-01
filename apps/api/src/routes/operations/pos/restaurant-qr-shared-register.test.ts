@@ -15,6 +15,8 @@ test("table QR ordering uses a staffed shift on either compatible register, neve
       object[key] = previous;
     });
   };
+  // No override: the QR menu keeps its default availability.
+  stub(prisma.siteSetting, "findUnique", async () => null);
   stub(prisma.restaurantMenuCategory, "count", async () => 1);
   stub(prisma.product, "groupBy", async () => []);
   stub(prisma.restaurantTable, "findUnique", async () => ({

@@ -71,6 +71,11 @@ beforeEach(() => {
   audits = [];
   customerWrites = 0;
   aliases = [];
+  stub(prisma.organization, "findUnique", async ({ where }: { where: { id: string } }) => ({
+    id: where.id,
+    status: "ACTIVE",
+    deletedAt: null,
+  }));
   stub(prisma.user, "findUnique", async () => ({
     id: "operator",
     role: "USER",

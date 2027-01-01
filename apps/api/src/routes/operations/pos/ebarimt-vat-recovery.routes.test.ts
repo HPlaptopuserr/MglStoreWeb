@@ -91,6 +91,16 @@ beforeEach(() => {
     ebarimtError: JSON.stringify(source),
     ebarimtPayload: {},
   };
+  stub(prisma.organization, "findUnique", async ({ where }: { where: { id: string } }) => ({
+    id: where.id,
+    status: "ACTIVE",
+    deletedAt: null,
+  }));
+  stub(prisma.posRegister, "findUnique", async () => ({
+    id: register,
+    organizationId: org,
+    deletedAt: null,
+  }));
   stub(prisma.user, "findUnique", async () => ({
     id: "cashier",
     role: "USER",
