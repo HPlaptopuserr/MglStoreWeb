@@ -115,6 +115,11 @@ beforeEach(() => {
     consumedAt: null,
     saleReference: null,
   };
+  stub(prisma.organization, "findUnique", async ({ where }: { where: { id: string } }) => ({
+    id: where.id,
+    status: "ACTIVE",
+    deletedAt: null,
+  }));
   stub(prisma.user, "findUnique", async () => ({
     id: "cashier",
     role: "USER",

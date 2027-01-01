@@ -50,6 +50,11 @@ afterEach(() => {
 beforeEach(() => {
   role = "STAFF";
   capabilities = ["KITCHEN_CHEF"];
+  stub(prisma.organization, "findUnique", async ({ where }: { where: { id: string } }) => ({
+    id: where.id,
+    status: "ACTIVE",
+    deletedAt: null,
+  }));
   stub(prisma.user, "findUnique", async () => ({
     id: "chef",
     role: "USER",

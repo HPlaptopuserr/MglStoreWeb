@@ -31,6 +31,11 @@ before(async () => {
 after(async () => { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); });
 afterEach(() => { while (restores.length) restores.pop()?.(); });
 beforeEach(() => {
+  stub(prisma.organization, "findUnique", async ({ where }: { where: { id: string } }) => ({
+    id: where.id,
+    status: "ACTIVE",
+    deletedAt: null,
+  }));
   stub(prisma.user, "findUnique", async () => ({ id: "owner", role: "USER", isActive: true, deletedAt: null }));
   stub(prisma.organizationMember, "findFirst", async () => ({ organizationId: "org", role: "OWNER", capabilities: [] }));
   stub(prisma.organizationMember, "count", async () => 1);

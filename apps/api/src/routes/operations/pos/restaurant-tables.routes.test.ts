@@ -62,6 +62,11 @@ beforeEach(() => {
   updates = [];
   createdDefaults = 0;
   existingCount = 1;
+  stub(prisma.organization, "findUnique", async ({ where }: { where: { id: string } }) => ({
+    id: where.id,
+    status: "ACTIVE",
+    deletedAt: null,
+  }));
   stub(prisma.user, "findUnique", async () => ({
     id: "owner",
     role: "USER",
